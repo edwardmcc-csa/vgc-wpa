@@ -78,7 +78,7 @@ def misread(outcomes):
     return [0.63 if o.sides["p1"][0]["hp_fraction"] >= 0.6 else 0.3 for o in outcomes]
 
 
-FOUR = {"p1": None, "p2": None}
+FOUR = {"p1": {0}, "p2": {0}}  # the stand-in's one Pokemon a side
 
 
 def ahead(depth, **kw):
@@ -135,13 +135,44 @@ def test_a_board_where_a_side_is_out_is_a_win_or_a_loss():
 
 def test_the_endgame_is_two_or_fewer_on_each_side():
     two = {"p1": [mon(1.0), mon(1.0)], "p2": [mon(1.0)]}
-    assert H.endgame(two, FOUR)
+    assert H.endgame(two, {"p1": {0, 1}, "p2": {0}})
     three = {"p1": [mon(1.0), mon(1.0), mon(0.5, active=False)], "p2": [mon(1.0)]}
-    assert not H.endgame(three, FOUR)
+    assert not H.endgame(three, {"p1": {0, 1, 2}, "p2": {0}})
     # the four: one not brought does not count, one brought not yet seen does
     sheet = [mon(1.0), mon(1.0), mon(0.0, active=False), mon(0.0, active=False)]
     assert H.left(sheet, {0, 1, 2}) == 3
-    assert H.left(sheet, None) == 2
+
+
+def test_a_side_whose_four_is_not_all_seen_counts_the_unseen_as_there():
+    """The look-ahead run of 26 Nov: early in a game the opponent's unseen two
+    were counted as gone, so a board after a double knock-out on our side read
+    as an endgame and was looked at far past the clock (every turn answered by
+    the hard limit). Until all four are seen, a side has four less those
+    fainted."""
+    seen = [mon(1.0), mon(1.0)] + [mon(0.0, active=False) for _ in range(4)]
+    assert H.left(seen, None) == 4
+    seen[0] = {"hp_fraction": 0.0, "fainted": True, "active": False}
+    assert H.left(seen, None) == 3
+    ours = [mon(1.0), mon(1.0)] + [_down(), _down()] + [mon(1.0, active=False)] * 2
+    early = {"p1": ours, "p2": seen}
+    assert not H.endgame(early, {"p1": {0, 1, 2, 3}, "p2": None})
+
+
+def test_the_look_ahead_stops_inside_a_turn_when_the_time_is_up():
+    """Every pair of a turn looked at is resolved only while there is time."""
+    calls = []
+
+    class Counted(Race):
+        def resolve(self, sides, fld, acts):
+            calls.append(acts)
+            return super().resolve(sides, fld, acts)
+
+    def many(sides, role):
+        return [("attack",), ("protect",)] * 5 if role == "p1" else [("attack",)] * 5
+
+    h = H.Ahead(Counted(), many, misread, FOUR, depth=2, stop=lambda: len(calls) >= 3)
+    h.values(after(("attack",), 0.64, 0.69), board(0.64, 0.69))
+    assert len(calls) <= 4
 
 
 def test_boards_before_the_endgame_go_to_the_model_in_one_batch():

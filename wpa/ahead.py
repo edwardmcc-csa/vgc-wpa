@@ -31,20 +31,21 @@ from typing import Any
 Joint = tuple
 
 
+BRING = 4  # Pokemon each side brings (as `wpa.decisions.BRING`)
+
+
 def left(side: Sequence[Mapping], four: set[int] | None) -> int:
     """A side's Pokemon still able to fight: on the field, or brought and not
-    fainted. `four`: the side's four (None: those with hit points left)."""
+    fainted. `four`: the side's four; None until all four are seen, when the
+    side has four less those fainted (the look-ahead run of 26 Nov: the
+    opponent's unseen two had been counted as gone)."""
     if four is not None:
         return sum(
             1
             for i, m in enumerate(side)
             if not m.get("fainted") and (m.get("active") or i in four)
         )
-    return sum(
-        1
-        for m in side
-        if not m.get("fainted") and (m.get("active") or m.get("hp_fraction", 0) > 0)
-    )
+    return max(0, BRING - sum(1 for m in side if m.get("fainted")))
 
 
 def endgame(sides: Mapping, four: Mapping, most: int = 2) -> bool:
@@ -159,7 +160,7 @@ class Ahead:
         out: list[float | None] = [None] * len(outcomes)
         rest = []
         for n, o in enumerate(outcomes):
-            if endgame(o.sides, self.four):
+            if endgame(o.sides, self.four) and not self._over():
                 out[n] = self.value(o, self.depth, parent)
             else:
                 rest.append(n)
@@ -213,13 +214,9 @@ class Ahead:
         theirs = list(self.choices(sides, "p2"))
         if not mine or not theirs:
             return float(self.board_wp([_Board(sides, fld)])[0])
-        kept = {}
-        for a in mine:
-            for b in theirs:
-                outs = self.resolver.resolve(
-                    copy.deepcopy(dict(sides)), copy.deepcopy(fld), {"p1": a, "p2": b}
-                )
-                kept[(a, b)] = likeliest(outs, self.mass, self.most)
+        kept = self._pairs(sides, fld, mine, theirs)
+        if kept is None:  # the time is up: the model
+            return float(self.board_wp([_Board(sides, fld)])[0])
         need = [o for k in kept for o, _ in kept[k] if _end(o, self.four) is None]
         got = dict(zip(map(id, need), self.board_wp(need))) if need else {}
 
@@ -301,6 +298,8 @@ class Ahead:
         if nxt is None:
             return float(self.board_wp([o])[0])
         acts = self._strong(nxt.sides, nxt.field)
+        if not acts:
+            return float(self.board_wp([o])[0])
         key = board_key(nxt.sides, nxt.field)
         if key not in self.known_race:
             self.known_race[key] = 0.5  # a board met again on the way: even
@@ -325,18 +324,30 @@ class Ahead:
             for q in ("p1", "p2")
         )
         if field_ not in self.strong_for:
-            self.strong_for[field_] = self._strongest(self._pairs(sides, fld), sides)
+            kept = self._pairs(sides, fld)
+            if not kept:  # the time is up, or no plays
+                return {}
+            self.strong_for[field_] = self._strongest(kept, sides)
         return self.strong_for[field_]
 
-    def _pairs(self, sides: Mapping, fld: Any) -> dict:
+    def _pairs(self, sides: Mapping, fld: Any, mine=None, theirs=None) -> dict | None:
+        """Every pair of plays resolved, its likeliest boards kept; None if
+        the time runs out on the way."""
+        mine = list(self.choices(sides, "p1")) if mine is None else mine
+        theirs = list(self.choices(sides, "p2")) if theirs is None else theirs
         kept = {}
-        for a in self.choices(sides, "p1"):
-            for b in self.choices(sides, "p2"):
+        for a in mine:
+            for b in theirs:
+                if self._over():
+                    return None
                 outs = self.resolver.resolve(
                     copy.deepcopy(dict(sides)), copy.deepcopy(fld), {"p1": a, "p2": b}
                 )
                 kept[(a, b)] = likeliest(outs, self.mass, self.most)
         return kept
+
+    def _over(self) -> bool:
+        return self.stop is not None and bool(self.stop())
 
     def _play(self, ones: Sequence, twos: Sequence, v: Mapping) -> float:
         """p1's chance when the side looking (`me`) takes its best play against
