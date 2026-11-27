@@ -116,10 +116,22 @@ def game_row(
         "rating": mine[1] if mine else None,
         "opp_rating": theirs[0] if theirs else None,
         "decisions": list(decisions),
-        "errors": [x for x in lines if x.startswith("|error|")],
+        "errors": [x for x in _until_the_end(lines) if x.startswith("|error|")],
         "inactive": inactive,
         "crashed": crashed or ("" if finished else "unfinished"),
     }
+
+
+def _until_the_end(lines: Sequence[str]) -> list[str]:
+    """The game's lines up to its result: a choice that reaches the server
+    after the game ended (an opponent who forfeited while the bot thought,
+    pilot game 14) is refused there, but nothing was refused in the game."""
+    out = []
+    for x in lines:
+        if x.startswith(("|win|", "|tie")):
+            break
+        out.append(x)
+    return out
 
 
 def stop_reason(row: Mapping) -> str:

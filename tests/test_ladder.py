@@ -134,7 +134,7 @@ def test_the_run_stops_at_a_crash_a_refused_choice_or_a_timeout():
     assert L.stop_reason(_row()) == ""
     assert "crash" in L.stop_reason(_row(crashed="KeyError('x')"))
     assert "crash" in L.stop_reason(_row(finished=False))
-    refused = LINES + ["|error|[Invalid choice] Can't move: Kingambit can't use"]
+    refused = ["|error|[Invalid choice] Can't move: Kingambit can't use"] + LINES
     assert "refused" in L.stop_reason(_row(lines=refused))
     lost = ["|-message|chasemunk lost due to inactivity."]
     assert "timeout" in L.stop_reason(_row(lines=lost))
@@ -145,7 +145,7 @@ def test_the_run_stops_at_a_crash_a_refused_choice_or_a_timeout():
 def test_the_opponents_timeout_or_an_unavailable_choice_is_not_a_stop():
     lost = ["|-message|Someone's Alt lost due to inactivity."]
     assert L.stop_reason(_row(lines=lost)) == ""
-    hidden = LINES + ["|error|[Unavailable choice] Can't move: disabled"]
+    hidden = ["|error|[Unavailable choice] Can't move: disabled"] + LINES
     assert L.stop_reason(_row(lines=hidden)) == ""
 
 
@@ -201,3 +201,13 @@ def test_showdowns_connection_is_checked_against_certifis_list(monkeypatch):
         {"cafile": "bundle.pem", "capath": None, "cadata": None},
         {"cafile": "own.pem", "capath": None, "cadata": None},
     ]
+
+
+def test_a_choice_sent_after_the_game_ended_is_not_a_refused_choice():
+    """Pilot game 14: the opponent forfeited while the bot was thinking, and
+    its choice reached the server after the game had ended."""
+    ended = LINES + ["|l|vc54", "|error|[Invalid choice] There's nothing to choose"]
+    r = _row(lines=ended)
+    assert r["errors"] == [] and L.stop_reason(r) == ""
+    during = ["|error|[Invalid choice] Can't move"] + LINES
+    assert "refused" in L.stop_reason(_row(lines=during))
