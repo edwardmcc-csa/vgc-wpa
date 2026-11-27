@@ -1,0 +1,198 @@
+|init|battle
+|title|Cammy022 vs. chasemunk
+|j|☆Cammy022
+|j|☆chasemunk
+|t:|1795753741
+|gametype|doubles
+|player|p1|Cammy022|cynthia-gen4|1479
+|player|p2|chasemunk|266|1385
+|gen|9
+|tier|[Gen 9 Champions] VGC 2026 Reg M-C
+|rated|
+|rule|Species Clause: Limit one of each Pokemon
+|rule|Item Clause: Limit 1 of each item
+|clearpoke
+|poke|p1|Dragonite, L50, M|
+|poke|p1|Floette-Eternal, L50, F|
+|poke|p1|Garchomp, L50, F|
+|poke|p1|Basculegion, L50, M|
+|poke|p1|Indeedee-F, L50, F|
+|poke|p1|Incineroar, L50, M|
+|poke|p2|Sneasler, L50, M|
+|poke|p2|Archaludon, L50, F|
+|poke|p2|Basculegion, L50, M|
+|poke|p2|Salamence, L50, M|
+|poke|p2|Froslass, L50, F|
+|poke|p2|Kingambit, L50, M|
+|teampreview|4
+|showteam|p2|Sneasler||WhiteHerb|Unburden|CloseCombat,DireClaw,Protect,RockSlide|Adamant|2,32,0,0,0,32|M|||50|]Archaludon||SitrusBerry|Stamina|AuraSphere,DragonPulse,ElectroShot,Protect|Calm|31,0,1,2,30,2|F|||50|]Basculegion||FocusSash|Adaptability|AquaJet,LastRespects,Protect,WaveCrash|Adamant|2,32,0,0,0,32|M|||50|]Salamence||Salamencite|Intimidate|DracoMeteor,HyperVoice,Protect,Tailwind|Modest|2,0,0,32,0,32|M|||50|]Froslass||Froslassite|CursedBody|AuroraVeil,Blizzard,Protect,ShadowBall|Modest|2,0,0,32,0,32|F|||50|]Kingambit||BlackGlasses|Defiant|KowtowCleave,Protect,SuckerPunch,SwordsDance|Adamant|32,31,0,0,2,1|M|||50|
+|showteam|p1|Dragonite|||||||M|||50|]Floette-Eternal|||||||F|||50|]Garchomp|||||||F|||50|]Basculegion|||||||M|||50|]Indeedee-F|||||||F|||50|]Incineroar|||||||M|||50|
+|inactive|Battle timer is ON: inactive players will automatically lose when time's up. (requested by chasemunk)
+|inactive|Cammy022 also wants the timer to be on.
+|
+|t:|1795753743
+|teamsize|p1|4
+|teamsize|p2|4
+|start
+|switch|p1a: Floette|Floette-Eternal, L50, F|100/100
+|switch|p1b: Incineroar|Incineroar, L50, M|100/100
+|switch|p2a: Froslass|Froslass, L50, F|100/100
+|switch|p2b: Kingambit|Kingambit, L50, M|100/100
+|-ability|p1b: Incineroar|Intimidate|boost
+|-unboost|p2a: Froslass|atk|1
+|-unboost|p2b: Kingambit|atk|1
+|-ability|p2b: Kingambit|Defiant|boost
+|-boost|p2b: Kingambit|atk|2
+|turn|1
+|inactive|chasemunk has 30 seconds left.
+|inactive|chasemunk has 20 seconds left.
+|inactive|chasemunk has 15 seconds left.
+|
+|t:|1795753786
+|detailschange|p2a: Froslass|Froslass-Mega, L50, F
+|-mega|p2a: Froslass|Froslass|Froslassite
+|-weather|Snowscape|[from] ability: Snow Warning|[of] p2a: Froslass
+|detailschange|p1a: Floette|Floette-Mega, L50, F
+|-mega|p1a: Floette|Floette|Floettite
+|-ability|p1a: Floette|Fairy Aura
+|move|p1b: Incineroar|Fake Out|p2b: Kingambit
+|-resisted|p2b: Kingambit|1
+|-damage|p2b: Kingambit|95/100
+|move|p2a: Froslass|Blizzard|p1b: Incineroar|[spread] p1a,p1b
+|-resisted|p1b: Incineroar|1
+|-damage|p1a: Floette|65/100
+|-damage|p1b: Incineroar|81/100
+|move|p1a: Floette|Dazzling Gleam|p2b: Kingambit|[spread] p2a,p2b
+|-damage|p2a: Froslass|38/100
+|-damage|p2b: Kingambit|50/100g
+|cant|p2b: Kingambit|flinch
+|
+|-weather|Snowscape|[upkeep]
+|upkeep
+|turn|2
+|inactive|chasemunk has 30 seconds left.
+|inactive|chasemunk has 20 seconds left.
+|inactive|chasemunk has 15 seconds left.
+|
+|t:|1795753828
+|move|p2b: Kingambit|Protect|p2b: Kingambit
+|-singleturn|p2b: Kingambit|Protect
+|move|p2a: Froslass|Aurora Veil|p2a: Froslass
+|-sidestart|p2: chasemunk|move: Aurora Veil
+|move|p1a: Floette|Dazzling Gleam|p2b: Kingambit|[spread] p2a
+|-activate|p2b: Kingambit|move: Protect
+|-damage|p2a: Froslass|0 fnt
+|faint|p2a: Froslass
+|move|p1b: Incineroar|Flare Blitz|p2b: Kingambit
+|-activate|p2b: Kingambit|move: Protect
+|
+|-weather|Snowscape|[upkeep]
+|upkeep
+|
+|t:|1795753828
+|switch|p2a: Basculegion|Basculegion, L50, M|100/100
+|turn|3
+|inactive|chasemunk has 30 seconds left.
+|inactive|chasemunk has 20 seconds left.
+|
+|t:|1795753865
+|move|p1a: Floette|Protect|p1a: Floette
+|-singleturn|p1a: Floette|Protect
+|move|p2a: Basculegion|Wave Crash|p1b: Incineroar
+|-supereffective|p1b: Incineroar|1
+|-damage|p1b: Incineroar|0 fnt
+|faint|p1b: Incineroar
+|-damage|p2a: Basculegion|72/100|[from] Recoil
+|move|p2b: Kingambit|Kowtow Cleave|p1a: Floette
+|-activate|p1a: Floette|move: Protect
+|
+|-weather|Snowscape|[upkeep]
+|upkeep
+|
+|t:|1795753865
+|switch|p1b: Garchomp|Garchomp, L50, F|100/100
+|turn|4
+|inactive|chasemunk has 30 seconds left.
+|inactive|chasemunk has 20 seconds left.
+|inactive|chasemunk has 15 seconds left.
+|
+|t:|1795753907
+|move|p2b: Kingambit|Sucker Punch|p1a: Floette
+|-resisted|p1a: Floette|1
+|-damage|p1a: Floette|31/100
+|move|p1b: Garchomp|Stomping Tantrum|p2b: Kingambit
+|-supereffective|p2b: Kingambit|1
+|-damage|p2b: Kingambit|15/100
+|move|p2a: Basculegion|Last Respects|p1a: Floette
+|-damage|p1a: Floette|0 fnt
+|faint|p1a: Floette
+|
+|-weather|Snowscape|[upkeep]
+|upkeep
+|
+|t:|1795753907
+|switch|p1a: Basculegion|Basculegion, L50, M|100/100
+|turn|5
+|
+|t:|1795753916
+|move|p1a: Basculegion|Protect|p1a: Basculegion
+|-singleturn|p1a: Basculegion|Protect
+|move|p2b: Kingambit|Sucker Punch||[still]
+|-fail|p2b: Kingambit
+|move|p1b: Garchomp|Stomping Tantrum|p2b: Kingambit
+|-supereffective|p2b: Kingambit|1
+|-damage|p2b: Kingambit|0 fnt
+|faint|p2b: Kingambit
+|move|p2a: Basculegion|Last Respects|p1b: Garchomp
+|-damage|p1b: Garchomp|0 fnt
+|faint|p1b: Garchomp
+|
+|-weather|none
+|upkeep
+|
+|t:|1795753917
+|switch|p2b: Archaludon|Archaludon, L50, F|100/100
+|turn|6
+|
+|t:|1795753924
+|move|p1a: Basculegion|Last Respects|p2a: Basculegion
+|-supereffective|p2a: Basculegion|1
+|-damage|p2a: Basculegion|0 fnt
+|faint|p2a: Basculegion
+|move|p2b: Archaludon|Dragon Pulse|p1a: Basculegion
+|-damage|p1a: Basculegion|61/100
+|
+|-sideend|p2: chasemunk|move: Aurora Veil
+|upkeep
+|turn|7
+|
+|t:|1795753925
+|move|p2b: Archaludon|Protect|p2b: Archaludon
+|-singleturn|p2b: Archaludon|Protect
+|move|p1a: Basculegion|Last Respects|p2b: Archaludon
+|-activate|p2b: Archaludon|move: Protect
+|
+|upkeep
+|turn|8
+|
+|t:|1795753926
+|move|p2b: Archaludon|Protect|p2b: Archaludon
+|-singleturn|p2b: Archaludon|Protect
+|move|p1a: Basculegion|Last Respects|p2b: Archaludon
+|-activate|p2b: Archaludon|move: Protect
+|
+|upkeep
+|turn|9
+|
+|t:|1795753926
+|move|p2b: Archaludon|Protect||[still]
+|-fail|p2b: Archaludon
+|move|p1a: Basculegion|Last Respects|p2b: Archaludon
+|-crit|p2b: Archaludon
+|-damage|p2b: Archaludon|0 fnt
+|faint|p2b: Archaludon
+|
+|win|Cammy022
+|raw|Cammy022's rating: 1458 &rarr; <strong>1474</strong><br />(+16 for winning)
+|raw|chasemunk's rating: 1385 &rarr; <strong>1369</strong><br />(-16 for losing)
+|deinit

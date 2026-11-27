@@ -1934,6 +1934,26 @@ for another team, `--team N`.
 **Choices counted as replaced** no longer include the last Pokemon left filling
 one of two empty places (the other place can only pass).
 
+## 33. Week 19: the bot looking ahead in the endgame
+
+With two or fewer Pokemon left on each side, `--ahead N` has the bot play the
+boards after this turn out before valuing them (off unless asked):
+- `--ahead 1`: each side plays its strongest attack, turn after turn, until
+  one side is out (the race). About a second a turn.
+- `--ahead 2`: first a turn of every play against every reply, then the race.
+  Much slower; the clock cuts it short where it runs out.
+A play that only protects no longer wins a near-tie (within a point) against
+another play: putting the end off earns nothing.
+
+It works the same in the local runs and on the ladder:
+```
+python -m wpa.matches --vs engine --team 40 --games 200 --ahead 1
+python -m wpa.ladder --server showdown --games 50 --ahead 1
+```
+The local run's folder ends in `-ahead1`. `build\w19\w19_ahead.cmd` runs
+the measuring run: team 40, 200 games, the same opponents in the same order
+as Week 18's team run (115 of 200 without it).
+
 ---
 
 ## If something goes wrong

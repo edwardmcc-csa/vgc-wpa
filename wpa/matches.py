@@ -472,11 +472,14 @@ def with_models(tools, fmt: str, folder) -> object:
 
 
 def run_name(a) -> str:
-    """A run's folder: the opponent, "-untimed" for the measuring run, and
-    "-team<N>" for a candidate's run (Week 18)."""
+    """A run's folder: the opponent, "-untimed" for the measuring run,
+    "-team<N>" for a candidate's run (Week 18), "-ahead<N>" for the bot
+    looking further in the endgame (Week 19)."""
     name = a.vs + ("-untimed" if getattr(a, "untimed", False) else "")
     if getattr(a, "team", None):
         name += f"-team{a.team}"
+    if getattr(a, "ahead", 0):
+        name += f"-ahead{a.ahead}"
     return name
 
 
@@ -581,6 +584,7 @@ async def _play_bot(
                 timed=not a.untimed,
                 shortcuts=not a.no_shortcuts,
                 value_last=a.value_last,
+                ahead=getattr(a, "ahead", 0),
                 log_level=40,
             )
         else:
@@ -682,6 +686,12 @@ def parser() -> argparse.ArgumentParser:
         "--no-shortcuts",
         action="store_true",
         help="the bot without the move-list shortcuts (Week 17, Task 2)",
+    )
+    p.add_argument(
+        "--ahead",
+        type=int,
+        default=0,
+        help="turns the bot looks further in the endgame (Week 19; 0: off)",
     )
     p.add_argument(
         "--value-last",

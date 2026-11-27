@@ -215,6 +215,12 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--out", type=Path, default=None, help="the pilot folder")
     p.add_argument("--port", type=int, default=8000, help="the local server's")
     p.add_argument(
+        "--ahead",
+        type=int,
+        default=0,
+        help="turns the bot looks further in the endgame (Week 19; 0: off)",
+    )
+    p.add_argument(
         "--search-minutes", type=float, default=15, help="stop if no game starts"
     )
     return p
@@ -297,6 +303,7 @@ async def _run(a) -> None:  # pragma: no cover - plays on a server
         account_configuration=account,
         server_configuration=server,
         start_timer_on_battle_start=True,
+        ahead=a.ahead,
         log_level=30,  # Showdown's popups (a team refused) are shown
     )
     del account

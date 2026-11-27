@@ -1,0 +1,96 @@
+"""Week 19: positions from the ladder pilot, replayed through the advice.
+
+Game 7 (26 Nov, against Bowish44832): from turn 7 the bot's last Pokemon,
+Archaludon (64%), faced Whimsicott (69%, faster, Tailwind up) and used
+Protect six turns running. None of Archaludon's moves can win it (Dragon
+Pulse does nothing to a Fairy; Aura Sphere and Electro Shot are resisted),
+but the win model read 63% for the board, and looking one turn ahead a
+Protect kept that board (Task 6, the PO: "Yes, add it"; "Need to be able to
+look multiple turns ahead too").
+
+Needs the engine's models and the pinned Showdown builds (skipped without
+them, as the PO's games' tests are)."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
+GAMES = ROOT / "tests" / "fixtures" / "pilot_games"
+TAGS = {
+    "7": "2720030507",
+    "50": "2720144412",
+}  # the pilot's game number: its battle on Showdown
+
+pytestmark = pytest.mark.skipif(
+    not (ROOT / "models_v4" / "regmc" / "policy.json").exists()
+    or not (ROOT / "models_v4_avg" / "regmc").exists()
+    or not (ROOT / "pokemon-showdown-mc" / "dist").exists(),
+    reason="needs the engine's Reg M-C models and the pinned Showdown builds",
+)
+
+
+@pytest.fixture(scope="module")
+def tools():
+    pytest.importorskip("sklearn")  # the models' calibration (not on Python 3.10)
+    from wpa import matches as M
+
+    return M._tools()
+
+
+def _four(log: str, role: str) -> set[int]:
+    """The bot's four: those of its sheet that came out."""
+    sheet = next(x for x in log.split("\n") if x.startswith(f"|showteam|{role}|"))
+    six = [e.split("|")[0] for e in sheet[len(f"|showteam|{role}|") :].split("]")]
+    came = {
+        x.split("|")[3].split(",")[0]
+        for x in log.split("\n")
+        if x.startswith((f"|switch|{role}", f"|drag|{role}"))
+    }
+    return {i for i, n in enumerate(six) if n in came}
+
+
+def _advice(tools, game: str, turn: int, ahead: int, role: str = "p1"):
+    from wpa import advise as AD
+
+    log = (GAMES / f"{game}.log").read_text(encoding="utf-8").replace("\r", "")
+    tag = "gen9championsvgc2026regmc-" + TAGS[game]
+    cut = AD.up_to_turn(log, turn)
+    return AD.advise(tag, cut, "regmc", tools, role, _four(log, role), ahead=ahead)
+
+
+def _protects_only(joint) -> bool:
+    return all(a.move == "protect" for a in joint)
+
+
+def test_7_turn_7_one_turn_ahead_protect_keeps_a_misread_board(tools):
+    """The fault, as the pilot played it: one turn ahead, Protect is first
+    and the board reads about two in three for the bot."""
+    adv = _advice(tools, "7", 7, ahead=0)
+    assert _protects_only(adv.choices[0][0])
+    assert adv.choices[0][1] > 0.6
+
+
+def test_7_turn_7_looking_ahead_sees_the_one_on_one_as_lost(tools):
+    """Looking a turn further, with the race played out at the end: the
+    board reads as nearly lost, and Protect no longer comes first."""
+    adv = _advice(tools, "7", 7, ahead=1)
+    assert not _protects_only(adv.choices[0][0])
+    assert adv.choices[0][1] < 0.2
+
+
+def test_50_turn_7_one_turn_ahead_protect_keeps_a_misread_board(tools):
+    """Game 50 (the PO, 26 Nov): the bot's last Pokemon, Archaludon (100%),
+    against Basculegion (61%, faster, Last Respects at full power) protected
+    on turns 7 to 9, reading 82%; the third Protect failed and a critical
+    Last Respects ended it. Attacking at least has its chances."""
+    adv = _advice(tools, "50", 7, ahead=0, role="p2")
+    assert _protects_only(adv.choices[0][0])
+    assert adv.choices[0][1] > 0.6
+
+
+def test_50_turn_7_looking_ahead_attacks(tools):
+    adv = _advice(tools, "50", 7, ahead=1, role="p2")
+    assert not _protects_only(adv.choices[0][0])

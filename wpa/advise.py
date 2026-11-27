@@ -563,6 +563,7 @@ def advise(
     stop: Callable[[], bool] | None = None,
     shortcuts: bool = False,
     value_last: bool = False,
+    ahead: int = 0,
 ) -> Advice:
     """The advice at the start of the last turn the log reaches (`up_to_turn`).
     `own_four`: the four the player brought, when known (the log shows only
@@ -572,7 +573,11 @@ def advise(
     `shortcuts` (the bot, Week 17): plays that cannot work left out on both
     sides (`wpa.shortcuts`), and Tailwind with one foe left valued last (the
     PO, 23 Nov); `value_last`: every play that rarely makes sense valued last
-    (off since the head-to-head of 21 Nov, the PO's call)."""
+    (off since the head-to-head of 21 Nov, the PO's call). `ahead` (Week 19,
+    the PO, 26 Nov): with two or fewer Pokemon left on each side, the boards
+    after this turn are played out (`wpa.ahead`): 1, at once, each side
+    playing its strongest attack until one is out; 2 and more, that many
+    turns less one of every play first; 0: off (the win model at once)."""
     tools = _own(tools, fmt, log)  # own models (Week 15); by rating (rev 15)
     from wpa import attribution as A
 
@@ -593,6 +598,9 @@ def advise(
         LAST_RULES if value_last else DEFAULT_LAST,
     )
     strength = getattr(tools, "main_strength", tools.strength)
+    look = None
+    if ahead:
+        look = _look_ahead(tv, pt, tools, fmt, role, own_four, strength, ahead, stop)
     if stop is not None:  # within a time (Week 16 Task 2)
         replies, used = strong_within(tv, plain, strength, role, stop)
         weighed = len(plain[role]) if used is None else len(used)
@@ -613,12 +621,17 @@ def advise(
         )
         from wpa.shortcuts import prefer_over_last
 
+        ranked = prefer_over_last(s.ranked, lasts or (), valued=s.full)
+        if look is not None and endgame_now(pt, look):
+            from wpa.ahead import delay_last
+
+            ranked = delay_last(ranked, valued=s.full)
         return Advice(
             tag,
             turn,
             role,
             pt.wp,
-            prefer_over_last(s.ranked, lasts or (), valued=s.full),
+            ranked,
             sorted(replies, key=lambda x: -x[1]),
             kept,
             pt.hidden,
@@ -642,9 +655,54 @@ def advise(
             adv = replace(
                 adv, choices=prefer_over_last(adv.choices, lasts, valued=adv.valued)
             )
+        if look is not None and endgame_now(pt, look):  # no credit for delay
+            from wpa.ahead import delay_last
+
+            every = adv.valued or None  # every play valued against every reply
+            adv = replace(adv, choices=delay_last(adv.choices, valued=every))
         return adv
     choices, _ = A.trim(full[role], 1.0, tools.alternatives)  # the old way
     return _advice(tag, turn, role, pt, tv, choices, mine, replies, kept)
+
+
+def _look_ahead(tv, pt, tools, fmt, role, own_four, strength, depth, stop):
+    """Week 19 (the PO, 26 Nov): `tv`'s boards with two or fewer Pokemon left
+    on each side valued by looking `depth` turns further (`wpa.ahead`)."""
+    from wpa import ahead as H
+    from wpa import attribution as A
+    from wpa import choices as C
+
+    four = A.brought_four({r: pt.brought.get(r, set()) for r in ("p1", "p2")})
+    if own_four:
+        four[role] = set(own_four)
+    dex = tools.dexes[fmt]
+
+    def plays(sides, q):
+        o = "p2" if q == "p1" else "p1"
+        return C.joint(C.options(sides[q], sides[o], pt.view[q], dex, four[q]))
+
+    other = "p2" if role == "p1" else "p1"
+    look = H.Ahead(
+        pt.rv,
+        plays,
+        pt.bw,
+        four,
+        strength=A._side(strength, other) if strength else 0.0,
+        depth=depth - 1,  # 1: the race at once; 2: a turn of every play first
+        replace=H.forced_replacement(pt.rv, four),
+        stop=getattr(stop, "hard", stop),
+        me=role,
+    )
+    tv.board_wp = lambda outcomes: look.values(outcomes, pt.sides)
+    tv.ahead = look
+    return look
+
+
+def endgame_now(pt, look) -> bool:
+    """Two or fewer Pokemon left on each side at this turn's start."""
+    from wpa.ahead import endgame
+
+    return endgame(pt.sides, look.four)
 
 
 def advise_preview(

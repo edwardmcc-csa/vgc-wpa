@@ -527,6 +527,7 @@ class EngineBot(_player_base()):  # type: ignore[misc]  # pragma: no cover
         timed: bool = True,
         shortcuts: bool = True,
         value_last: bool = False,
+        ahead: int = 0,
         **kw,
     ):
         kw.setdefault("battle_format", f"gen9championsvgc2026{fmt}")
@@ -536,6 +537,7 @@ class EngineBot(_player_base()):  # type: ignore[misc]  # pragma: no cover
         self.timed = timed
         self.shortcuts = shortcuts  # the move-list shortcuts (Week 17, Task 2)
         self.value_last = value_last  # their value-last order: off (22 Nov)
+        self.ahead = ahead  # turns looked at further in the endgame (Week 19)
         self.records: list[dict] = records if records is not None else []
         self.lines: dict[str, list[str]] = {}
         self.idents: dict[str, list[str]] = {}
@@ -646,6 +648,7 @@ class EngineBot(_player_base()):  # type: ignore[misc]  # pragma: no cover
                     stop=stop,
                     shortcuts=self.shortcuts,
                     value_last=self.value_last,
+                    ahead=self.ahead,
                 )
             elif kind == "replacement":
                 adv = advise_replacement(
