@@ -1,0 +1,196 @@
+|init|battle
+|title|Bowish44832 vs. chasemunk
+|j|☆Bowish44832
+|j|☆chasemunk
+|t:|1795753955
+|gametype|doubles
+|player|p1|Bowish44832|169|1473
+|player|p2|chasemunk|266|1369
+|gen|9
+|tier|[Gen 9 Champions] VGC 2026 Reg M-C
+|rated|
+|rule|Species Clause: Limit one of each Pokemon
+|rule|Item Clause: Limit 1 of each item
+|clearpoke
+|poke|p1|Garchomp, L50, F|
+|poke|p1|Charizard, L50, F|
+|poke|p1|Whimsicott, L50, F|
+|poke|p1|Sylveon, L50, M|
+|poke|p1|Kingambit, L50, F|
+|poke|p1|Basculegion, L50, M|
+|poke|p2|Sneasler, L50, M|
+|poke|p2|Archaludon, L50, F|
+|poke|p2|Basculegion, L50, M|
+|poke|p2|Salamence, L50, M|
+|poke|p2|Froslass, L50, F|
+|poke|p2|Kingambit, L50, M|
+|teampreview|4
+|showteam|p2|Sneasler||WhiteHerb|Unburden|CloseCombat,DireClaw,Protect,RockSlide|Adamant|2,32,0,0,0,32|M|||50|]Archaludon||SitrusBerry|Stamina|AuraSphere,DragonPulse,ElectroShot,Protect|Calm|31,0,1,2,30,2|F|||50|]Basculegion||FocusSash|Adaptability|AquaJet,LastRespects,Protect,WaveCrash|Adamant|2,32,0,0,0,32|M|||50|]Salamence||Salamencite|Intimidate|DracoMeteor,HyperVoice,Protect,Tailwind|Modest|2,0,0,32,0,32|M|||50|]Froslass||Froslassite|CursedBody|AuroraVeil,Blizzard,Protect,ShadowBall|Modest|2,0,0,32,0,32|F|||50|]Kingambit||BlackGlasses|Defiant|KowtowCleave,Protect,SuckerPunch,SwordsDance|Adamant|32,31,0,0,2,1|M|||50|
+|showteam|p1|Garchomp|||||||F|||50|]Charizard|||||||F|||50|]Whimsicott|||||||F|||50|]Sylveon|||||||M|||50|]Kingambit|||||||F|||50|]Basculegion|||||||M|||50|
+|inactive|Battle timer is ON: inactive players will automatically lose when time's up. (requested by chasemunk)
+|
+|t:|1795753958
+|teamsize|p1|4
+|teamsize|p2|4
+|start
+|switch|p1a: Charizard|Charizard, L50, F|100/100
+|switch|p1b: Whimsicott|Whimsicott, L50, F|100/100
+|switch|p2a: Sneasler|Sneasler, L50, M|100/100
+|switch|p2b: Kingambit|Kingambit, L50, M|100/100
+|turn|1
+|inactive|chasemunk has 30 seconds left.
+|inactive|chasemunk has 20 seconds left.
+|inactive|chasemunk has 15 seconds left.
+|inactive|chasemunk has 10 seconds left.
+|
+|t:|1795754005
+|move|p1a: Charizard|Protect|p1a: Charizard
+|-singleturn|p1a: Charizard|Protect
+|move|p2b: Kingambit|Protect|p2b: Kingambit
+|-singleturn|p2b: Kingambit|Protect
+|move|p1b: Whimsicott|Moonblast|p2a: Sneasler
+|-damage|p2a: Sneasler|53/100
+|move|p2a: Sneasler|Close Combat|p1b: Whimsicott
+|-resisted|p1b: Whimsicott|1
+|-damage|p1b: Whimsicott|52/100
+|-unboost|p2a: Sneasler|def|1
+|-unboost|p2a: Sneasler|spd|1
+|-enditem|p2a: Sneasler|White Herb
+|-clearnegativeboost|p2a: Sneasler|[silent]
+|
+|upkeep
+|turn|2
+|inactive|chasemunk has 30 seconds left.
+|inactive|chasemunk has 20 seconds left.
+|
+|t:|1795754042
+|detailschange|p1a: Charizard|Charizard-Mega-Y, L50, F
+|-mega|p1a: Charizard|Charizard|Charizardite Y
+|-weather|SunnyDay|[from] ability: Drought|[of] p1a: Charizard
+|move|p1b: Whimsicott|Tailwind|p1b: Whimsicott
+|-sidestart|p1: Bowish44832|move: Tailwind
+|move|p2a: Sneasler|Rock Slide|p1b: Whimsicott|[spread] p1a,p1b
+|-supereffective|p1a: Charizard|2
+|-damage|p1a: Charizard|3/100
+|-damage|p1b: Whimsicott|22/100
+|move|p1a: Charizard|Heat Wave|p2a: Sneasler|[spread] p2a,p2b
+|-supereffective|p2b: Kingambit|1
+|-damage|p2a: Sneasler|0 fnt
+|-damage|p2b: Kingambit|0 fnt
+|faint|p2a: Sneasler
+|faint|p2b: Kingambit
+|
+|-weather|SunnyDay|[upkeep]
+|upkeep
+|
+|t:|1795754043
+|switch|p2a: Archaludon|Archaludon, L50, F|100/100
+|switch|p2b: Basculegion|Basculegion, L50, M|100/100
+|turn|3
+|inactive|chasemunk has 30 seconds left.
+|inactive|chasemunk has 20 seconds left.
+|inactive|chasemunk has 15 seconds left.
+|
+|t:|1795754086
+|move|p1a: Charizard|Protect|p1a: Charizard
+|-singleturn|p1a: Charizard|Protect
+|move|p2b: Basculegion|Aqua Jet|p1a: Charizard
+|-activate|p1a: Charizard|move: Protect
+|move|p1b: Whimsicott|Moonblast|p2b: Basculegion
+|-damage|p2b: Basculegion|56/100
+|move|p2a: Archaludon|Aura Sphere|p1b: Whimsicott
+|-resisted|p1b: Whimsicott|1
+|-damage|p1b: Whimsicott|4/100
+|
+|-weather|SunnyDay|[upkeep]
+|upkeep
+|turn|4
+|inactive|chasemunk has 30 seconds left.
+|inactive|chasemunk has 20 seconds left.
+|inactive|chasemunk has 15 seconds left.
+|
+|t:|1795754128
+|move|p1a: Charizard|Protect||[still]
+|-fail|p1a: Charizard
+|move|p2b: Basculegion|Aqua Jet|p1a: Charizard
+|-supereffective|p1a: Charizard|1
+|-damage|p1a: Charizard|0 fnt
+|faint|p1a: Charizard
+|move|p1b: Whimsicott|Moonblast|p2b: Basculegion
+|-damage|p2b: Basculegion|13/100
+|move|p2a: Archaludon|Electro Shot||[still]
+|-prepare|p2a: Archaludon|Electro Shot
+|-boost|p2a: Archaludon|spa|1
+|
+|-weather|SunnyDay|[upkeep]
+|upkeep
+|
+|t:|1795754129
+|switch|p1a: Sylveon|Sylveon, L50, M|100/100
+|turn|5
+|
+|t:|1795754148
+|move|p2b: Basculegion|Protect|p2b: Basculegion
+|-singleturn|p2b: Basculegion|Protect
+|move|p1b: Whimsicott|Moonblast|p2b: Basculegion
+|-activate|p2b: Basculegion|move: Protect
+|move|p1a: Sylveon|Hyper Voice|p2a: Archaludon|[spread] p2a
+|-activate|p2b: Basculegion|move: Protect
+|-damage|p2a: Archaludon|61/100
+|-ability|p2a: Archaludon|Stamina|boost
+|-boost|p2a: Archaludon|def|1
+|move|p2a: Archaludon|Electro Shot|p2b: Basculegion|[from] lockedmove
+|-activate|p2b: Basculegion|move: Protect
+|
+|-weather|SunnyDay|[upkeep]
+|-sideend|p1: Bowish44832|move: Tailwind
+|upkeep
+|turn|6
+|
+|t:|1795754158
+|move|p1b: Whimsicott|Tailwind|p1b: Whimsicott
+|-sidestart|p1: Bowish44832|move: Tailwind
+|move|p1a: Sylveon|Hyper Voice|p2b: Basculegion|[spread] p2a,p2b
+|-damage|p2a: Archaludon|14/100
+|-damage|p2b: Basculegion|0 fnt
+|-ability|p2a: Archaludon|Stamina|boost
+|-boost|p2a: Archaludon|def|1
+|-enditem|p2a: Archaludon|Sitrus Berry|[eat]
+|-heal|p2a: Archaludon|39/100|[from] item: Sitrus Berry
+|faint|p2b: Basculegion
+|move|p2a: Archaludon|Aura Sphere|p1b: Whimsicott
+|-resisted|p1b: Whimsicott|1
+|-damage|p1b: Whimsicott|0 fnt
+|faint|p1b: Whimsicott
+|
+|-weather|none
+|upkeep
+|
+|t:|1795754160
+|switch|p1b: Garchomp|Garchomp, L50, F|100/100
+|turn|7
+|
+|t:|1795754164
+|move|p1b: Garchomp|Protect|p1b: Garchomp
+|-singleturn|p1b: Garchomp|Protect
+|move|p2a: Archaludon|Protect|p2a: Archaludon
+|-singleturn|p2a: Archaludon|Protect
+|move|p1a: Sylveon|Hyper Voice|p2a: Archaludon
+|-activate|p2a: Archaludon|move: Protect
+|
+|upkeep
+|turn|8
+|
+|t:|1795754165
+|move|p1b: Garchomp|Protect||[still]
+|-fail|p1b: Garchomp
+|move|p2a: Archaludon|Protect||[still]
+|-fail|p2a: Archaludon
+|move|p1a: Sylveon|Hyper Voice|p2a: Archaludon
+|-damage|p2a: Archaludon|0 fnt
+|faint|p2a: Archaludon
+|
+|win|Bowish44832
+|raw|Bowish44832's rating: 1489 &rarr; <strong>1502</strong><br />(+13 for winning)
+|raw|chasemunk's rating: 1369 &rarr; <strong>1356</strong><br />(-13 for losing)
+|deinit

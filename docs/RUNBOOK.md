@@ -1956,6 +1956,21 @@ as Week 18's team run (115 of 200 without it).
 
 ---
 
+## 34. Week 19: a knock-out before the foe moves is valued first
+
+Nothing to switch on. When the clock is on (the local runs and the ladder),
+before the search starts the bot looks, from the damage alone, for plays
+that take a foe out before it can act: its hits that land first (a priority
+move like Sucker Punch, or a faster attacker), at their accuracy, against
+what the opponent is likely to do (a Protect or a switch spoils it). Plays
+with an even chance or better are valued before the rest, up to 8, so the
+clock cannot cut them. The look takes well under a second.
+
+The measuring run is the Week 18 team run again (115 of 200 without it):
+`build\w19\w19_ko.cmd` (team 40, 200 games, `reports\team_w19_ko`).
+
+---
+
 ## If something goes wrong
 
 **`pip install -e ".[dev]"` fails because of `open-spiel`.**

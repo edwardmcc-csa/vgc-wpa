@@ -147,6 +147,7 @@ def rank_within(
     finalists: int | None = None,
     pairs: int = 12,
     last: Collection[Joint] = (),
+    firsts: Collection[Joint] = (),
 ) -> Search:
     """`rank_all` within a time (the bot, Week 16 Task 2): the same passes,
     each going the likeliest choices first (the second, the best of the first
@@ -164,8 +165,10 @@ def rank_within(
     screen = SCREEN if screen is None else screen
     finalists = FINALISTS if finalists is None else finalists
     # plays to value last (`wpa.shortcuts.value_last`, Week 17) go after the
-    # rest, whatever their odds
-    order = sorted(full, key=lambda x: (x[0] in last, -x[1]))
+    # rest, whatever their odds; plays that knock a foe out (`firsts`,
+    # `knockouts_first`, Week 19 Task 7) before the rest
+    ahead_ = set(firsts)
+    order = sorted(full, key=lambda x: (x[0] in last, x[0] not in ahead_, -x[1]))
     chance = dict(order)
     stopped = False
 
@@ -208,8 +211,184 @@ def rank_within(
     rest = sorted((j for j in first if j not in vals), key=lambda j: -first[j])
     got += [(j, first[j], chance[j]) for j in rest]
     seen = set(vals) | set(first)
-    got += [(j, float("nan"), p) for j, p in order if j not in seen]
+    got += [
+        (j, float("nan"), p)
+        for j, p in sorted(full, key=lambda x: (x[0] in last, -x[1]))
+        if j not in seen
+    ]
     return Search(got, len(order), len(vals), len(rest), stopped)
+
+
+KO_SHARE = 0.5  # a foe down before it moves at this chance: valued first
+KO_MOST = 8  # plays valued first at most
+
+
+def ko_chance(
+    hits: Sequence[Sequence[tuple[float, int]]], accs: Sequence[float], hp: int
+) -> float:
+    """The chance that the hits that land take at least `hp` hit points: each
+    hit (chance, damage) over its rolls, landing at its accuracy."""
+    dist = {0: 1.0}
+    for rolls, acc in zip(hits, accs):
+        nxt: dict[int, float] = {}
+        for d, p in dist.items():
+            if acc < 1:
+                nxt[d] = nxt.get(d, 0.0) + p * (1 - acc)
+            for q, dmg in rolls:
+                e = min(hp, d + dmg)
+                nxt[e] = nxt.get(e, 0.0) + p * acc * q
+        dist = nxt
+    return sum(p for d, p in dist.items() if d >= hp)
+
+
+def knockouts_first(
+    tv,
+    role: str,
+    ours: Mix,
+    theirs: Mix,
+    stop: Callable[[], bool],
+    share: float = KO_SHARE,
+    most: int = KO_MOST,
+) -> list[Joint]:
+    """Week 19, Task 7: the plays that knock a foe out before it can move, so
+    that the search values them first (`rank_within`'s and `strong_within`'s
+    `firsts`). From the damage alone, nothing resolved: for each foe on the
+    field, against each of the other side's replies (`theirs`, by the choice
+    model's chances), our hits that land before its action (a higher priority,
+    or the same and a faster user, slower under Trick Room; Sucker Punch only
+    into an attack), and the chance that together they take its hit points
+    (`ko_chance`, at their accuracy). A foe that protects or switches is not
+    knocked out; Wide Guard stops our spread moves, Quick Guard our priority
+    ones. A play is kept when that chance, over their replies, is at least
+    `share` for one foe; at most `most`, the surest first, then the likeliest.
+    The time is looked at before each play; those not reached are not kept.
+    Not asked: a Focus Sash, a redirection, a Fake Out on our attacker; the
+    search values those."""
+    rv = getattr(tv, "resolver", None)
+    if not ours or not theirs or rv is None or not hasattr(rv, "_rolls"):
+        return []
+    import copy
+
+    from wpa.decisions import PROTECT_MOVES
+    from wpa.resolver import _World
+
+    other = "p2" if role == "p1" else "p1"
+    base = _World(
+        1.0,
+        {
+            r: [dict(m, boosts=dict(m.get("boosts") or {})) for m in tv.sides[r]]
+            for r in ("p1", "p2")
+        },
+        copy.deepcopy(tv.fld),
+        set(),
+    )
+    for r in ("p1", "p2"):
+        for k, x in enumerate(base.sides[r]):
+            x["_who"] = (r, k)
+    foes = [
+        i for i, x in enumerate(base.sides[other]) if x["active"] and not x["fainted"]
+    ]
+    weight = sum(q for _, q in theirs) or 1.0
+
+    def attacking(a) -> bool:
+        return (
+            a.kind == "move"
+            and bool(a.move)
+            and rv.move(a.move).get("category") not in (None, "Status")
+        )
+
+    # each foe's action in their replies, as far as it decides whether our
+    # hits land first: (priority or None when it does not act, an attack,
+    # Wide Guard, Quick Guard) -> chance; protecting or switching: left out
+    kinds: dict[int, dict[tuple, float]] = {i: {} for i in foes}
+    for y, q in theirs:
+        wide = any(b.kind == "move" and b.move == "wideguard" for b in y)
+        guard = any(b.kind == "move" and b.move == "quickguard" for b in y)
+        for i in foes:
+            act = next((b for b in y if b.user == i), None)
+            if act is not None and (act.kind != "move" or act.move in PROTECT_MOVES):
+                continue
+            pr = None if act is None else rv._priority(base, other, act)
+            key = (pr, act is not None and attacking(act), wide, guard)
+            kinds[i][key] = kinds[i].get(key, 0.0) + q / weight
+    worlds: dict[tuple, object] = {}
+    rolls: dict[tuple, tuple | None] = {}
+    chances: dict[tuple, float] = {}
+
+    def world(j: Joint):
+        megas = tuple(a.user for a in j if a.kind == "move" and a.mega)
+        if megas not in worlds:
+            w = base.clone() if megas else base
+            if megas:
+                rv._megas(w, {role: j})
+            worlds[megas] = w
+        return worlds[megas]
+
+    def hit(w, a, i):
+        """Our action `a` on foe `i`: (rolls, accuracy, priority, faster,
+        spread), or None when it does not reach it."""
+        key = (id(w), a.user, a.move, a.target, i)
+        if key not in rolls:
+            rolls[key] = None
+            if attacking(a):
+                m = rv.move(a.move)
+                tgts = rv._targets_all(w, role, a, m)
+                if (other, i) in tgts:
+                    tgt = (other, i)
+                    us, them = rv._speed(w, role, a.user), rv._speed(w, other, i)
+                    rolls[key] = (
+                        rv._rolls(w, role, a, m, tgt, len(tgts) > 1),
+                        rv._accuracy(w, role, a, m, tgt),
+                        rv._priority(w, role, a),
+                        us < them if w.fld.trickroom else us > them,
+                        len(tgts) > 1,
+                    )
+        return rolls[key]
+
+    def lands(h, a, kind) -> bool:
+        pr, atk, wide, guard = kind
+        _r, _acc, mine, faster, spread = h
+        if (wide and spread) or (guard and mine > 0):
+            return False
+        if a.move in ("suckerpunch", "thunderclap") and not atk:
+            return False
+        return pr is None or mine > pr or (mine == pr and faster)
+
+    hp = {
+        i: round(base.sides[other][i]["hp_fraction"] * rv.max_hp(other, i))
+        for i in foes
+    }
+    sure = []
+    for n, (j, p) in enumerate(ours):
+        if stop():
+            break
+        w = world(j)
+        best = 0.0
+        for i in foes:
+            got = [(k, a, h) for k, a in enumerate(j) if (h := hit(w, a, i))]
+            if not got:
+                continue
+            down = 0.0
+            for kind, q in kinds[i].items():
+                first = tuple(k for k, a, h in got if lands(h, a, kind))
+                if not first:
+                    continue
+                ck = (
+                    id(w),
+                    i,
+                    tuple((j[k].user, j[k].move, j[k].target) for k in first),
+                )
+                if ck not in chances:
+                    hs = [h for k, _a, h in got if k in first]
+                    chances[ck] = ko_chance(
+                        [h[0] for h in hs], [h[1] for h in hs], hp[i]
+                    )
+                down += q * chances[ck]
+            best = max(best, down)
+        if best >= share:
+            sure.append((best, p, n, j))
+    sure.sort(key=lambda x: (-x[0], -x[1], x[2]))
+    return [j for *_k, j in sure[:most]]
 
 
 def strong_within(
@@ -219,6 +398,7 @@ def strong_within(
     role: str,
     stop: Callable[[], bool],
     pairs: int = 12,
+    firsts: Collection[Joint] = (),
 ) -> tuple[Mix, list[Joint] | None]:
     """The other side's likely replies weighed by their worth (`strong_mixes`),
     within a time: against the player's likely choices, likeliest first, each
@@ -238,7 +418,10 @@ def strong_within(
     if not s:
         return list(theirs), None
     used: list[int] = []
-    for i in sorted(range(len(ours)), key=lambda k: -ours[k][1]):
+    ahead_ = set(firsts)  # plays that knock a foe out first (Week 19 Task 7)
+    for i in sorted(
+        range(len(ours)), key=lambda k: (ours[k][0] not in ahead_, -ours[k][1])
+    ):
         j = ours[i][0]
         asks = [(j, y) if role == "p1" else (y, j) for y, _ in theirs]
         whole = True
@@ -602,7 +785,10 @@ def advise(
     if ahead:
         look = _look_ahead(tv, pt, tools, fmt, role, own_four, strength, ahead, stop)
     if stop is not None:  # within a time (Week 16 Task 2)
-        replies, used = strong_within(tv, plain, strength, role, stop)
+        # plays that knock a foe out before it moves (Week 19 Task 7), from
+        # the damage alone, before their replies are weighed
+        firsts = knockouts_first(tv, role, full[role], full[other], stop)
+        replies, used = strong_within(tv, plain, strength, role, stop, firsts=firsts)
         weighed = len(plain[role]) if used is None else len(used)
 
         def prepare(pairs) -> bool:  # the resolver takes (p1's, p2's)
@@ -618,6 +804,7 @@ def advise(
             stop,
             known=used or (),
             last=lasts or (),
+            firsts=firsts,
         )
         from wpa.shortcuts import prefer_over_last
 

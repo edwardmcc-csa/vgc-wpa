@@ -22,6 +22,7 @@ GAMES = ROOT / "tests" / "fixtures" / "pilot_games"
 TAGS = {
     "7": "2720030507",
     "50": "2720144412",
+    "51": "2720145487",
 }  # the pilot's game number: its battle on Showdown
 
 pytestmark = pytest.mark.skipif(
@@ -94,3 +95,28 @@ def test_50_turn_7_one_turn_ahead_protect_keeps_a_misread_board(tools):
 def test_50_turn_7_looking_ahead_attacks(tools):
     adv = _advice(tools, "50", 7, ahead=1, role="p2")
     assert not _protects_only(adv.choices[0][0])
+
+
+def test_51_turn_2_sucker_punch_on_charizard_is_valued_first(tools):
+    """Game 51 (the PO, 26 Nov): Kingambit's Sucker Punch with Rock Slide takes
+    out Charizard before its Mega Heat Wave; the clock had valued 3 of 98
+    plays, not it. The plays that knock a foe out before it moves are found
+    from the damage alone, in well under a second, and go first (Task 7)."""
+    import time
+
+    from wpa import advise as AD
+
+    log = (GAMES / "51.log").read_text(encoding="utf-8").replace("\r", "")
+    cut = AD.up_to_turn(log, 2)
+    own = AD._own(tools, "regmc", cut)
+    tag = "gen9championsvgc2026regmc-" + TAGS["51"]
+    pt, tv, _turn, full, _plain, _kept = AD._turn_mixes(
+        tag, cut, "regmc", own, "p2", _four(log, "p2"), None, None, ()
+    )
+    start = time.monotonic()
+    firsts = AD.knockouts_first(tv, "p2", full["p2"], full["p1"], lambda: False)
+    assert time.monotonic() - start < 2.0
+    moves = [{(a.move, a.target) for a in j} for j in firsts]
+    assert any(
+        ("suckerpunch", ("foe", 1)) in m and ("rockslide", None) in m for m in moves
+    )
