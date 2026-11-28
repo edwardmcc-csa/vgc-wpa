@@ -181,6 +181,12 @@ def test_the_mega_and_the_mixing_are_switches_for_the_runs_and_the_ladder():
     )
     assert L.parser().parse_args(["--mega-four", "--mix-leads"]).mix_leads
     assert L.parser().parse_args(["--lead-turns"]).lead_turns
+    # on Showdown the leads are played out unless asked not to (the PO, 28 Nov:
+    # "I do want the turn 1 lead valuing on")
+    live = ["--server", "showdown"]
+    assert L.settings(L.parser().parse_args(live)).lead_turns
+    assert not L.settings(L.parser().parse_args(live + ["--no-lead-turns"])).lead_turns
+    assert not L.settings(L.parser().parse_args([])).lead_turns
     params = inspect.signature(BT.EngineBot.__init__).parameters
     assert params["mega_four"].default is False and params["mix_leads"].default is False
     assert params["lead_turns"].default is False

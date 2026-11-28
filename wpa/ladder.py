@@ -285,7 +285,11 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--lead-turns",
         action="store_true",
-        help="team preview: leads valued by playing turn 1 (Week 19, Task 11)",
+        help="team preview: leads valued by playing turn 1 (Week 19, Task 11; "
+        "on by default on Showdown)",
+    )
+    p.add_argument(
+        "--no-lead-turns", action="store_true", help="team preview as before"
     )
     return p
 
@@ -300,6 +304,8 @@ def settings(a: argparse.Namespace) -> argparse.Namespace:
     if a.out is None:
         kind = "pilot" if live else "ladder_trial"
         a.out = Path(f"reports/{kind}_{a.format}")
+    # the PO, 28 Nov: "I do want the turn 1 lead valuing on"
+    a.lead_turns = (a.lead_turns or live) and not a.no_lead_turns
     if a.no_book or (a.book is None and not live):
         a.book = None
     elif a.book is None:

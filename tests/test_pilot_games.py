@@ -120,3 +120,41 @@ def test_51_turn_2_sucker_punch_on_charizard_is_valued_first(tools):
     assert any(
         ("suckerpunch", ("foe", 1)) in m and ("rockslide", None) in m for m in moves
     )
+
+
+def test_leads_played_out_see_what_coming_in_does_and_take_seconds(tools):
+    """Week 19, Task 11 (the PO, 28 Nov: "I do want the turn 1 lead valuing
+    on"): turn 1 played out from the leads' board, with what the leads' coming
+    in did. Against Bowish44832's six, Sneasler and Salamence leading into
+    Charizard and Whimsicott: in sun (as if a Drought had come in), turn 1 is
+    worth something else than without it (the first look, 28 Nov: 75% and 71%,
+    their likely plays changing with the weather). Each pairing takes seconds,
+    so the preview's 45 can value several of our leads against their
+    likeliest."""
+    import json
+    import time
+
+    from wpa import advise as AD
+    from wpa import bot as BT
+
+    pool = json.loads((ROOT / "reports" / "bot" / "pool_regmc.json").read_text())
+    team = BT.paste_from_packed(pool[39]["packed"])
+    six = ["Garchomp", "Charizard", "Whimsicott", "Sylveon", "Kingambit", "Basculegion"]
+    sun = ["|-weather|SunnyDay|[from] ability: Drought"]
+    tag = "gen9championsvgc2026regmc-0"
+    values = []
+    for effects in (sun, []):
+        _t, log = AD.preview_log(
+            team,
+            six,
+            "regmc",
+            now=1,
+            leads={"p1": (0, 3), "p2": (1, 2)},
+            effects=effects,
+        )
+        start = time.monotonic()
+        values.append(
+            AD.turn1_value(tag, log, "regmc", tools, {0, 1, 2, 3}, lambda: False)
+        )
+        assert time.monotonic() - start < 30
+    assert values[0] != pytest.approx(values[1], abs=0.005)

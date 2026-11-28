@@ -979,7 +979,7 @@ def entry_lines(
     return out
 
 
-LEAD_TOP, LEAD_AGAINST = 3, 2  # our leads played out, against their likeliest
+LEAD_TOP, LEAD_AGAINST = 6, 2  # our leads played out, against their likeliest
 
 
 def played_leads(
@@ -1018,6 +1018,43 @@ def played_leads(
     return valued + [c for k, c in enumerate(picks) if k not in done]
 
 
+TURN1_OURS, TURN1_THEIRS = 3, 3  # turn 1 from a lead board: plays looked at
+
+
+def turn1_value(
+    tag: str,
+    log: str,
+    fmt: str,
+    tools,
+    four: Collection[int],
+    stop: Callable[[], bool],
+    ours_k: int = TURN1_OURS,
+    theirs_k: int = TURN1_THEIRS,
+) -> float:
+    """Turn 1 from the board at its start (`log`, p1's side, `four` brought),
+    quickly: our `ours_k` likeliest plays by the choice model (a play that
+    knocks a foe out before it moves ahead of them, `knockouts_first`), each
+    against their `theirs_k` likeliest replies (chances made to add up); the
+    best play's value. NaN when the time ran out before one play was valued
+    against them all."""
+    own = _own(tools, fmt, log)
+    _pt, tv, _turn, full, _plain, _kept = _turn_mixes(
+        tag, log, fmt, own, "p1", {"p1": set(four), "p2": None}, None, None, ()
+    )
+    first = knockouts_first(tv, "p1", full["p1"], full["p2"], stop, most=1)
+    likely = [j for j, _p in sorted(full["p1"], key=lambda x: -x[1])]
+    ours = list(dict.fromkeys([*first, *likely]))[:ours_k]
+    ys = sorted(full["p2"], key=lambda x: -x[1])[:theirs_k]
+    z = sum(q for _y, q in ys) or 1.0
+    best = float("nan")
+    for j in ours:
+        if stop() or tv.prepare([(j, y) for y, _q in ys], stop) is False:
+            break
+        v = sum(q / z * tv(j, y) for y, q in ys)
+        best = v if best != best else max(best, v)
+    return best
+
+
 def played_preview(
     team: str,
     theirs: Sequence[str],
@@ -1028,22 +1065,25 @@ def played_preview(
     mega: bool = False,
     now: float | None = None,
 ) -> Advice:
-    """Team preview with the leads valued by playing turn 1 (`played_leads`):
-    for each pairing, the board after both leads come in (`Resolver.lead`,
-    with Intimidate and the weather), turn 1's advice from it within its
-    share of `budget` seconds, the best play's value."""
+    """Team preview with the leads valued by playing turn 1 (`played_leads`,
+    `turn1_value`): for each pairing, the board after both leads come in
+    (`Resolver.lead`, with Intimidate and the weather), turn 1 from it, within
+    `budget` seconds for the whole preview."""
     import time
 
     from wpa import attribution as A
 
     end = time.monotonic() + budget
+
+    def over() -> bool:
+        return time.monotonic() > end
+
     tag, log = preview_log(team, theirs, fmt, now=now, opponent=opponent)
     adv = advise_bring(tag, log, fmt, tools, "p1", mega=mega)
     own = _own(tools, fmt, log)
     pt = _point(tag, log, fmt, own, "p1", "preview")
     tv = A.TurnValues(A.Leads(pt.rv), pt.sides, pt.fld, pt.bw)
     names = shown_names(log)
-    left = [min(LEAD_TOP, len(adv.choices)) * LEAD_AGAINST]
 
     def value_of(pick, y) -> float:
         j = A.lead_joint(pick.leads)
@@ -1060,25 +1100,9 @@ def played_preview(
             leads={"p1": pick.leads, "p2": pair},
             effects=lines,
         )
-        share = max(1.0, (end - time.monotonic()) / max(1, left[0]))
-        left[0] -= 1
-        until = time.monotonic() + share
-        got = advise(
-            tag,
-            turn1,
-            fmt,
-            tools,
-            "p1",
-            own_four={*pick.leads, *pick.back},
-            stop=lambda: time.monotonic() > until,
-            shortcuts=True,
-        )
-        vals = [v for _c, v, _p in got.choices if v == v]
-        return max(vals) if vals else float("nan")
+        return turn1_value(tag, turn1, fmt, tools, {*pick.leads, *pick.back}, over)
 
-    choices = played_leads(
-        adv.choices, adv.replies, value_of, lambda: time.monotonic() > end
-    )
+    choices = played_leads(adv.choices, adv.replies, value_of, over)
     return replace(adv, choices=choices)
 
 

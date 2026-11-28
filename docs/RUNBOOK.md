@@ -1996,22 +1996,28 @@ python -m wpa.book check --logs reports/pilot_regmc/logs
 
 ---
 
-## 36. Week 19: team preview (a Mega in the four, mixed leads)
+## 36. Week 19: team preview (leads played out, a Mega in the four, mixed leads)
 
-Two switches, off unless asked, for the local runs and the ladder:
+On Showdown the bot now values its leads by playing turn 1 out: its leads
+ranked best at the board before anyone moves (up to 6), each against the
+opponent's two likeliest leads (the opponent book's, for a player in it),
+from the board after both sides come in (Intimidate, the weather), our
+likeliest plays against their likeliest replies. About 35 seconds of the
+preview's 45. `--no-lead-turns` picks as before; in the local runs it is
+`--lead-turns`, off unless asked.
+
+Two more switches, off unless asked, for the local runs and the ladder:
 - `--mega-four`: when the four the bot picks has no Mega, the likelier of
   its Megas (Salamence before Froslass for team 40) takes the place of the
   less likely of the back two.
 - `--mix-leads`: leads valued within a point of the best are chosen between
   at random, so a player met again cannot count on one lead.
 ```
-python -m wpa.matches --vs engine --team 40 --games 200 --mega-four
-python -m wpa.ladder --server showdown --games 50 --mega-four --mix-leads
+python -m wpa.matches --vs engine --team 40 --games 200 --mega-four --lead-turns
+python -m wpa.ladder --server showdown --games 50 --mega-four
 ```
-The local run's folder ends in `-mega` / `-mix`. On the ladder, against a
-player in the opponent book, their past leads now count in the guess at
-their leads (no switch), and `summary.txt` ends with the bot's record by
-lead and by four.
+The local run's folder ends in `-mega`, `-mix`, `-leads`. On the ladder,
+`summary.txt` ends with the bot's record by lead and by four.
 
 ---
 
