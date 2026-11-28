@@ -1971,6 +1971,50 @@ The measuring run is the Week 18 team run again (115 of 200 without it):
 
 ---
 
+## 35. Week 19: the opponent book
+
+On Showdown the bot keeps a book of the players it meets: for each, what
+their Pokemon have shown (moves, items, abilities), the leads they opened
+with, and a Choice item where one move all game, game after game, or moving
+before a faster Pokemon says so. Against a player in the book, their own
+sets come first when the bot guesses what it cannot see; the ladder's usage
+fills the rest. Nothing to switch on: `python -m wpa.ladder --server
+showdown` reads `reports\opponent_book_regmc.json` (made from the pilot's
+games the first time) and adds each game it plays. `--no-book` plays without
+it.
+
+To see what the book knows about a player:
+```
+python -m wpa.book show Bowish44832
+```
+To rebuild it from the kept games, or to check its guesses (each game
+against a player met before, guessed from the games before it):
+```
+python -m wpa.book build --logs reports/pilot_regmc/logs
+python -m wpa.book check --logs reports/pilot_regmc/logs
+```
+
+---
+
+## 36. Week 19: team preview (a Mega in the four, mixed leads)
+
+Two switches, off unless asked, for the local runs and the ladder:
+- `--mega-four`: when the four the bot picks has no Mega, the likelier of
+  its Megas (Salamence before Froslass for team 40) takes the place of the
+  less likely of the back two.
+- `--mix-leads`: leads valued within a point of the best are chosen between
+  at random, so a player met again cannot count on one lead.
+```
+python -m wpa.matches --vs engine --team 40 --games 200 --mega-four
+python -m wpa.ladder --server showdown --games 50 --mega-four --mix-leads
+```
+The local run's folder ends in `-mega` / `-mix`. On the ladder, against a
+player in the opponent book, their past leads now count in the guess at
+their leads (no switch), and `summary.txt` ends with the bot's record by
+lead and by four.
+
+---
+
 ## If something goes wrong
 
 **`pip install -e ".[dev]"` fails because of `open-spiel`.**

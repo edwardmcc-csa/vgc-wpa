@@ -75,6 +75,18 @@ def test_the_trial_is_local_and_the_pilot_is_chasemunk():
     assert a.out == Path("reports/pilot_regmd")
 
 
+def test_on_the_ladder_the_opponent_book_is_kept_unless_asked_not_to():
+    """Week 19, Task 8: on Showdown the bot keeps the opponent book (each game
+    added to it) and uses it; not in the local trial, or with --no-book."""
+    live = ["--server", "showdown"]
+    a = L.settings(L.parser().parse_args(live))
+    assert a.book == Path("reports/opponent_book_regmc.json")
+    assert L.settings(L.parser().parse_args(live + ["--no-book"])).book is None
+    assert L.settings(L.parser().parse_args([])).book is None
+    a = L.settings(L.parser().parse_args(live + ["--book", "elsewhere.json"]))
+    assert a.book == Path("elsewhere.json")
+
+
 # -- the rating after a game ---------------------------------------------------
 
 LINES = [

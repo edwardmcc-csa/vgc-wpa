@@ -528,6 +528,9 @@ class EngineBot(_player_base()):  # type: ignore[misc]  # pragma: no cover
         shortcuts: bool = True,
         value_last: bool = False,
         ahead: int = 0,
+        mega_four: bool = False,
+        mix_leads: bool = False,
+        lead_turns: bool = False,
         **kw,
     ):
         kw.setdefault("battle_format", f"gen9championsvgc2026{fmt}")
@@ -538,6 +541,11 @@ class EngineBot(_player_base()):  # type: ignore[misc]  # pragma: no cover
         self.shortcuts = shortcuts  # the move-list shortcuts (Week 17, Task 2)
         self.value_last = value_last  # their value-last order: off (22 Nov)
         self.ahead = ahead  # turns looked at further in the endgame (Week 19)
+        # team preview (Week 19, Task 11): a four with no Mega takes one; leads
+        # within a point of the best chosen between at random
+        self.mega_four, self.mix_leads = mega_four, mix_leads
+        self.lead_turns = lead_turns  # leads valued by playing turn 1
+        self.rng = random.Random()
         self.records: list[dict] = records if records is not None else []
         self.lines: dict[str, list[str]] = {}
         self.idents: dict[str, list[str]] = {}
@@ -564,7 +572,7 @@ class EngineBot(_player_base()):  # type: ignore[misc]  # pragma: no cover
         return asyncio.to_thread(self._preview, battle)
 
     def _preview(self, battle) -> str:
-        from wpa.advise import advise_bring, preview_log
+        from wpa.advise import advise_bring, pick_near, played_preview, preview_log
 
         tag, role = battle.battle_tag, battle.player_role or "p1"
         self.idents[tag] = sheet_idents(battle.last_request)
@@ -572,11 +580,27 @@ class EngineBot(_player_base()):  # type: ignore[misc]  # pragma: no cover
         clock = self.clocks.setdefault(tag, Clock())
         left = clock.left(self.lines.get(tag, []))
         try:
-            ptag, plog = preview_log(
-                self.paste, their_species(self.lines.get(tag, []), role), self.fmt
-            )
-            adv = advise_bring(ptag, plog, self.fmt, self.tools, "p1")
+            species = their_species(self.lines.get(tag, []), role)
+            name = battle.opponent_username or "Opponent"
+            if self.lead_turns:
+                budget = think_time(left, preview=True) if self.timed else 300.0
+                adv = played_preview(
+                    self.paste,
+                    species,
+                    self.fmt,
+                    self.tools,
+                    budget,
+                    opponent=name,
+                    mega=self.mega_four,
+                )
+            else:
+                ptag, plog = preview_log(self.paste, species, self.fmt, opponent=name)
+                adv = advise_bring(
+                    ptag, plog, self.fmt, self.tools, "p1", mega=self.mega_four
+                )
             pick, compared = adv.choices[0][0], len(adv.choices)
+            if self.mix_leads:
+                pick = pick_near(adv.choices, self.rng)
         except Exception as e:  # never stall: the first four, as listed
             pick, why = Pick((0, 1), (2, 3)), f"the advice failed: {e!r}"
         self.four[tag] = {*pick.leads, *pick.back}

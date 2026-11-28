@@ -474,12 +474,19 @@ def with_models(tools, fmt: str, folder) -> object:
 def run_name(a) -> str:
     """A run's folder: the opponent, "-untimed" for the measuring run,
     "-team<N>" for a candidate's run (Week 18), "-ahead<N>" for the bot
-    looking further in the endgame (Week 19)."""
+    looking further in the endgame, "-mega" and "-mix" for team preview's
+    switches (Week 19)."""
     name = a.vs + ("-untimed" if getattr(a, "untimed", False) else "")
     if getattr(a, "team", None):
         name += f"-team{a.team}"
     if getattr(a, "ahead", 0):
         name += f"-ahead{a.ahead}"
+    if getattr(a, "mega_four", False):
+        name += "-mega"
+    if getattr(a, "mix_leads", False):
+        name += "-mix"
+    if getattr(a, "lead_turns", False):
+        name += "-leads"
     return name
 
 
@@ -585,6 +592,9 @@ async def _play_bot(
                 shortcuts=not a.no_shortcuts,
                 value_last=a.value_last,
                 ahead=getattr(a, "ahead", 0),
+                mega_four=getattr(a, "mega_four", False),
+                mix_leads=getattr(a, "mix_leads", False),
+                lead_turns=getattr(a, "lead_turns", False),
                 log_level=40,
             )
         else:
@@ -692,6 +702,21 @@ def parser() -> argparse.ArgumentParser:
         type=int,
         default=0,
         help="turns the bot looks further in the endgame (Week 19; 0: off)",
+    )
+    p.add_argument(
+        "--mega-four",
+        action="store_true",
+        help="team preview: a four with no Mega takes one (Week 19, Task 11)",
+    )
+    p.add_argument(
+        "--mix-leads",
+        action="store_true",
+        help="team preview: leads within a point of the best mixed (Week 19)",
+    )
+    p.add_argument(
+        "--lead-turns",
+        action="store_true",
+        help="team preview: leads valued by playing turn 1 (Week 19, Task 11)",
     )
     p.add_argument(
         "--value-last",

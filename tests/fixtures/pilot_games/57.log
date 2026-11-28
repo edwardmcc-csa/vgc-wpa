@@ -1,0 +1,232 @@
+|init|battle
+|title|chasemunk vs. garchamp21349-bot
+|j|☆chasemunk
+|j|☆garchamp21349-bot
+|t:|1795755272
+|gametype|doubles
+|player|p1|chasemunk|266|1354
+|player|p2|garchamp21349-bot|265|1448
+|gen|9
+|tier|[Gen 9 Champions] VGC 2026 Reg M-C
+|rated|
+|rule|Species Clause: Limit one of each Pokemon
+|rule|Item Clause: Limit 1 of each item
+|clearpoke
+|poke|p1|Sneasler, L50, M|
+|poke|p1|Archaludon, L50, F|
+|poke|p1|Basculegion, L50, M|
+|poke|p1|Salamence, L50, M|
+|poke|p1|Froslass, L50, F|
+|poke|p1|Kingambit, L50, M|
+|poke|p2|Charizard, L50, M|
+|poke|p2|Pelipper, L50, M|
+|poke|p2|Archaludon, L50, M|
+|poke|p2|Metagross, L50|
+|poke|p2|Garchomp, L50, M|
+|poke|p2|Grimmsnarl, L50, M|
+|teampreview|4
+|showteam|p1|Sneasler||WhiteHerb|Unburden|CloseCombat,DireClaw,Protect,RockSlide|Adamant|2,32,0,0,0,32|M|||50|]Archaludon||SitrusBerry|Stamina|AuraSphere,DragonPulse,ElectroShot,Protect|Calm|31,0,1,2,30,2|F|||50|]Basculegion||FocusSash|Adaptability|AquaJet,LastRespects,Protect,WaveCrash|Adamant|2,32,0,0,0,32|M|||50|]Salamence||Salamencite|Intimidate|DracoMeteor,HyperVoice,Protect,Tailwind|Modest|2,0,0,32,0,32|M|||50|]Froslass||Froslassite|CursedBody|AuroraVeil,Blizzard,Protect,ShadowBall|Modest|2,0,0,32,0,32|F|||50|]Kingambit||BlackGlasses|Defiant|KowtowCleave,Protect,SuckerPunch,SwordsDance|Adamant|32,31,0,0,2,1|M|||50|
+|showteam|p2|Charizard|||||||M|||50|]Pelipper|||||||M|||50|]Archaludon|||||||M|||50|]Metagross||||||||||50|]Garchomp|||||||M|||50|]Grimmsnarl|||||||M|||50|
+|inactive|Battle timer is ON: inactive players will automatically lose when time's up. (requested by chasemunk)
+|inactive|garchamp21349-bot also wants the timer to be on.
+|
+|t:|1795755274
+|teamsize|p1|4
+|teamsize|p2|4
+|start
+|switch|p1a: Sneasler|Sneasler, L50, M|100/100
+|switch|p1b: Kingambit|Kingambit, L50, M|100/100
+|switch|p2a: Metagross|Metagross, L50|100/100
+|switch|p2b: Grimmsnarl|Grimmsnarl, L50, M|100/100
+|turn|1
+|
+|t:|1795755290
+|detailschange|p2a: Metagross|Metagross-Mega, L50
+|-mega|p2a: Metagross|Metagross|Metagrossite
+|move|p1a: Sneasler|Protect|p1a: Sneasler
+|-singleturn|p1a: Sneasler|Protect
+|move|p2a: Metagross|Protect|p2a: Metagross
+|-singleturn|p2a: Metagross|Protect
+|move|p2b: Grimmsnarl|Reflect|p2b: Grimmsnarl
+|-sidestart|p2: garchamp21349-bot|Reflect
+|move|p1b: Kingambit|Kowtow Cleave|p2a: Metagross
+|-activate|p2a: Metagross|move: Protect
+|
+|upkeep
+|turn|2
+|inactive|chasemunk has 30 seconds left.
+|
+|t:|1795755316
+|switch|p1a: Archaludon|Archaludon, L50, F|100/100
+|move|p2b: Grimmsnarl|Light Screen|p2b: Grimmsnarl
+|-sidestart|p2: garchamp21349-bot|move: Light Screen
+|move|p2a: Metagross|Psychic Fangs|p1a: Archaludon
+|-resisted|p1a: Archaludon|1
+|-damage|p1a: Archaludon|75/100
+|-ability|p1a: Archaludon|Stamina|boost
+|-boost|p1a: Archaludon|def|1
+|move|p1b: Kingambit|Kowtow Cleave|p2a: Metagross
+|-supereffective|p2a: Metagross|1
+|-damage|p2a: Metagross|48/100
+|
+|upkeep
+|turn|3
+|
+|t:|1795755327
+|switch|p1b: Sneasler|Sneasler, L50, M|100/100
+|move|p2a: Metagross|Protect|p2a: Metagross
+|-singleturn|p2a: Metagross|Protect
+|move|p2b: Grimmsnarl|Parting Shot|p1a: Archaludon
+|-unboost|p1a: Archaludon|atk|1
+|-unboost|p1a: Archaludon|spa|1
+|
+|t:|1795755327
+|switch|p2b: Archaludon|Archaludon, L50, M|100/100|[from] Parting Shot
+|move|p1a: Archaludon|Aura Sphere|p2b: Archaludon
+|-supereffective|p2b: Archaludon|1
+|-damage|p2b: Archaludon|80/100
+|-ability|p2b: Archaludon|Stamina|boost
+|-boost|p2b: Archaludon|def|1
+|
+|-heal|p2b: Archaludon|86/100|[from] item: Leftovers
+|upkeep
+|turn|4
+|inactive|chasemunk has 30 seconds left.
+|inactive|chasemunk has 20 seconds left.
+|inactive|chasemunk has 15 seconds left.
+|
+|t:|1795755369
+|move|p1b: Sneasler|Protect|p1b: Sneasler
+|-singleturn|p1b: Sneasler|Protect
+|move|p2a: Metagross|Psychic Fangs|p1b: Sneasler
+|-activate|p1b: Sneasler|move: Protect
+|move|p2b: Archaludon|Aura Sphere|p1a: Archaludon
+|-supereffective|p1a: Archaludon|1
+|-damage|p1a: Archaludon|33/100
+|-ability|p1a: Archaludon|Stamina|boost
+|-boost|p1a: Archaludon|def|1
+|-enditem|p1a: Archaludon|Sitrus Berry|[eat]
+|-heal|p1a: Archaludon|58/100|[from] item: Sitrus Berry
+|move|p1a: Archaludon|Aura Sphere|p2a: Metagross
+|-damage|p2a: Metagross|37/100
+|
+|-heal|p2b: Archaludon|92/100|[from] item: Leftovers
+|upkeep
+|turn|5
+|
+|t:|1795755393
+|switch|p1b: Kingambit|Kingambit, L50, M|100/100
+|move|p2a: Metagross|Psychic Fangs|p1b: Kingambit
+|-immune|p1b: Kingambit
+|move|p2b: Archaludon|Aura Sphere|p1a: Archaludon
+|-supereffective|p1a: Archaludon|1
+|-damage|p1a: Archaludon|17/100
+|-ability|p1a: Archaludon|Stamina|boost
+|-boost|p1a: Archaludon|def|1
+|move|p1a: Archaludon|Aura Sphere|p2a: Metagross
+|-damage|p2a: Metagross|28/100
+|
+|-heal|p2b: Archaludon|98/100|[from] item: Leftovers
+|upkeep
+|turn|6
+|
+|t:|1795755412
+|switch|p2a: Garchomp|Garchomp, L50, M|100/100
+|switch|p1a: Sneasler|Sneasler, L50, M|100/100
+|move|p1b: Kingambit|Sucker Punch||[still]
+|-fail|p1b: Kingambit
+|move|p2b: Archaludon|Aura Sphere|p1b: Kingambit
+|-supereffective|p1b: Kingambit|2
+|-crit|p1b: Kingambit
+|-damage|p1b: Kingambit|0 fnt
+|faint|p1b: Kingambit
+|
+|-heal|p2b: Archaludon|100/100|[from] item: Leftovers
+|upkeep
+|
+|t:|1795755413
+|switch|p1b: Basculegion|Basculegion, L50, M|100/100
+|turn|7
+|inactive|chasemunk has 30 seconds left.
+|inactive|chasemunk has 20 seconds left.
+|
+|t:|1795755453
+|move|p1a: Sneasler|Protect|p1a: Sneasler
+|-singleturn|p1a: Sneasler|Protect
+|move|p2a: Garchomp|Earthquake|p1b: Basculegion|[spread] p2b,p1b
+|-activate|p1a: Sneasler|move: Protect
+|-supereffective|p2b: Archaludon|1
+|-damage|p2b: Archaludon|73/100
+|-damage|p1b: Basculegion|46/100
+|-ability|p2b: Archaludon|Stamina|boost
+|-boost|p2b: Archaludon|def|1
+|move|p1b: Basculegion|Last Respects|p2a: Garchomp
+|-damage|p2a: Garchomp|61/100
+|move|p2b: Archaludon|Dragon Pulse|p1b: Basculegion
+|-damage|p1b: Basculegion|5/100
+|
+|-heal|p2b: Archaludon|79/100|[from] item: Leftovers
+|upkeep
+|turn|8
+|
+|t:|1795755465
+|switch|p1a: Archaludon|Archaludon, L50, F|17/100
+|move|p1b: Basculegion|Protect|p1b: Basculegion
+|-singleturn|p1b: Basculegion|Protect
+|move|p2a: Garchomp|Earthquake|p1b: Basculegion|[spread] p2b,p1a
+|-activate|p1b: Basculegion|move: Protect
+|-supereffective|p2b: Archaludon|1
+|-supereffective|p1a: Archaludon|1
+|-damage|p2b: Archaludon|58/100
+|-damage|p1a: Archaludon|0 fnt
+|-ability|p2b: Archaludon|Stamina|boost
+|-boost|p2b: Archaludon|def|1
+|faint|p1a: Archaludon
+|move|p2b: Archaludon|Dragon Pulse|p1b: Basculegion
+|-activate|p1b: Basculegion|move: Protect
+|
+|-heal|p2b: Archaludon|64/100|[from] item: Leftovers
+|-sideend|p2: garchamp21349-bot|Reflect
+|upkeep
+|
+|t:|1795755465
+|switch|p1a: Sneasler|Sneasler, L50, M|100/100
+|turn|9
+|
+|t:|1795755470
+|move|p1a: Sneasler|Protect|p1a: Sneasler
+|-singleturn|p1a: Sneasler|Protect
+|move|p1b: Basculegion|Protect||[still]
+|-fail|p1b: Basculegion
+|move|p2a: Garchomp|Earthquake|p1b: Basculegion|[spread] p2b,p1b
+|-activate|p1a: Sneasler|move: Protect
+|-supereffective|p2b: Archaludon|1
+|-damage|p2b: Archaludon|42/100
+|-damage|p1b: Basculegion|0 fnt
+|-ability|p2b: Archaludon|Stamina|boost
+|-boost|p2b: Archaludon|def|1
+|faint|p1b: Basculegion
+|move|p2b: Archaludon|Dragon Pulse|p1a: Sneasler
+|-activate|p1a: Sneasler|move: Protect
+|
+|-heal|p2b: Archaludon|48/100|[from] item: Leftovers
+|-sideend|p2: garchamp21349-bot|move: Light Screen
+|upkeep
+|turn|10
+|
+|t:|1795755472
+|move|p1a: Sneasler|Protect||[still]
+|-fail|p1a: Sneasler
+|move|p2a: Garchomp|Earthquake|p1a: Sneasler|[spread] p2b,p1a
+|-supereffective|p2b: Archaludon|1
+|-supereffective|p1a: Sneasler|1
+|-damage|p2b: Archaludon|29/100
+|-damage|p1a: Sneasler|0 fnt
+|-ability|p2b: Archaludon|Stamina|boost
+|-boost|p2b: Archaludon|def|1
+|faint|p1a: Sneasler
+|
+|win|garchamp21349-bot
+|raw|chasemunk's rating: 1354 &rarr; <strong>1341</strong><br />(-13 for losing)
+|raw|garchamp21349-bot's rating: 1472 &rarr; <strong>1485</strong><br />(+13 for winning)
+|deinit

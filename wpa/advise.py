@@ -925,9 +925,161 @@ def advise_preview(
         for q in ("p1", "p2")
     }
     mixes = {q: [(j, float(p)) for j, p in m] for q, m in mixes.items()}
+    # a player in the opponent book (Week 19, Tasks 8 and 11): their own past
+    # leads in the guess at theirs
+    who = getattr(tools.hidden, "opponent", None)
+    them: Any = who(log) if callable(who) else None
+    if them is not None and them.leads:
+        from wpa.book import book_leads
+
+        six = [getattr(m, "species", m) for m in pt.view[other]]
+        mixes[other] = book_leads(mixes[other], six, them.leads, them.games)
     return _advice(
         tag, 0, role, pt, tv, mixes[role], mixes[role], mixes[other], 1.0, "preview"
     )
+
+
+_WEATHER_LINES = {
+    "sunnyday": ("SunnyDay", "Drought"),
+    "raindance": ("RainDance", "Drizzle"),
+    "sandstorm": ("Sandstorm", "Sand Stream"),
+    "snowscape": ("Snowscape", "Snow Warning"),
+}
+_TERRAIN_LINES = {
+    "electricterrain": ("Electric Terrain", "Electric Surge"),
+    "psychicterrain": ("Psychic Terrain", "Psychic Surge"),
+    "grassyterrain": ("Grassy Terrain", "Grassy Surge"),
+    "mistyterrain": ("Misty Terrain", "Misty Surge"),
+}
+
+
+def entry_lines(
+    sides: Mapping[str, Sequence[Mapping]], fld, names: Mapping[str, Sequence[str]]
+) -> list[str]:
+    """What the leads' coming in did (the board `Resolver.lead` gives), as a
+    log shows it: each stat stage changed on a Pokemon on the field, and the
+    weather or terrain an ability set. `names`: each side's six as the log
+    names them (`shown_names`)."""
+    out = []
+    for r in ("p1", "p2"):
+        for i, m in enumerate(sides.get(r, ())):
+            if not m.get("active"):
+                continue
+            ref = f"{r}{m.get('slot') or 'a'}: {names[r][i]}"
+            for stat, n in sorted((m.get("boosts") or {}).items()):
+                if n:
+                    kind = "-boost" if n > 0 else "-unboost"
+                    out.append(f"|{kind}|{ref}|{stat}|{abs(n)}")
+    weather = _WEATHER_LINES.get(getattr(fld, "weather", ""))
+    if weather:
+        out.append(f"|-weather|{weather[0]}|[from] ability: {weather[1]}")
+    terrain = _TERRAIN_LINES.get(getattr(fld, "terrain", ""))
+    if terrain:
+        out.append(f"|-fieldstart|move: {terrain[0]}|[from] ability: {terrain[1]}")
+    return out
+
+
+LEAD_TOP, LEAD_AGAINST = 3, 2  # our leads played out, against their likeliest
+
+
+def played_leads(
+    picks: Sequence[tuple[Any, float, float]],
+    theirs: Sequence[tuple[Any, float]],
+    value_of: Callable[[Any, Any], float],
+    stop: Callable[[], bool],
+    top: int = LEAD_TOP,
+    against: int = LEAD_AGAINST,
+) -> list[tuple[Any, float, float]]:
+    """Week 19, Task 11 (the PO: "we need to play the first couple of turns
+    out with the leads"): the `top` picks the preview ranks first, each
+    against their `against` likeliest leads (chances made to add up), valued
+    by `value_of` (turn 1 played out) and ranked again by those values; the
+    picks not valued in full before `stop()` (looked at before each pairing)
+    keep their order after the ones valued."""
+    ys = sorted(theirs, key=lambda x: -x[1])[:against]
+    z = sum(q for _y, q in ys) or 1.0
+    valued: list[tuple[Any, float, float]] = []
+    done = set()
+    for k, (pick, _v, p) in enumerate(picks[:top]):
+        got = 0.0
+        for y, q in ys:
+            if stop():
+                break
+            v = value_of(pick, y)
+            if v != v:
+                break
+            got += q / z * v
+        else:
+            valued.append((pick, got, p))
+            done.add(k)
+            continue
+        break
+    valued.sort(key=lambda x: -x[1])
+    return valued + [c for k, c in enumerate(picks) if k not in done]
+
+
+def played_preview(
+    team: str,
+    theirs: Sequence[str],
+    fmt: str,
+    tools,
+    budget: float,
+    opponent: str = "Opponent",
+    mega: bool = False,
+    now: float | None = None,
+) -> Advice:
+    """Team preview with the leads valued by playing turn 1 (`played_leads`):
+    for each pairing, the board after both leads come in (`Resolver.lead`,
+    with Intimidate and the weather), turn 1's advice from it within its
+    share of `budget` seconds, the best play's value."""
+    import time
+
+    from wpa import attribution as A
+
+    end = time.monotonic() + budget
+    tag, log = preview_log(team, theirs, fmt, now=now, opponent=opponent)
+    adv = advise_bring(tag, log, fmt, tools, "p1", mega=mega)
+    own = _own(tools, fmt, log)
+    pt = _point(tag, log, fmt, own, "p1", "preview")
+    tv = A.TurnValues(A.Leads(pt.rv), pt.sides, pt.fld, pt.bw)
+    names = shown_names(log)
+    left = [min(LEAD_TOP, len(adv.choices)) * LEAD_AGAINST]
+
+    def value_of(pick, y) -> float:
+        j = A.lead_joint(pick.leads)
+        tv.prepare([(j, y)])
+        out = max(tv.outcomes[(j, y)], key=lambda o: o.prob)
+        lines = entry_lines(out.sides, out.field, names)
+        pair = tuple(sorted(int(a.switch_to or 0) for a in y))
+        _t, turn1 = preview_log(
+            team,
+            theirs,
+            fmt,
+            now=now,
+            opponent=opponent,
+            leads={"p1": pick.leads, "p2": pair},
+            effects=lines,
+        )
+        share = max(1.0, (end - time.monotonic()) / max(1, left[0]))
+        left[0] -= 1
+        until = time.monotonic() + share
+        got = advise(
+            tag,
+            turn1,
+            fmt,
+            tools,
+            "p1",
+            own_four={*pick.leads, *pick.back},
+            stop=lambda: time.monotonic() > until,
+            shortcuts=True,
+        )
+        vals = [v for _c, v, _p in got.choices if v == v]
+        return max(vals) if vals else float("nan")
+
+    choices = played_leads(
+        adv.choices, adv.replies, value_of, lambda: time.monotonic() > end
+    )
+    return replace(adv, choices=choices)
 
 
 def shown_names(log: str) -> dict[str, list[str]]:
@@ -951,6 +1103,48 @@ class Pick(NamedTuple):
     back: tuple[int, ...]
 
 
+MIX_WITHIN = 0.01  # leads within a point of the best are chosen between
+
+
+def pick_near(
+    choices: Sequence[tuple[Any, float, float]], rng, within: float = MIX_WITHIN
+):
+    """Week 19, Task 11 (the PO: "Concur on mixing"): one of the choices valued
+    within `within` of the best, at random, so a player met again cannot count
+    on one lead; the first when none is valued."""
+    valued = [(c, v) for c, v, _p in choices if v == v]
+    if not valued:
+        return choices[0][0]
+    best = max(v for _c, v in valued)
+    near = [c for c, v in valued if v >= best - within]
+    return near[rng.randrange(len(near))]
+
+
+def mega_four(pick: Pick, sheet: Sequence, odds: Sequence[float], dex) -> Pick:
+    """Week 19, Task 11 (the PO: "at least one [Mega] should be brought 90+% of
+    the time"), the rule until the four is valued: a four with no Pokemon
+    holding its Mega Stone takes the likeliest one (by the bring odds) in place
+    of the less likely of the back two."""
+    from wpa.hidden import megas_of
+
+    megas = megas_of(dex)
+
+    def mega(i: int) -> bool:
+        m = sheet[i]
+        return any(stone == m.item for stone, _f in megas.get(m.species, ()))
+
+    if any(mega(i) for i in (*pick.leads, *pick.back)):
+        return pick
+    out = [
+        i for i in range(len(sheet)) if i not in (*pick.leads, *pick.back) and mega(i)
+    ]
+    if not out or not pick.back:
+        return pick
+    take = max(out, key=lambda i: (odds[i], -i))
+    drop = min(pick.back, key=lambda i: (odds[i], -i))
+    return Pick(pick.leads, tuple(sorted({*pick.back} - {drop} | {take})))
+
+
 def usual_back(odds: Sequence[float], leads: Iterable[int]) -> tuple[int, ...]:
     """The two players most often bring with these leads: the likeliest four
     that holds them by the bring model's odds (`wpa.bring.set_chances`), less
@@ -969,6 +1163,7 @@ def advise_bring(
     tools,
     role: str,
     prev: Mapping[str, frozenset[str]] | None = None,
+    mega: bool = False,
 ) -> Advice:
     """Team preview as the app asks it: four to pick, the first two leading.
     The leads are ranked as `advise_preview` ranks them. With each pair of
@@ -978,7 +1173,8 @@ def advise_bring(
     sample (validation, Week 12), its win chance at turn 1's start moved 6 to 8
     points between fours with the same leads, but for the four actually brought
     it predicted the result no better than for the others (it did better in
-    50% of comparisons, in each format)."""
+    50% of comparisons, in each format). `mega` (Week 19, Task 11): a four
+    with no Mega takes one (`mega_four`)."""
     tools = _own(tools, fmt, log)  # own models (Week 15); by rating (rev 15)
     from wpa.team_sheets import sheets_from_log
 
@@ -990,7 +1186,10 @@ def advise_bring(
     choices: list[tuple[Any, float, float]] = []
     for j, v, p in adv.choices:
         leads = tuple(sorted(int(a.switch_to or 0) for a in j))
-        choices.append((Pick(leads, usual_back(odds, leads)), v, p))
+        pick = Pick(leads, usual_back(odds, leads))
+        if mega:
+            pick = mega_four(pick, mons, odds, tools.dexes[fmt])
+        choices.append((pick, v, p))
     return replace(adv, choices=choices, kind="bring")
 
 
@@ -1228,12 +1427,22 @@ TIERS = {
 
 
 def preview_log(
-    team: str, theirs: Sequence[str], fmt: str, now: float | None = None
+    team: str,
+    theirs: Sequence[str],
+    fmt: str,
+    now: float | None = None,
+    opponent: str = "Opponent",
+    leads: Mapping[str, Sequence[int]] | None = None,
+    effects: Sequence[str] = (),
 ) -> tuple[str, str]:
     """A game at team preview, as the app shows it: your team paste and the six
     species of theirs. It reaches turn 1's start, with the first two of each
     side in as a template (the advice puts each pair of leads on it); their
-    sheet shows only the species (`replay.with_sheets`)."""
+    sheet shows only the species (`replay.with_sheets`). `opponent`: their
+    name, so a player in the opponent book is known (Week 19). `leads`: the
+    sheet positions each side leads with in place of the first two, and
+    `effects` the lines their coming in showed (`entry_lines`), for turn 1's
+    start with those leads (Week 19, Task 11)."""
     import time
 
     from wpa.replay import parse_team, with_sheets
@@ -1250,7 +1459,7 @@ def preview_log(
 
     head = [
         "|player|p1|You|",
-        "|player|p2|Opponent|",
+        f"|player|p2|{opponent or 'Opponent'}|",
         "|gametype|doubles",
         "|gen|9",
         f"|tier|{TIERS[fmt]}",
@@ -1265,9 +1474,11 @@ def preview_log(
         ("p1", [(m["name"], details(m["species"], m["level"])) for m in mine]),
         ("p2", [(s, details(s)) for s in theirs]),
     ):
-        for slot, (name, det) in zip("ab", mons[:2]):
+        pick = (leads or {}).get(r) or (0, 1)
+        for slot, i in zip("ab", pick):
+            name, det = mons[i]
             start.append(f"|switch|{r}{slot}: {name}|{det}|100/100")
-    start += ["|turn|1", "|", ""]
+    start += [*effects, "|turn|1", "|", ""]
     return f"gen9championsvgc2026{fmt}-0", log + "\n" + "\n".join(start)
 
 

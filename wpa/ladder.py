@@ -182,6 +182,47 @@ def pilot_summary(rows: Sequence[Mapping]) -> str:
     return "\n".join(out)
 
 
+def packed_six(packed: str) -> list[str]:
+    """A packed team's species in sheet order (the species field, or the name
+    when the name is the species)."""
+    out = []
+    for entry in packed.split("]"):
+        f = entry.split("|")
+        out.append((f[1] if len(f) > 1 and f[1] else f[0]).strip())
+    return out
+
+
+def pick_records(rows: Sequence[Mapping], six: Sequence[str]) -> str:
+    """Week 19, Task 11: the record of each lead and each four the bot picked
+    (team preview's "/team 1623": sheet positions from 1, the first two
+    leading), games with a result only. Kept, not used (the PO: "the sample
+    size can complicate things")."""
+    by: dict[str, dict[str, list[int]]] = {"lead": {}, "four": {}}
+    for r in rows:
+        if r.get("won") is None:
+            continue
+        pre = [d for d in r.get("decisions") or () if d.get("kind") == "preview"]
+        msg = pre[0].get("choice", "") if pre else ""
+        nums = [int(c) - 1 for c in msg.removeprefix("/team ").strip() if c.isdigit()]
+        if len(nums) < 4 or max(nums) >= len(six):
+            continue
+        names = [six[i] for i in nums[:4]]
+        for kind, key in (
+            ("lead", " + ".join(sorted(names[:2]))),
+            ("four", ", ".join(sorted(names))),
+        ):
+            rec = by[kind].setdefault(key, [0, 0])
+            rec[0] += 1
+            rec[1] += bool(r["won"])
+    out = []
+    for kind, title in (("lead", "By lead:"), ("four", "By four:")):
+        if by[kind]:
+            out.append(title)
+            for key, (n, w) in sorted(by[kind].items(), key=lambda kv: -kv[1][0]):
+                out.append(f"  {key}: {n} games, won {w}")
+    return "\n".join(out)
+
+
 def verify_with(bundle: str) -> None:
     """TLS connections made without naming their trusted roots (Showdown's
     battle server, through poke_env and asyncio) are checked against this CA
@@ -223,6 +264,29 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--search-minutes", type=float, default=15, help="stop if no game starts"
     )
+    p.add_argument(
+        "--book",
+        type=Path,
+        default=None,
+        help="the opponent book (Week 19): on Showdown, "
+        "reports/opponent_book_<format>.json",
+    )
+    p.add_argument("--no-book", action="store_true", help="play without the book")
+    p.add_argument(
+        "--mega-four",
+        action="store_true",
+        help="team preview: a four with no Mega takes one (Week 19, Task 11)",
+    )
+    p.add_argument(
+        "--mix-leads",
+        action="store_true",
+        help="team preview: leads within a point of the best mixed (Week 19)",
+    )
+    p.add_argument(
+        "--lead-turns",
+        action="store_true",
+        help="team preview: leads valued by playing turn 1 (Week 19, Task 11)",
+    )
     return p
 
 
@@ -236,6 +300,12 @@ def settings(a: argparse.Namespace) -> argparse.Namespace:
     if a.out is None:
         kind = "pilot" if live else "ladder_trial"
         a.out = Path(f"reports/{kind}_{a.format}")
+    if a.no_book or (a.book is None and not live):
+        a.book = None
+    elif a.book is None:
+        from wpa.book import DEFAULT
+
+        a.book = Path(DEFAULT.format(fmt=a.format))
     return a
 
 
@@ -296,14 +366,35 @@ async def _run(a) -> None:  # pragma: no cover - plays on a server
         account = AccountConfiguration(a.name, None)
         server = M._server(a.port)
     print("Loading the engine (about a minute) ...")
+    tools = M._tools()
+    book = None
+    logs = a.out / "logs"
+    if a.book is not None:  # the opponent book (Week 19, Task 8)
+        from dataclasses import replace
+
+        from wpa import book as BK
+
+        dex, table = tools.dexes[a.format], tools.tables[a.format]
+        book = BK.load(a.book)
+        for tag, text in BK.kept_logs([logs] if logs.exists() else []):
+            BK.add_game(book, tag, text, dex, table, [a.name])
+        BK.save(book, a.book)
+        tools = replace(tools, hidden=BK.BookStore(tools.hidden, book, dex, [a.name]))
+        print(
+            f"The opponent book ({a.book}): {len(book.players)} players, "
+            f"{len(book.games)} games"
+        )
     bot = EngineBot(
-        M._tools(),
+        tools,
         packed,
         a.format,
         account_configuration=account,
         server_configuration=server,
         start_timer_on_battle_start=True,
         ahead=a.ahead,
+        mega_four=a.mega_four,
+        mix_leads=a.mix_leads,
+        lead_turns=a.lead_turns,
         log_level=30,  # Showdown's popups (a team refused) are shown
     )
     del account
@@ -322,7 +413,6 @@ async def _run(a) -> None:  # pragma: no cover - plays on a server
             log_level=40,
         )
         await _on(sparring, "WPA Sparring")
-    logs = a.out / "logs"
     logs.mkdir(parents=True, exist_ok=True)
     n = next_number(a.out)
     print(
@@ -366,6 +456,14 @@ async def _run(a) -> None:  # pragma: no cover - plays on a server
         if battle is not None:
             text = kept_game(lines, battle.player_role or "p1", packed)
             (logs / f"{n:05d}-{tag}.log").write_text(text, encoding="utf-8")
+            if book is not None:  # what this game showed, for the next
+                from wpa import book as BK
+
+                fmt = a.format
+                BK.add_game(
+                    book, tag, text, tools.dexes[fmt], tools.tables[fmt], [a.name]
+                )
+                BK.save(book, a.book)
         won = {True: "won", False: "lost", None: "no result"}[row["won"]]
         rating = f", rating {row['rating']}" if row["rating"] is not None else ""
         print(
@@ -377,7 +475,12 @@ async def _run(a) -> None:  # pragma: no cover - plays on a server
             print(f"Stopped: {why}")
             break
         n += 1
-    text = pilot_summary(pilot_rows(a.out))
+    rows = pilot_rows(a.out)
+    text = pilot_summary(rows)
+    picks = pick_records(
+        [r for r in rows if r.get("bot_team") == a.team - 1], packed_six(packed)
+    )
+    text += "\n" + picks if picks else ""
     (a.out / "summary.txt").write_text(text + "\n", encoding="utf-8")
     print("\n" + text)
 
