@@ -1998,9 +1998,10 @@ python -m wpa.book check --logs reports/pilot_regmc/logs
 
 ## 36. Week 19: team preview (leads played out, a Mega in the four, mixed leads)
 
-On Showdown the bot now values its leads by playing turn 1 out: its leads
-ranked best at the board before anyone moves (up to 6), each against the
-opponent's two likeliest leads (the opponent book's, for a player in it),
+On Showdown the bot now values its leads by playing turn 1 out: its leads,
+best ranked at the board before anyone moves first, as many as the time
+allows, each against the opponent's two likeliest leads (one, when the
+opponent book says they nearly always open with it),
 from the board after both sides come in (Intimidate, the weather), our
 likeliest plays against their likeliest replies. About 35 seconds of the
 preview's 45. `--no-lead-turns` picks as before; in the local runs it is

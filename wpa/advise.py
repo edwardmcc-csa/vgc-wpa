@@ -979,7 +979,10 @@ def entry_lines(
     return out
 
 
-LEAD_TOP, LEAD_AGAINST = 6, 2  # our leads played out, against their likeliest
+# our leads played out (all, the time allowing), against their likeliest
+# leads: two at most, one when it alone holds LEAD_MASS of the guess (the PO,
+# 29 Nov: SilverGale24 led Gengar and Incineroar in all 12 games)
+LEAD_TOP, LEAD_AGAINST, LEAD_MASS = 15, 2, 0.85
 
 
 class Budget:
@@ -1021,14 +1024,20 @@ def played_leads(
     stop: Callable[[], bool],
     top: int = LEAD_TOP,
     against: int = LEAD_AGAINST,
+    mass: float = LEAD_MASS,
 ) -> list[tuple[Any, float, float]]:
     """Week 19, Task 11 (the PO: "we need to play the first couple of turns
     out with the leads"): the `top` picks the preview ranks first, each
     against their `against` likeliest leads (chances made to add up), valued
     by `value_of` (turn 1 played out) and ranked again by those values; the
     picks not valued in full before `stop()` (looked at before each pairing)
-    keep their order after the ones valued."""
-    ys = sorted(theirs, key=lambda x: -x[1])[:against]
+    keep their order after the ones valued. Their leads are taken likeliest
+    first until they hold `mass` of the guess, `against` at most."""
+    ys: list = []
+    for y, q in sorted(theirs, key=lambda x: -x[1]):
+        ys.append((y, q))
+        if len(ys) >= against or sum(p for _y, p in ys) >= mass:
+            break
     z = sum(q for _y, q in ys) or 1.0
     valued: list[tuple[Any, float, float]] = []
     done = set()

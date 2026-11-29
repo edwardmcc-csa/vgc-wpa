@@ -303,3 +303,21 @@ def test_a_pairing_is_started_only_when_the_longest_so_far_would_still_fit():
     )
     assert now[0] == 20 and not budget.over()
     assert [p for p, _v, _q in got] == [p for p, _v, _q in picks]
+
+
+def test_against_a_lead_they_nearly_always_open_with_every_lead_of_ours_is_played():
+    """The PO, 29 Nov (SilverGale24: Gengar and Incineroar in all 12 games):
+    against one lead of theirs that holds 85% of the guess, each of our leads
+    is played out against it alone, and every one of ours gets its turn
+    (not only the six ranked first), the time allowing."""
+    picks = [(AD.Pick((0, k), (2, 3)), 0.6 - k / 100, 0.1) for k in range(1, 9)]
+    x, y = ("X",), ("Y",)
+    asked = []
+
+    def value(pick, lead):
+        asked.append((pick, lead))
+        return 0.5 + pick.leads[1] / 100  # the last-ranked pick is the best
+
+    got = AD.played_leads(picks, [(x, 0.88), (y, 0.12)], value, lambda: False)
+    assert {lead for _p, lead in asked} == {x} and len(asked) == 8
+    assert got[0][0] == picks[-1][0]
