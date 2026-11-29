@@ -35,7 +35,9 @@ are in the list.
 A move with no PP left is not offered (Week 17), unless every move is out.
 
 Not yet tracked, so offered even when the game would refuse: Taunt, Encore,
-Disable, Torment, Imprison, and trapping (Shadow Tag, Arena Trap, bound moves).
+Disable, Torment, Imprison, and trapping by bound moves, Mean Look or Block.
+Trapping by an ability (Shadow Tag, Arena Trap, Magnet Pull) is tracked
+(`trapped`, the pilot, 28 Nov).
 """
 
 from __future__ import annotations
@@ -129,10 +131,73 @@ def options(
                 acts.append(Action(i, "move", move=move, target=target))
                 if mega_ok:
                     acts.append(Action(i, "move", move=move, target=target, mega=True))
-        if can_switch:
+        me = {**st, "ability": st.get("ability") or mon.ability}
+        me["item"] = st.get("item") or mon.item
+        if can_switch and not trapped(me, [theirs[j] for j in foes], dex):
             acts += [Action(i, "switch", switch_to=j) for j in bench]
         out[i] = acts
     return out
+
+
+TRAPPERS = {"shadowtag", "arenatrap", "magnetpull"}
+
+
+def _form(st: Mapping, dex: Dex) -> str:
+    """The species a Pokemon is on the field: its Mega's once it has Mega
+    Evolved (by its stone when it has more than one)."""
+    sp = to_id(st.get("species") or "")
+    if not st.get("mega"):
+        return sp
+    from wpa.hidden import megas_of
+
+    forms = megas_of(dex).get(sp, ())
+    item = to_id(st.get("item") or st.get("rev_item") or "")
+    for stone, form in forms:
+        if stone == item:
+            return form
+    return forms[0][1] if len(forms) == 1 else sp
+
+
+def _ability(st: Mapping, form: str, dex: Dex) -> str:
+    """Its ability as known: shown or on the sheet, else the one its form can
+    have when it can have only one (a Mega's)."""
+    ab = to_id(st.get("ability") or st.get("rev_ability") or "")
+    if ab:
+        return ab
+    own = {
+        to_id(a)
+        for a in ((dex.species.get(form) or {}).get("abilities") or {}).values()
+    }
+    return next(iter(own)) if len(own) == 1 else ""
+
+
+def trapped(st: Mapping, foes: Sequence[Mapping], dex: Dex) -> bool:
+    """The pilot, 28 Nov (SilverGale24's Mega Gengar): whether a Pokemon on
+    the field cannot switch out because of a foe's ability: Shadow Tag (unless
+    it has Shadow Tag too), Arena Trap (if it is on the ground: not Flying,
+    not Levitate, no Air Balloon), Magnet Pull (a Steel type). A Ghost type
+    or a Shed Shell holder is never trapped. A foe's ability counts once it
+    is known: shown, or the only one its form can have (Mega Gengar's)."""
+    form = _form(st, dex)
+    types = {t.lower() for t in (dex.species.get(form) or {}).get("types") or ()}
+    if "ghost" in types or to_id(st.get("item") or "") == "shedshell":
+        return False
+    own = _ability(st, form, dex)
+    item = to_id(st.get("item") or "")
+    grounded = "flying" not in types and own != "levitate" and item != "airballoon"
+    for f in foes:
+        if not f.get("active") or f.get("fainted"):
+            continue
+        ab = _ability(f, _form(f, dex), dex)
+        if ab not in TRAPPERS:
+            continue
+        if ab == "shadowtag" and own != "shadowtag":
+            return True
+        if ab == "arenatrap" and grounded:
+            return True
+        if ab == "magnetpull" and "steel" in types:
+            return True
+    return False
 
 
 def _locked(

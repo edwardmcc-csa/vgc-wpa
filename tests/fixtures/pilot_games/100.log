@@ -1,0 +1,234 @@
+|init|battle
+|title|chasemunk vs. SilverGale24
+|j|☆chasemunk
+|j|‽SilverGale24
+|t:|1795932560
+|gametype|doubles
+|player|p1|chasemunk|1|1504
+|player|p2|SilverGale24|101|1614
+|gen|9
+|tier|[Gen 9 Champions] VGC 2026 Reg M-C
+|rated|
+|rule|Species Clause: Limit one of each Pokemon
+|rule|Item Clause: Limit 1 of each item
+|clearpoke
+|poke|p1|Sneasler, L50, M|
+|poke|p1|Archaludon, L50, F|
+|poke|p1|Basculegion, L50, M|
+|poke|p1|Salamence, L50, M|
+|poke|p1|Froslass, L50, F|
+|poke|p1|Kingambit, L50, M|
+|poke|p2|Incineroar, L50, M|
+|poke|p2|Gengar, L50, F|
+|poke|p2|Rillaboom, L50, M|
+|poke|p2|Kommo-o, L50, F|
+|poke|p2|Ninetales-Alola, L50, F|
+|poke|p2|Kingambit, L50, F|
+|teampreview|4
+|showteam|p1|Sneasler||WhiteHerb|Unburden|CloseCombat,DireClaw,Protect,RockSlide|Adamant|2,32,0,0,0,32|M|||50|]Archaludon||SitrusBerry|Stamina|AuraSphere,DragonPulse,ElectroShot,Protect|Calm|31,0,1,2,30,2|F|||50|]Basculegion||FocusSash|Adaptability|AquaJet,LastRespects,Protect,WaveCrash|Adamant|2,32,0,0,0,32|M|||50|]Salamence||Salamencite|Intimidate|DracoMeteor,HyperVoice,Protect,Tailwind|Modest|2,0,0,32,0,32|M|||50|]Froslass||Froslassite|CursedBody|AuroraVeil,Blizzard,Protect,ShadowBall|Modest|2,0,0,32,0,32|F|||50|]Kingambit||BlackGlasses|Defiant|KowtowCleave,Protect,SuckerPunch,SwordsDance|Adamant|32,31,0,0,2,1|M|||50|
+|showteam|p2|Incineroar|||||||M|||50|]Gengar|||||||F|||50|]Rillaboom|||||||M|||50|]Kommo-o|||||||F|||50|]Ninetales-Alola|||||||F|||50|]Kingambit|||||||F|||50|
+|inactive|Battle timer is ON: inactive players will automatically lose when time's up. (requested by chasemunk)
+|inactive|SilverGale24 also wants the timer to be on.
+|
+|t:|1795932580
+|teamsize|p1|4
+|teamsize|p2|4
+|start
+|switch|p1a: Sneasler|Sneasler, L50, M|100/100
+|switch|p1b: Salamence|Salamence, L50, M|100/100
+|switch|p2a: Gengar|Gengar, L50, F|100/100
+|switch|p2b: Incineroar|Incineroar, L50, M|100/100
+|-ability|p1b: Salamence|Intimidate|boost
+|-unboost|p2a: Gengar|atk|1
+|-unboost|p2b: Incineroar|atk|1
+|-ability|p2b: Incineroar|Intimidate|boost
+|-unboost|p1a: Sneasler|atk|1
+|-unboost|p1b: Salamence|atk|1
+|-enditem|p1a: Sneasler|White Herb
+|-clearnegativeboost|p1a: Sneasler|[silent]
+|turn|1
+|inactive|chasemunk has 30 seconds left.
+|inactive|chasemunk has 20 seconds left.
+|
+|t:|1795932618
+|detailschange|p1b: Salamence|Salamence-Mega, L50, M
+|-mega|p1b: Salamence|Salamence|Salamencite
+|detailschange|p2a: Gengar|Gengar-Mega, L50, F
+|-mega|p2a: Gengar|Gengar|Gengarite
+|move|p2b: Incineroar|Fake Out|p1a: Sneasler
+|-damage|p1a: Sneasler|87/100
+|cant|p1a: Sneasler|flinch
+|move|p1b: Salamence|Tailwind|p1b: Salamence
+|-sidestart|p1: chasemunk|move: Tailwind
+|move|p2a: Gengar|Perish Song|p2a: Gengar
+|-start|p1a: Sneasler|perish3|[silent]
+|-start|p1b: Salamence|perish3|[silent]
+|-start|p2a: Gengar|perish3|[silent]
+|-start|p2b: Incineroar|perish3|[silent]
+|-fieldactivate|move: Perish Song
+|
+|-start|p1a: Sneasler|perish3
+|-start|p1b: Salamence|perish3
+|-start|p2a: Gengar|perish3
+|-start|p2b: Incineroar|perish3
+|upkeep
+|turn|2
+|inactive|chasemunk has 30 seconds left.
+|inactive|chasemunk has 20 seconds left.
+|
+|t:|1795932658
+|move|p2a: Gengar|Protect|p2a: Gengar
+|-singleturn|p2a: Gengar|Protect
+|move|p2b: Incineroar|Protect|p2b: Incineroar
+|-singleturn|p2b: Incineroar|Protect
+|move|p1a: Sneasler|Close Combat|p2b: Incineroar
+|-activate|p2b: Incineroar|move: Protect
+|move|p1b: Salamence|Draco Meteor|p2a: Gengar
+|-activate|p2a: Gengar|move: Protect
+|
+|-start|p1a: Sneasler|perish2
+|-start|p1b: Salamence|perish2
+|-start|p2a: Gengar|perish2
+|-start|p2b: Incineroar|perish2
+|upkeep
+|turn|3
+|inactive|chasemunk has 30 seconds left.
+|inactive|chasemunk has 20 seconds left.
+|inactive|chasemunk has 15 seconds left.
+|
+|t:|1795932700
+|switch|p2a: Kingambit|Kingambit, L50, F|100/100
+|move|p1a: Sneasler|Close Combat|p2b: Incineroar
+|-supereffective|p2b: Incineroar|1
+|-damage|p2b: Incineroar|0 fnt
+|-unboost|p1a: Sneasler|def|1
+|-unboost|p1a: Sneasler|spd|1
+|faint|p2b: Incineroar
+|move|p1b: Salamence|Draco Meteor|p2a: Kingambit
+|-resisted|p2a: Kingambit|1
+|-damage|p2a: Kingambit|68/100
+|-unboost|p1b: Salamence|spa|2
+|
+|-start|p1a: Sneasler|perish1
+|-start|p1b: Salamence|perish1
+|upkeep
+|
+|t:|1795932702
+|switch|p2b: Gengar|Gengar-Mega, L50, F|100/100
+|turn|4
+|inactive|chasemunk has 30 seconds left.
+|inactive|chasemunk has 20 seconds left.
+|error|[Unavailable choice] Can't switch: The active Pokémon is trapped
+|inactive|chasemunk has 15 seconds left.
+|inactive|chasemunk has 10 seconds left.
+|inactive|chasemunk has 5 seconds left.
+|
+|t:|1795932757
+|move|p2b: Gengar|Protect|p2b: Gengar
+|-singleturn|p2b: Gengar|Protect
+|move|p2a: Kingambit|Protect|p2a: Kingambit
+|-singleturn|p2a: Kingambit|Protect
+|move|p1a: Sneasler|Close Combat|p2b: Gengar
+|-activate|p2b: Gengar|move: Protect
+|move|p1b: Salamence|Draco Meteor|p2b: Gengar
+|-activate|p2b: Gengar|move: Protect
+|
+|-start|p1a: Sneasler|perish0
+|-start|p1b: Salamence|perish0
+|-sideend|p1: chasemunk|move: Tailwind
+|faint|p1a: Sneasler
+|faint|p1b: Salamence
+|upkeep
+|error|[Invalid choice] Can't move: You need a switch response
+|
+|t:|1795932779
+|switch|p1b: Basculegion|Basculegion, L50, M|100/100
+|switch|p1a: Archaludon|Archaludon, L50, F|100/100
+|turn|5
+|error|[Invalid choice] Can't switch: You can't switch to an active Pokémon
+|inactive|chasemunk has 30 seconds left.
+|inactive|chasemunk has 20 seconds left.
+|
+|t:|1795932814
+|move|p1b: Basculegion|Protect|p1b: Basculegion
+|-singleturn|p1b: Basculegion|Protect
+|move|p2a: Kingambit|Sucker Punch||[still]
+|-fail|p2a: Kingambit
+|move|p2b: Gengar|Perish Song|p2b: Gengar
+|-start|p1a: Archaludon|perish3|[silent]
+|-start|p1b: Basculegion|perish3|[silent]
+|-start|p2a: Kingambit|perish3|[silent]
+|-start|p2b: Gengar|perish3|[silent]
+|-fieldactivate|move: Perish Song
+|move|p1a: Archaludon|Aura Sphere|p2a: Kingambit
+|-supereffective|p2a: Kingambit|2
+|-enditem|p2a: Kingambit|Chople Berry|[eat]
+|-enditem|p2a: Kingambit|Chople Berry|[weaken]
+|-damage|p2a: Kingambit|24/100
+|
+|-start|p2b: Gengar|perish3
+|-start|p1b: Basculegion|perish3
+|-start|p1a: Archaludon|perish3
+|-start|p2a: Kingambit|perish3
+|upkeep
+|turn|6
+|inactive|chasemunk has 30 seconds left.
+|
+|t:|1795932844
+|move|p2b: Gengar|Protect|p2b: Gengar
+|-singleturn|p2b: Gengar|Protect
+|move|p1b: Basculegion|Protect|p1b: Basculegion
+|-singleturn|p1b: Basculegion|Protect
+|move|p2a: Kingambit|Protect|p2a: Kingambit
+|-singleturn|p2a: Kingambit|Protect
+|move|p1a: Archaludon|Aura Sphere|p2a: Kingambit
+|-activate|p2a: Kingambit|move: Protect
+|
+|-start|p2b: Gengar|perish2
+|-start|p1b: Basculegion|perish2
+|-start|p1a: Archaludon|perish2
+|-start|p2a: Kingambit|perish2
+|upkeep
+|turn|7
+|
+|t:|1795932864
+|switch|p2b: Rillaboom|Rillaboom, L50, M|100/100
+|-fieldstart|move: Grassy Terrain|[from] ability: Grassy Surge|[of] p2b: Rillaboom
+|move|p1b: Basculegion|Protect||[still]
+|-fail|p1b: Basculegion
+|move|p2a: Kingambit|Sucker Punch||[still]
+|-fail|p2a: Kingambit
+|move|p1a: Archaludon|Aura Sphere|p2a: Kingambit
+|-supereffective|p2a: Kingambit|2
+|-damage|p2a: Kingambit|0 fnt
+|faint|p2a: Kingambit
+|
+|-start|p1b: Basculegion|perish1
+|-start|p1a: Archaludon|perish1
+|upkeep
+|
+|t:|1795932865
+|switch|p2a: Gengar|Gengar-Mega, L50, F|100/100
+|turn|8
+|
+|t:|1795932885
+|move|p2a: Gengar|Protect|p2a: Gengar
+|-singleturn|p2a: Gengar|Protect
+|move|p2b: Rillaboom|Protect|p2b: Rillaboom
+|-singleturn|p2b: Rillaboom|Protect
+|move|p1b: Basculegion|Last Respects|p2b: Rillaboom
+|-activate|p2b: Rillaboom|move: Protect
+|move|p1a: Archaludon|Aura Sphere|p2a: Gengar
+|-activate|p2a: Gengar|move: Protect
+|
+|-start|p1b: Basculegion|perish0
+|-start|p1a: Archaludon|perish0
+|faint|p1b: Basculegion
+|faint|p1a: Archaludon
+|
+|win|SilverGale24
+|raw|chasemunk's rating: 1504 &rarr; <strong>1492</strong><br />(-12 for losing)
+|raw|SilverGale24's rating: 1647 &rarr; <strong>1659</strong><br />(+12 for winning)
+|l|‽SilverGale24
+|error|[Invalid choice] There's nothing to choose
+|player|p2|
