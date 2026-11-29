@@ -315,3 +315,14 @@ def test_the_hard_limit_sends_a_legal_choice_if_the_advice_has_not_answered():
     assert asyncio.run(run(slow, 0.1)) == ("a legal choice", True)
     assert asyncio.run(run(fast, 5.0)) == ("the advice", False)
     assert B.HARD_LIMIT == 50
+
+
+def test_a_share_of_the_time_is_kept_for_the_second_turn():
+    """The PO, 29 Nov ("just start with the first 2 turns"): with the two-turn
+    look on, the first search gets two thirds of the turn's time and the second
+    look the rest; off, the first search gets it all."""
+    from wpa import bot as B
+
+    assert B.split_time(45.0, True) == (30.0, 15.0)
+    assert B.split_time(45.0, False) == (45.0, 0.0)
+    assert B.split_time(None, True) == (None, 0.0)

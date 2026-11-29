@@ -158,3 +158,53 @@ def test_leads_played_out_see_what_coming_in_does_and_take_seconds(tools):
         )
         assert time.monotonic() - start < 30
     assert values[0] != pytest.approx(values[1], abs=0.005)
+
+
+def test_the_look_ahead_is_used_only_from_a_board_that_is_an_endgame(tools):
+    """The look-ahead run of 27 Nov: boards after a turn that became endgames
+    were raced from turn 3 on, and the search was starved (turn 4: 3 plays
+    valued, from 13). Only a turn that starts with two or fewer Pokemon left
+    on each side is looked at further: game 7's turn 7 (one on one), not game
+    100's turn 2 (four on four)."""
+    log = (GAMES / "100.log").read_text(encoding="utf-8")
+    from wpa import advise as AD
+
+    cut = AD.up_to_turn(log, 2)
+    tag = "gen9championsvgc2026regmc-2721126150"
+    early = AD.advise(tag, cut, "regmc", tools, "p1", _four(log, "p1"), ahead=1)
+    assert not early.ahead
+    assert _advice(tools, "7", 7, ahead=1).ahead
+
+
+def test_the_best_plays_get_a_second_turn_within_the_time_kept_for_it(tools):
+    """The PO, 29 Nov: "Why don't we limit the look ahead ... Or even just
+    start with the first 2 turns". The first search as before; then, in the
+    time kept for it, our best few plays, each against their likeliest
+    replies, are valued by playing the next turn out too (a few of each
+    side's strongest plays, the win model after), and ranked again by that.
+    Game 51, turn 2, with 25 seconds for the first look and 15 for the
+    second."""
+    import time
+
+    from wpa import advise as AD
+    from wpa import bot as B
+
+    log = (GAMES / "51.log").read_text(encoding="utf-8").replace("\r", "")
+    cut = AD.up_to_turn(log, 2)
+    tag = "gen9championsvgc2026regmc-" + TAGS["51"]
+    stop = B._Stop(B.Deadline(25.0), lambda: True)
+    start = time.monotonic()
+    adv = AD.advise(
+        tag,
+        cut,
+        "regmc",
+        tools,
+        "p2",
+        _four(log, "p2"),
+        stop=stop,
+        shortcuts=True,
+        second=15.0,
+    )
+    assert time.monotonic() - start < 25 + 15 + 10
+    assert adv.second >= 1
+    assert all(v == v for _j, v, _p in adv.choices[: adv.second])

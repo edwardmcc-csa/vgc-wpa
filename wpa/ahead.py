@@ -133,6 +133,8 @@ class Ahead:
         stop: Callable[[], bool] | None = None,
         me: str = "p1",
         race: int = 8,
+        strongest: Callable[[Mapping, Any], Mapping[str, Joint]] | None = None,
+        race_branches: int = 2,
     ) -> None:
         self.resolver = resolver
         self.choices = choices
@@ -147,6 +149,8 @@ class Ahead:
         self.stop = stop
         self.me = me
         self.race = race
+        self.strongest = strongest
+        self.race_branches = race_branches
         self.known: dict[tuple[str, int], float] = {}
         self.known_race: dict[str, float] = {}
         self.strong_for: dict[tuple, dict[str, Joint]] = {}
@@ -308,13 +312,15 @@ class Ahead:
             )
             self.known_race[key] = sum(
                 p * self._race(c, nxt.sides, turns - 1, chance * p)
-                for c, p in likeliest(outs, self.mass, 2)
+                for c, p in likeliest(outs, self.mass, self.race_branches)
             )
         return self.known_race[key]
 
     def _strong(self, sides: Mapping, fld: Any) -> dict[str, Joint]:
         """Each side's strongest attack with these Pokemon on the field (found
-        once, from every pair of plays on the first such board)."""
+        once, on the first such board): from `strongest` (the damage alone)
+        when given, else from every pair of plays resolved (the look-ahead run
+        of 27 Nov: 49 of a turn's 61 seconds on one board)."""
         field_ = tuple(
             tuple(
                 i
@@ -323,6 +329,12 @@ class Ahead:
             )
             for q in ("p1", "p2")
         )
+        if field_ not in self.strong_for and self.strongest is not None:
+            got = dict(self.strongest(sides, fld))
+            if got.get("p1") and got.get("p2"):
+                self.strong_for[field_] = got
+            else:
+                return {}
         if field_ not in self.strong_for:
             kept = self._pairs(sides, fld)
             if not kept:  # the time is up, or no plays

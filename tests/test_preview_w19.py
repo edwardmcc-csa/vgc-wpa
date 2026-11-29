@@ -321,3 +321,26 @@ def test_against_a_lead_they_nearly_always_open_with_every_lead_of_ours_is_playe
     got = AD.played_leads(picks, [(x, 0.88), (y, 0.12)], value, lambda: False)
     assert {lead for _p, lead in asked} == {x} and len(asked) == 8
     assert got[0][0] == picks[-1][0]
+
+
+def test_the_lead_values_played_out_are_written_with_the_choice():
+    """The ladder, 29 Nov: against SilverGale24 the bot led Sneasler and
+    Kingambit where the same preview replayed leads Basculegion and Kingambit
+    (70% to 67%); the values it had were not kept. Now the best few, played
+    out, go with the choice in the game's record."""
+    names = [
+        "Sneasler",
+        "Archaludon",
+        "Basculegion",
+        "Salamence",
+        "Froslass",
+        "Kingambit",
+    ]
+    choices = [
+        (AD.Pick((2, 5), (1, 4)), 0.697, 0.1),
+        (AD.Pick((0, 5), (1, 4)), 0.670, 0.3),
+        (AD.Pick((0, 1), (2, 4)), float("nan"), 0.2),
+    ]
+    assert AD.lead_note(choices, names) == (
+        "Basculegion + Kingambit 0.697; Sneasler + Kingambit 0.670"
+    )

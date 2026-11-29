@@ -291,6 +291,11 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--no-lead-turns", action="store_true", help="team preview as before"
     )
+    p.add_argument(
+        "--two-turns",
+        action="store_true",
+        help="the best plays valued over two turns (Week 19, Task 6)",
+    )
     return p
 
 
@@ -401,6 +406,7 @@ async def _run(a) -> None:  # pragma: no cover - plays on a server
         mega_four=a.mega_four,
         mix_leads=a.mix_leads,
         lead_turns=a.lead_turns,
+        two_turns=a.two_turns,
         log_level=30,  # Showdown's popups (a team refused) are shown
     )
     del account

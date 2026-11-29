@@ -487,6 +487,8 @@ def run_name(a) -> str:
         name += "-mix"
     if getattr(a, "lead_turns", False):
         name += "-leads"
+    if getattr(a, "two_turns", False):
+        name += "-two"
     return name
 
 
@@ -595,6 +597,7 @@ async def _play_bot(
                 mega_four=getattr(a, "mega_four", False),
                 mix_leads=getattr(a, "mix_leads", False),
                 lead_turns=getattr(a, "lead_turns", False),
+                two_turns=getattr(a, "two_turns", False),
                 log_level=40,
             )
         else:
@@ -717,6 +720,11 @@ def parser() -> argparse.ArgumentParser:
         "--lead-turns",
         action="store_true",
         help="team preview: leads valued by playing turn 1 (Week 19, Task 11)",
+    )
+    p.add_argument(
+        "--two-turns",
+        action="store_true",
+        help="the best plays valued over two turns (Week 19, Task 6)",
     )
     p.add_argument(
         "--value-last",

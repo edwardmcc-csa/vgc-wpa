@@ -1954,6 +1954,22 @@ The local run's folder ends in `-ahead1`. `build\w19\w19_ahead.cmd` runs
 the measuring run: team 40, 200 games, the same opponents in the same order
 as Week 18's team run (115 of 200 without it).
 
+Since 29 Nov the look-ahead starts only on a turn that begins with two or
+fewer Pokemon a side (the first run raced boards from turn 3 on and starved
+the search: 68 of 200), and each side's strongest attack comes from the
+damage numbers, not from working out every pair of plays.
+
+**Two turns (`--two-turns`, off unless asked; the PO, 29 Nov).** On every
+turn, a third of the time is kept back: after the search, the bot's three
+best plays, each against the opponent's two likeliest replies, are valued by
+playing the next turn out too (a few of each side's strongest plays, and a
+Protect, from the likeliest boards), the win model after, and ranked again.
+```
+python -m wpa.matches --vs engine --team 40 --games 200 --mega-four --lead-turns --two-turns
+python -m wpa.ladder --server showdown --games 50 --mega-four --two-turns
+```
+The local run's folder ends in `-two`.
+
 ---
 
 ## 34. Week 19: a knock-out before the foe moves is valued first

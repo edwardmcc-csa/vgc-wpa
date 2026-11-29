@@ -433,6 +433,18 @@ class _Stop:
 HARD_LIMIT = 50  # Week 17: a legal choice by then, whatever the advice is doing
 
 
+def split_time(budget: float | None, two_turns: bool) -> tuple[float | None, float]:
+    """Week 19, Task 6 (the PO, 29 Nov: "just start with the first 2 turns"):
+    a turn's time between the search and the second turn looked at
+    (`advise`'s `second`): a third kept for it when it is on."""
+    from wpa.advise import SECOND_SHARE
+
+    if budget is None or not two_turns:
+        return budget, 0.0
+    kept = budget * SECOND_SHARE
+    return budget - kept, kept
+
+
 def request_id(request: Mapping | None) -> Any:
     """Showdown's id for a request (`rqid`); None when it has none."""
     return (request or {}).get("rqid")
@@ -531,6 +543,7 @@ class EngineBot(_player_base()):  # type: ignore[misc]  # pragma: no cover
         mega_four: bool = False,
         mix_leads: bool = False,
         lead_turns: bool = False,
+        two_turns: bool = False,
         **kw,
     ):
         kw.setdefault("battle_format", f"gen9championsvgc2026{fmt}")
@@ -545,6 +558,7 @@ class EngineBot(_player_base()):  # type: ignore[misc]  # pragma: no cover
         # within a point of the best chosen between at random
         self.mega_four, self.mix_leads = mega_four, mix_leads
         self.lead_turns = lead_turns  # leads valued by playing turn 1
+        self.two_turns = two_turns  # the best plays valued over two turns
         self.rng = random.Random()
         self.records: list[dict] = records if records is not None else []
         self.lines: dict[str, list[str]] = {}
@@ -599,6 +613,7 @@ class EngineBot(_player_base()):  # type: ignore[misc]  # pragma: no cover
                     ptag, plog, self.fmt, self.tools, "p1", mega=self.mega_four
                 )
             pick, compared = adv.choices[0][0], len(adv.choices)
+            why = adv.note or why  # the lead values played out (29 Nov)
             if self.mix_leads:
                 pick = pick_near(adv.choices, self.rng)
         except Exception as e:  # never stall: the first four, as listed
@@ -650,10 +665,11 @@ class EngineBot(_player_base()):  # type: ignore[misc]  # pragma: no cover
         clock = self.clocks.setdefault(tag, Clock())
         left = clock.left(lines)
         budget = think_time(left) if self.timed else None
+        first, second = split_time(budget, self.two_turns)
         stop: _Stop | None = None
-        if budget:
+        if first:
             stop = _Stop(
-                Deadline(budget - (time.monotonic() - start)),
+                Deadline(first - (time.monotonic() - start)),
                 lambda: self._live(tag, token, battle),
             )
 
@@ -673,6 +689,7 @@ class EngineBot(_player_base()):  # type: ignore[misc]  # pragma: no cover
                     shortcuts=self.shortcuts,
                     value_last=self.value_last,
                     ahead=self.ahead,
+                    second=second,
                 )
             elif kind == "replacement":
                 adv = advise_replacement(
@@ -729,6 +746,7 @@ class EngineBot(_player_base()):  # type: ignore[misc]  # pragma: no cover
             wp=round(adv.wp, 4) if adv else None,
             removed=dict(getattr(adv, "removed", {}) or {}),
             last=getattr(adv, "last", 0) if adv else 0,
+            second=getattr(adv, "second", 0) if adv else 0,
         )
         clock.spend(time.monotonic() - start)
         return order

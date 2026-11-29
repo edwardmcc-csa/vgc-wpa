@@ -241,6 +241,182 @@ def ko_chance(
     return sum(p for d, p in dist.items() if d >= hp)
 
 
+def _world(sides: Mapping, fld):
+    """A board as the resolver works on it (as `Resolver.resolve` sets it up),
+    for its damage rolls without resolving a turn."""
+    import copy
+
+    from wpa.resolver import _World
+
+    w = _World(
+        1.0,
+        {
+            r: [dict(m, boosts=dict(m.get("boosts") or {})) for m in sides[r]]
+            for r in ("p1", "p2")
+        },
+        copy.deepcopy(fld),
+        set(),
+    )
+    for r in ("p1", "p2"):
+        for k, x in enumerate(w.sides[r]):
+            x["_who"] = (r, k)
+    return w
+
+
+def _damage_worth(rv):
+    """How much of the foes' hit points an action takes on a board (`_world`),
+    on average: each attack's rolls at its accuracy, as shares of the foes'
+    full hit points, no more than they have left. 0 for anything else."""
+    dealt: dict[tuple, float] = {}
+
+    def worth(w, q: str, a) -> float:
+        if a.kind != "move" or not a.move:
+            return 0.0
+        m = rv.move(a.move)
+        if m.get("category") in (None, "Status"):
+            return 0.0
+        key = (id(w), q, a.user, a.move, a.target)
+        if key not in dealt:
+            tgts = rv._targets_all(w, q, a, m)
+            total = 0.0
+            for t in tgts:
+                if t[0] == q:
+                    continue
+                rolls = rv._rolls(w, q, a, m, t, len(tgts) > 1)
+                full = rv.max_hp(*t) or 1
+                have = w.sides[t[0]][t[1]]["hp_fraction"]
+                mean = sum(p * d for p, d in rolls) / full
+                total += rv._accuracy(w, q, a, m, t) * min(have, mean)
+            dealt[key] = total
+        return dealt[key]
+
+    return worth
+
+
+def strongest_attacks(rv, plays: Callable[[Mapping, str], Sequence[Joint]]):
+    """Week 19, Task 6: for the look-ahead's race (`Ahead(strongest=...)`),
+    each side's play that takes the most of the other side's hit points on
+    average (`_damage_worth`), from the damage alone: nothing resolved (the
+    look-ahead run of 27 Nov: resolving every pair of plays for it took 49 of
+    a turn's 61 seconds). A play with no attack ranks last."""
+    worth = _damage_worth(rv)
+
+    def pick(sides: Mapping, fld) -> dict[str, Joint]:
+        w = _world(sides, fld)
+        out: dict[str, Joint] = {}
+        for q in ("p1", "p2"):
+            js = list(plays(sides, q))
+            if js:
+                out[q] = max(js, key=lambda j: sum(worth(w, q, a) for a in j))
+        return out
+
+    return pick
+
+
+SECOND_SHARE = 1 / 3  # of a turn's time, kept for the second turn
+SECOND_TOP, SECOND_REPLIES, SECOND_KEEP = 3, 2, 3  # our plays, their replies, plays
+
+
+def pruned_plays(rv, plays: Callable[[Mapping, str], Sequence[Joint]], fld, keep: int):
+    """For the second turn looked at: a side's `keep` strongest plays by the
+    damage alone (`_damage_worth`, on the board with this turn's field), and
+    its strongest play with a Protect in it."""
+    from wpa.ahead import WAITS
+
+    worth = _damage_worth(rv)
+
+    def pick(sides: Mapping, q: str) -> list[Joint]:
+        js = list(plays(sides, q))
+        if len(js) <= keep:
+            return js
+        w = _world(sides, fld)
+        ranked = sorted(js, key=lambda j: -sum(worth(w, q, a) for a in j))
+        out = ranked[:keep]
+        guard = next((j for j in ranked if any(a.move in WAITS for a in j)), None)
+        if guard is not None and guard not in out:
+            out.append(guard)
+        return out
+
+    return pick
+
+
+def second_turn(
+    tv,
+    pt,
+    tools,
+    fmt: str,
+    role: str,
+    own_four,
+    strength,
+    ranked: list,
+    replies: Sequence[tuple[Joint, float]],
+    seconds: float,
+) -> tuple[list, int]:
+    """Week 19, Task 6 (the PO, 29 Nov: "Or even just start with the first 2
+    turns"): our best `SECOND_TOP` plays, each against their likeliest
+    `SECOND_REPLIES` replies, valued again by playing the next turn out too:
+    from the likeliest boards after this turn, each side's few strongest plays
+    (`pruned_plays`) resolved, our best against theirs weighed by their worth
+    (`wpa.ahead.Ahead`, one turn deep, no race), the win model after. Ranked
+    again by those values (`played_leads`), within `seconds` (`Budget`); the
+    plays not reached keep their place after. Gives the choices and how many
+    were valued over two turns."""
+    from wpa import ahead as H
+    from wpa import attribution as A
+    from wpa import choices as C
+
+    limit = Budget(seconds)
+    four = A.brought_four({r: pt.brought.get(r, set()) for r in ("p1", "p2")})
+    if own_four:
+        four[role] = set(own_four)
+    dex = tools.dexes[fmt]
+
+    def plays(sides, q):
+        o = "p2" if q == "p1" else "p1"
+        return C.joint(C.options(sides[q], sides[o], pt.view[q], dex, four[q]))
+
+    if hasattr(pt.rv, "_rolls"):
+        plays = pruned_plays(pt.rv, plays, pt.fld, SECOND_KEEP)
+    other = "p2" if role == "p1" else "p1"
+    look = H.Ahead(
+        pt.rv,
+        plays,
+        pt.bw,
+        four,
+        strength=A._side(strength, other) if strength else 0.0,
+        depth=1,
+        race=0,
+        replace=H.forced_replacement(pt.rv, four),
+        stop=limit.over,
+        me=role,
+    )
+
+    def value_of(j, y) -> float:
+        key = (j, y) if role == "p1" else (y, j)
+        if key not in tv.outcomes and tv.prepare([key], limit.over) is False:
+            return float("nan")
+        outs = tv.outcomes.get(key)
+        if not outs:
+            return float("nan")
+        v = sum(p * look.value(o, 1, pt.sides) for o, p in H.likeliest(outs, 0.9, 2))
+        return v if role == "p1" else 1.0 - v
+
+    valued = [c for c in ranked if c[1] == c[1]]
+    rest = [c for c in ranked if c[1] != c[1]]
+    done: list = []
+    got = played_leads(
+        valued,
+        replies,
+        limit.timed(value_of),
+        lambda: not limit.room(),
+        top=SECOND_TOP,
+        against=SECOND_REPLIES,
+        mass=0.9,
+        done=done,
+    )
+    return got + rest, len(done)
+
+
 def knockouts_first(
     tv,
     role: str,
@@ -267,24 +443,10 @@ def knockouts_first(
     rv = getattr(tv, "resolver", None)
     if not ours or not theirs or rv is None or not hasattr(rv, "_rolls"):
         return []
-    import copy
-
     from wpa.decisions import PROTECT_MOVES
-    from wpa.resolver import _World
 
     other = "p2" if role == "p1" else "p1"
-    base = _World(
-        1.0,
-        {
-            r: [dict(m, boosts=dict(m.get("boosts") or {})) for m in tv.sides[r]]
-            for r in ("p1", "p2")
-        },
-        copy.deepcopy(tv.fld),
-        set(),
-    )
-    for r in ("p1", "p2"):
-        for k, x in enumerate(base.sides[r]):
-            x["_who"] = (r, k)
+    base = _world(tv.sides, tv.fld)
     foes = [
         i for i, x in enumerate(base.sides[other]) if x["active"] and not x["fainted"]
     ]
@@ -468,6 +630,15 @@ class Advice:
     screened: int = 0
     stopped: bool = False
     weighed: int = 0
+    # Week 19, Task 6: the boards after this turn valued by looking further
+    # (`wpa.ahead`; only from a turn that starts as an endgame)
+    ahead: bool = False
+    # Week 19, Task 6: how many of the best plays were valued over two turns
+    # (`second_turn`)
+    second: int = 0
+    # what to keep with the choice in the game's record (team preview's lead
+    # values, `lead_note`)
+    note: str = ""
     # the shortcuts (Week 17): plays left out by rule, both sides; how many of
     # the player's plays were valued last
     removed: dict = field(default_factory=dict)
@@ -747,6 +918,7 @@ def advise(
     shortcuts: bool = False,
     value_last: bool = False,
     ahead: int = 0,
+    second: float = 0.0,
 ) -> Advice:
     """The advice at the start of the last turn the log reaches (`up_to_turn`).
     `own_four`: the four the player brought, when known (the log shows only
@@ -760,7 +932,9 @@ def advise(
     the PO, 26 Nov): with two or fewer Pokemon left on each side, the boards
     after this turn are played out (`wpa.ahead`): 1, at once, each side
     playing its strongest attack until one is out; 2 and more, that many
-    turns less one of every play first; 0: off (the win model at once)."""
+    turns less one of every play first; 0: off (the win model at once).
+    `second` (the PO, 29 Nov): seconds kept, after the search within `stop`,
+    to value the best plays over two turns (`second_turn`); 0: off."""
     tools = _own(tools, fmt, log)  # own models (Week 15); by rating (rev 15)
     from wpa import attribution as A
 
@@ -813,6 +987,11 @@ def advise(
             from wpa.ahead import delay_last
 
             ranked = delay_last(ranked, valued=s.full)
+        twice = 0
+        if second > 0:  # the next turn played out too (Week 19, Task 6)
+            ranked, twice = second_turn(
+                tv, pt, tools, fmt, role, own_four, strength, ranked, replies, second
+            )
         return Advice(
             tag,
             turn,
@@ -829,6 +1008,8 @@ def advise(
             weighed=weighed,
             removed=dict(fired or {}),
             last=len(lasts or ()),
+            ahead=look is not None,
+            second=twice,
         )
     strong = A.strong_mixes(tv, plain, strength)
     replies, mine = strong[other], strong[role]
@@ -847,14 +1028,17 @@ def advise(
 
             every = adv.valued or None  # every play valued against every reply
             adv = replace(adv, choices=delay_last(adv.choices, valued=every))
-        return adv
+        return replace(adv, ahead=look is not None)
     choices, _ = A.trim(full[role], 1.0, tools.alternatives)  # the old way
     return _advice(tag, turn, role, pt, tv, choices, mine, replies, kept)
 
 
 def _look_ahead(tv, pt, tools, fmt, role, own_four, strength, depth, stop):
     """Week 19 (the PO, 26 Nov): `tv`'s boards with two or fewer Pokemon left
-    on each side valued by looking `depth` turns further (`wpa.ahead`)."""
+    on each side valued by looking `depth` turns further (`wpa.ahead`), when
+    this turn starts with two or fewer on each side (the look-ahead run of 27
+    Nov: from turn 3 on, boards after the turn that became endgames starved
+    the search); None otherwise."""
     from wpa import ahead as H
     from wpa import attribution as A
     from wpa import choices as C
@@ -868,6 +1052,8 @@ def _look_ahead(tv, pt, tools, fmt, role, own_four, strength, depth, stop):
         o = "p2" if q == "p1" else "p1"
         return C.joint(C.options(sides[q], sides[o], pt.view[q], dex, four[q]))
 
+    if not H.endgame(pt.sides, four):  # the look-ahead run of 27 Nov
+        return None
     other = "p2" if role == "p1" else "p1"
     look = H.Ahead(
         pt.rv,
@@ -879,6 +1065,7 @@ def _look_ahead(tv, pt, tools, fmt, role, own_four, strength, depth, stop):
         replace=H.forced_replacement(pt.rv, four),
         stop=getattr(stop, "hard", stop),
         me=role,
+        strongest=strongest_attacks(pt.rv, plays) if hasattr(pt.rv, "_rolls") else None,
     )
     tv.board_wp = lambda outcomes: look.values(outcomes, pt.sides)
     tv.ahead = look
@@ -1017,6 +1204,18 @@ class Budget:
         return run
 
 
+def lead_note(
+    choices: Sequence[tuple[Any, float, float]], names: Sequence[str], n: int = 4
+) -> str:
+    """The best few leads valued, with their values, for the game's record
+    (the ladder, 29 Nov: the values behind a lead were not kept)."""
+    out = []
+    for c, v, _p in choices:
+        if v == v and len(out) < n:
+            out.append(" + ".join(str(names[i]) for i in c.leads) + f" {v:.3f}")
+    return "; ".join(out)
+
+
 def played_leads(
     picks: Sequence[tuple[Any, float, float]],
     theirs: Sequence[tuple[Any, float]],
@@ -1025,6 +1224,7 @@ def played_leads(
     top: int = LEAD_TOP,
     against: int = LEAD_AGAINST,
     mass: float = LEAD_MASS,
+    done: list | None = None,
 ) -> list[tuple[Any, float, float]]:
     """Week 19, Task 11 (the PO: "we need to play the first couple of turns
     out with the leads"): the `top` picks the preview ranks first, each
@@ -1032,7 +1232,8 @@ def played_leads(
     by `value_of` (turn 1 played out) and ranked again by those values; the
     picks not valued in full before `stop()` (looked at before each pairing)
     keep their order after the ones valued. Their leads are taken likeliest
-    first until they hold `mass` of the guess, `against` at most."""
+    first until they hold `mass` of the guess, `against` at most. `done`, if
+    given, gets the picks valued in full."""
     ys: list = []
     for y, q in sorted(theirs, key=lambda x: -x[1]):
         ys.append((y, q))
@@ -1040,7 +1241,7 @@ def played_leads(
             break
     z = sum(q for _y, q in ys) or 1.0
     valued: list[tuple[Any, float, float]] = []
-    done = set()
+    full = set()
     for k, (pick, _v, p) in enumerate(picks[:top]):
         got = 0.0
         for y, q in ys:
@@ -1052,11 +1253,13 @@ def played_leads(
             got += q / z * v
         else:
             valued.append((pick, got, p))
-            done.add(k)
+            full.add(k)
             continue
         break
     valued.sort(key=lambda x: -x[1])
-    return valued + [c for k, c in enumerate(picks) if k not in done]
+    if done is not None:
+        done.extend(c[0] for c in valued)
+    return valued + [c for k, c in enumerate(picks) if k not in full]
 
 
 TURN1_OURS, TURN1_THEIRS = 3, 3  # turn 1 from a lead board: plays looked at
@@ -1144,7 +1347,7 @@ def played_preview(
     choices = played_leads(
         adv.choices, adv.replies, limit.timed(value_of), lambda: not limit.room()
     )
-    return replace(adv, choices=choices)
+    return replace(adv, choices=choices, note=lead_note(choices, names["p1"]))
 
 
 def shown_names(log: str) -> dict[str, list[str]]:

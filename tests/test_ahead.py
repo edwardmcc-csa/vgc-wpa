@@ -278,3 +278,26 @@ def test_with_no_turn_of_every_play_the_race_alone_is_played_out():
     assert worth(ahead(0), ("attack",), 0.64, 0.69) < 0.05
     assert worth(ahead(0), ("protect",), 0.64, 0.69) < 0.05
     assert worth(ahead(0), ("attack",), 0.64, 0.35) == pytest.approx(1.0)
+
+
+def test_each_sides_strongest_attack_can_come_from_the_damage_alone():
+    """The look-ahead run of 27 Nov (team 40 won 68 of 200, from 115): the race
+    found each side's strongest attack by resolving every pair of plays on
+    the first board of each kind, 49 of a turn's 61 seconds on one board
+    (local game 9, turn 4), so the search valued none of its plays. Given a
+    `strongest` (from the damage alone, `wpa.advise`), no pair is resolved for
+    it: only the race's own turns."""
+    plain, quick = Race(), Race()
+    slow = H.Ahead(plain, choices, misread, FOUR, depth=0)
+    fast = H.Ahead(
+        quick,
+        choices,
+        misread,
+        FOUR,
+        depth=0,
+        strongest=lambda sides, fld: {"p1": ("attack",), "p2": ("attack",)},
+    )
+    outs = after(("attack",), 0.64, 0.35)
+    assert fast.values(outs, board(0.64, 0.35)) == slow.values(outs, board(0.64, 0.35))
+    assert len(quick.calls) < len(plain.calls)
+    assert all(c == {"p1": ("attack",), "p2": ("attack",)} for c in quick.calls)
