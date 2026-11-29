@@ -283,3 +283,23 @@ def test_each_lead_is_valued_by_its_first_turn_against_their_likeliest_leads():
     )
     assert [p for p, _v, _q in cut] == [a, b, c, d]  # only a valued: a, then the rest
     assert cut[0][1] == pytest.approx((0.5 * 0.40 + 0.3 * 0.50) / 0.8)
+
+
+def test_a_pairing_is_started_only_when_the_longest_so_far_would_still_fit():
+    """The ladder, 28 Nov: team preview ran past its 45 seconds in 24 of 50
+    games (longest 65): a pairing was started with too little time left. A
+    pairing now starts only when the longest so far would still fit."""
+    now = [0.0]
+    budget = AD.Budget(25, clock=lambda: now[0])
+
+    def value(pick, lead):
+        now[0] += 10
+        return 0.5
+
+    picks = [(AD.Pick((0, k), (2, 3)), 0.6 - k / 100, 0.2) for k in (1, 4, 5)]
+    theirs = [(("X",), 0.5), (("Y",), 0.5)]
+    got = AD.played_leads(
+        picks, theirs, budget.timed(value), lambda: not budget.room(), top=3, against=2
+    )
+    assert now[0] == 20 and not budget.over()
+    assert [p for p, _v, _q in got] == [p for p, _v, _q in picks]

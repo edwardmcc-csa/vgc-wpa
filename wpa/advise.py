@@ -982,6 +982,38 @@ def entry_lines(
 LEAD_TOP, LEAD_AGAINST = 6, 2  # our leads played out, against their likeliest
 
 
+class Budget:
+    """A time limit that keeps the longest step timed so far (`timed`):
+    `room()` is False once what is left would not fit another such step, so
+    the last one does not run past the limit (the ladder, 28 Nov: team
+    preview past its 45 seconds in 24 of 50 games)."""
+
+    def __init__(
+        self, seconds: float, clock: Callable[[], float] | None = None
+    ) -> None:
+        import time
+
+        self.clock = clock or time.monotonic
+        self.end = self.clock() + seconds
+        self.longest = 0.0
+
+    def over(self) -> bool:
+        return self.clock() > self.end
+
+    def room(self) -> bool:
+        return self.end - self.clock() >= self.longest
+
+    def timed(self, fn: Callable[..., Any]) -> Callable[..., Any]:
+        def run(*a, **k):
+            start = self.clock()
+            try:
+                return fn(*a, **k)
+            finally:
+                self.longest = max(self.longest, self.clock() - start)
+
+        return run
+
+
 def played_leads(
     picks: Sequence[tuple[Any, float, float]],
     theirs: Sequence[tuple[Any, float]],
@@ -1068,15 +1100,11 @@ def played_preview(
     """Team preview with the leads valued by playing turn 1 (`played_leads`,
     `turn1_value`): for each pairing, the board after both leads come in
     (`Resolver.lead`, with Intimidate and the weather), turn 1 from it, within
-    `budget` seconds for the whole preview."""
-    import time
-
+    `budget` seconds for the whole preview: a pairing is started only when
+    the longest so far would still fit (`Budget`)."""
     from wpa import attribution as A
 
-    end = time.monotonic() + budget
-
-    def over() -> bool:
-        return time.monotonic() > end
+    limit = Budget(budget)
 
     tag, log = preview_log(team, theirs, fmt, now=now, opponent=opponent)
     adv = advise_bring(tag, log, fmt, tools, "p1", mega=mega)
@@ -1100,9 +1128,13 @@ def played_preview(
             leads={"p1": pick.leads, "p2": pair},
             effects=lines,
         )
-        return turn1_value(tag, turn1, fmt, tools, {*pick.leads, *pick.back}, over)
+        return turn1_value(
+            tag, turn1, fmt, tools, {*pick.leads, *pick.back}, limit.over
+        )
 
-    choices = played_leads(adv.choices, adv.replies, value_of, over)
+    choices = played_leads(
+        adv.choices, adv.replies, limit.timed(value_of), lambda: not limit.room()
+    )
     return replace(adv, choices=choices)
 
 
