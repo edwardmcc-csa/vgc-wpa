@@ -590,7 +590,7 @@ class EngineBot(_player_base()):  # type: ignore[misc]  # pragma: no cover
 
         tag, role = battle.battle_tag, battle.player_role or "p1"
         self.idents[tag] = sheet_idents(battle.last_request)
-        start, why, compared = time.monotonic(), "", 0
+        start, why, compared, note = time.monotonic(), "", 0, ""
         clock = self.clocks.setdefault(tag, Clock())
         left = clock.left(self.lines.get(tag, []))
         try:
@@ -613,7 +613,7 @@ class EngineBot(_player_base()):  # type: ignore[misc]  # pragma: no cover
                     ptag, plog, self.fmt, self.tools, "p1", mega=self.mega_four
                 )
             pick, compared = adv.choices[0][0], len(adv.choices)
-            why = adv.note or why  # the lead values played out (29 Nov)
+            note = getattr(adv, "note", "")  # the lead values played out (29 Nov)
             if self.mix_leads:
                 pick = pick_near(adv.choices, self.rng)
         except Exception as e:  # never stall: the first four, as listed
@@ -624,7 +624,9 @@ class EngineBot(_player_base()):  # type: ignore[misc]  # pragma: no cover
             if i < len(team):
                 team[i]._selected_in_teampreview = True
         msg = team_message(pick)
-        self._record(battle, "preview", start, msg, why, compared=compared, left=left)
+        self._record(
+            battle, "preview", start, msg, why, compared=compared, left=left, note=note
+        )
         clock.spend(time.monotonic() - start)
         return msg
 

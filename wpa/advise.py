@@ -1193,6 +1193,12 @@ class Budget:
     def room(self) -> bool:
         return self.end - self.clock() >= self.longest
 
+    def stop(self) -> _Over:
+        """`over` as a search's stop, looked at between pairs and, as `hard`,
+        inside each pair as it is resolved (the ladder, 29 Nov: one lead
+        pairing took eight times the ones before it, past the 45 seconds)."""
+        return _Over(self)
+
     def timed(self, fn: Callable[..., Any]) -> Callable[..., Any]:
         def run(*a, **k):
             start = self.clock()
@@ -1202,6 +1208,19 @@ class Budget:
                 self.longest = max(self.longest, self.clock() - start)
 
         return run
+
+
+class _Over:
+    """A `Budget`'s time is up: between pairs (called) and inside one (`hard`)."""
+
+    def __init__(self, budget: Budget) -> None:
+        self.budget = budget
+
+    def __call__(self) -> bool:
+        return self.budget.over()
+
+    def hard(self) -> bool:
+        return self.budget.over()
 
 
 def lead_note(
@@ -1279,8 +1298,9 @@ def turn1_value(
     quickly: our `ours_k` likeliest plays by the choice model (a play that
     knocks a foe out before it moves ahead of them, `knockouts_first`), each
     against their `theirs_k` likeliest replies (chances made to add up); the
-    best play's value. NaN when the time ran out before one play was valued
-    against them all."""
+    best play's value. NaN when the time ran out before every play was valued
+    against them all (30 Nov: the best of the plays valued so far ranked a lead
+    below the ones valued in full)."""
     own = _own(tools, fmt, log)
     _pt, tv, _turn, full, _plain, _kept = _turn_mixes(
         tag, log, fmt, own, "p1", {"p1": set(four), "p2": None}, None, None, ()
@@ -1293,7 +1313,7 @@ def turn1_value(
     best = float("nan")
     for j in ours:
         if stop() or tv.prepare([(j, y) for y, _q in ys], stop) is False:
-            break
+            return float("nan")
         v = sum(q / z * tv(j, y) for y, q in ys)
         best = v if best != best else max(best, v)
     return best
@@ -1341,7 +1361,7 @@ def played_preview(
             effects=lines,
         )
         return turn1_value(
-            tag, turn1, fmt, tools, {*pick.leads, *pick.back}, limit.over
+            tag, turn1, fmt, tools, {*pick.leads, *pick.back}, limit.stop()
         )
 
     choices = played_leads(

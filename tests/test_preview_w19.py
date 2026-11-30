@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import random
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -344,3 +345,65 @@ def test_the_lead_values_played_out_are_written_with_the_choice():
     assert AD.lead_note(choices, names) == (
         "Basculegion + Kingambit 0.697; Sneasler + Kingambit 0.670"
     )
+
+
+def test_the_lead_values_go_in_their_own_field_not_with_the_replaced_choices(
+    monkeypatch,
+):
+    """The ahead run, 30 Nov: the run's summary counted every preview as a
+    choice "replaced by a legal one", because the lead values went where the
+    reason for a replaced choice goes. They have their own field now."""
+    from wpa import bot as BT
+
+    names = ["Sneasler", "Archaludon", "Basculegion", "Salamence", "Froslass"]
+    choices = [(AD.Pick((0, 1), (2, 3)), 0.7, 0.5)]
+    note = "Sneasler + Archaludon 0.700"
+    monkeypatch.setattr(
+        AD,
+        "played_preview",
+        lambda *a, **k: SimpleNamespace(choices=choices, note=note),
+    )
+    bot = object.__new__(BT.EngineBot)
+    bot.records, bot.idents, bot.clocks, bot.lines, bot.four = [], {}, {}, {}, {}
+    bot.lead_turns, bot.timed, bot.mix_leads, bot.mega_four = True, False, False, False
+    bot.paste, bot.fmt, bot.tools = "", "regmc", None
+    battle = SimpleNamespace(
+        battle_tag="battle-1",
+        player_role="p1",
+        last_request={"side": {"pokemon": [{"ident": f"p1: {n}"} for n in names]}},
+        opponent_username="Them",
+        team={n: SimpleNamespace() for n in names},
+        turn=0,
+    )
+    assert bot._preview(battle).startswith("/team 12")
+    (rec,) = bot.records
+    assert rec["why"] == "" and rec["note"] == note
+
+
+def test_a_lead_pairing_that_runs_long_is_stopped_inside_when_the_time_is_up():
+    """The ladder, 29 Nov: team preview still ran past its 45 seconds in 7 of
+    50 games, by about 20 seconds, mostly against SunRainCoach: one pairing
+    (Froslass's lead into Charizard and Grimmsnarl) took eight times the ones
+    before it, and nothing looked at the clock inside it. The preview's stop
+    is now looked at inside each pair as it is resolved, as a turn's is."""
+    from wpa.attribution import TurnValues
+    from wpa.choices import Action
+    from wpa.resolver import Stopped
+
+    now = [0.0]
+    budget = AD.Budget(10, clock=lambda: now[0])
+
+    class Slow:
+        def resolve(self, sides, fld, actions, stop=None):
+            for _ in range(40):  # a long resolve: a second a step
+                now[0] += 1
+                if stop is not None and stop():
+                    raise Stopped
+            return [SimpleNamespace(prob=1.0, winner="p1")]
+
+    tv = TurnValues(Slow(), {"p1": [], "p2": []}, None, lambda boards: [])
+    stop = budget.stop()
+    assert not stop() and hasattr(stop, "hard")
+    pair = ((Action(0, "move", move="a"),), (Action(0, "move", move="x"),))
+    assert tv.prepare([pair], stop) is False
+    assert now[0] == 11  # stopped a step after the time was up, not 40

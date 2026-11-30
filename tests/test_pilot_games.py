@@ -160,6 +160,40 @@ def test_leads_played_out_see_what_coming_in_does_and_take_seconds(tools):
     assert values[0] != pytest.approx(values[1], abs=0.005)
 
 
+def test_a_lead_pairing_cut_short_by_the_time_is_not_valued(tools, monkeypatch):
+    """30 Nov: with the preview's stop looked at inside a pairing, a pairing cut
+    short gave the best of the plays valued so far (Froslass and Sneasler into
+    Charizard and Grimmsnarl: 0.42, against 0.71 played out), and the lead
+    ranked below one valued in full. A pairing the time cut short is NaN,
+    like one not begun, and the lead keeps its place after those valued."""
+    import json
+
+    from wpa import advise as AD
+    from wpa import attribution as A
+    from wpa import bot as BT
+
+    pool = json.loads((ROOT / "reports" / "bot" / "pool_regmc.json").read_text())
+    team = BT.paste_from_packed(pool[39]["packed"])
+    six = ["Garchomp", "Charizard", "Whimsicott", "Sylveon", "Kingambit", "Basculegion"]
+    tag = "gen9championsvgc2026regmc-0"
+    _t, log = AD.preview_log(
+        team, six, "regmc", now=1, leads={"p1": (0, 3), "p2": (1, 2)}
+    )
+    whole = AD.turn1_value(tag, log, "regmc", tools, {0, 1, 2, 3}, lambda: False)
+    assert whole == whole
+    plays = []  # the time is up once the first play is valued against them all
+    prepare = A.TurnValues.prepare
+
+    def counted(self, pairs, stop=None):
+        done = prepare(self, pairs, stop)
+        plays.append(done)
+        return done
+
+    monkeypatch.setattr(A.TurnValues, "prepare", counted)
+    cut = AD.turn1_value(tag, log, "regmc", tools, {0, 1, 2, 3}, lambda: len(plays) > 0)
+    assert plays == [True] and cut != cut
+
+
 def test_the_look_ahead_is_used_only_from_a_board_that_is_an_endgame(tools):
     """The look-ahead run of 27 Nov: boards after a turn that became endgames
     were raced from turn 3 on, and the search was starved (turn 4: 3 plays
