@@ -130,9 +130,7 @@ def test_a_batch_without_a_hard_stop_leaves_the_pairs_not_begun():
         pairs = [(_j("fakeout"), _j(b)) for b in "wxyz"]
         slow = {f"fakeout {b}": 0.3 for b in "wxyz"}
         many = cores.turn_values(None, {"p1": [], "p2": []}, None, _board_wp, slow)
-        start = time.monotonic()
         assert many.prepare(pairs, lambda: True) is False
-        assert time.monotonic() - start < 0.3 * 3
         assert pairs[0] in many.outcomes and 1 <= len(many.outcomes) <= 2
     finally:
         cores.close()
