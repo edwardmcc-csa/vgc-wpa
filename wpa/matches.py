@@ -471,11 +471,23 @@ def with_models(tools, fmt: str, folder) -> object:
     return old
 
 
+def with_cores(tools, n: int):  # pragma: no cover - starts the workers
+    """`tools` with `n` worker processes for a turn's pairs (Week 19, Task 9),
+    once they have loaded the engine."""
+    import dataclasses
+
+    from wpa.cores import Cores
+
+    cores = Cores(n)
+    print(f"Started {cores.warm()} workers for the bot's pairs")
+    return dataclasses.replace(tools, cores=cores)
+
+
 def run_name(a) -> str:
     """A run's folder: the opponent, "-untimed" for the measuring run,
     "-team<N>" for a candidate's run (Week 18), "-ahead<N>" for the bot
     looking further in the endgame, "-mega" and "-mix" for team preview's
-    switches (Week 19)."""
+    switches, "-cores<N>" for the bot on N cores (Week 19)."""
     name = a.vs + ("-untimed" if getattr(a, "untimed", False) else "")
     if getattr(a, "team", None):
         name += f"-team{a.team}"
@@ -489,6 +501,8 @@ def run_name(a) -> str:
         name += "-leads"
     if getattr(a, "two_turns", False):
         name += "-two"
+    if getattr(a, "cores", 0):
+        name += f"-cores{a.cores}"
     return name
 
 
@@ -575,6 +589,8 @@ async def _play_bot(
 
     bot_name, opp_name = _names(a.run, w)
     tools = _tools()
+    if getattr(a, "cores", 0):  # the pairs on several cores (Week 19, Task 9)
+        tools = with_cores(tools, a.cores)
     logs = Path(a.logs) / run_name(a)
     logs.mkdir(parents=True, exist_ok=True)
     bot = None
@@ -725,6 +741,13 @@ def parser() -> argparse.ArgumentParser:
         "--two-turns",
         action="store_true",
         help="the best plays valued over two turns (Week 19, Task 6)",
+    )
+    p.add_argument(
+        "--cores",
+        type=int,
+        default=0,
+        help="the bot's pairs worked out on this many worker processes at once "
+        "(Week 19, Task 9; 0: on one core)",
     )
     p.add_argument(
         "--value-last",

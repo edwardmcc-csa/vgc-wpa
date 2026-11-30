@@ -296,6 +296,13 @@ def parser() -> argparse.ArgumentParser:
         action="store_true",
         help="the best plays valued over two turns (Week 19, Task 6)",
     )
+    p.add_argument(
+        "--cores",
+        type=int,
+        default=0,
+        help="the bot's pairs worked out on this many worker processes at once "
+        "(Week 19, Task 9; 0: on one core)",
+    )
     return p
 
 
@@ -395,6 +402,8 @@ async def _run(a) -> None:  # pragma: no cover - plays on a server
             f"The opponent book ({a.book}): {len(book.players)} players, "
             f"{len(book.games)} games"
         )
+    if a.cores:  # the pairs on several cores (Week 19, Task 9)
+        tools = M.with_cores(tools, a.cores)
     bot = EngineBot(
         tools,
         packed,
@@ -468,7 +477,7 @@ async def _run(a) -> None:  # pragma: no cover - plays on a server
         if battle is not None:
             text = kept_game(lines, battle.player_role or "p1", packed)
             (logs / f"{n:05d}-{tag}.log").write_text(text, encoding="utf-8")
-            if book is not None:  # what this game showed, for the next
+            if book is not None and a.book is not None:  # for the next game
                 from wpa import book as BK
 
                 fmt = a.format

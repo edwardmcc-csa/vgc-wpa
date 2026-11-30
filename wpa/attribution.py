@@ -1364,6 +1364,9 @@ class Tools:
     rating_line: dict | None = None
     by_role: dict | None = None
     bring_pairs: Any = None  # the four against their six (Week 17, Task 5)
+    # a turn's pairs worked out on several cores (`wpa.cores.Cores`, Week 19
+    # Task 9); None: on this one
+    cores: Any = None
 
     def for_format(self, fmt: str) -> Tools:
         """These tools with `fmt`'s own models where it has them (DEFINITIONS

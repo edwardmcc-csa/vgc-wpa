@@ -2036,6 +2036,31 @@ python -m wpa.ladder --server showdown --games 50 --mega-four
 The local run's folder ends in `-mega`, `-mix`, `-leads`. On the ladder,
 `summary.txt` ends with the bot's record by lead and by four.
 
+## 37. Week 19: the bot on several cores
+
+The bot thought on one of the computer's 8 cores. With `--cores 6` it keeps
+six worker processes, each with the engine loaded once (about a minute at
+the start), and a turn's pairs of plays (ours against a reply) are worked
+out on all six at once. The values are the ones one core gives; only more
+of them fit in the 45 seconds. Off unless asked, for the local runs and
+the ladder:
+```
+python -m wpa.ladder --server showdown --games 50 --mega-four --cores 6
+python -m wpa.matches --vs engine --team 40 --games 200 --workers 1 --cores 6
+```
+The local run's folder ends in `-cores6`. Give the local runs fewer
+`--workers` (games at once) with it: each game's bot now uses seven
+processes, and its opponent still one.
+
+To measure what it gains on your computer (nothing else running, plugged
+in): the pilot's turns searched in 45 seconds each, on one core and then
+on six, about 20 minutes:
+```
+python -m wpa.cores --workers 6
+```
+It prints, for each turn, how many plays were valued against every reply,
+and the totals, and writes `reports/cores_measure.json`.
+
 ---
 
 ## If something goes wrong

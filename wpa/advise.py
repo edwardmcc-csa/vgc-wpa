@@ -78,6 +78,16 @@ def rank(
     return sorted(got, key=lambda x: -x[1])
 
 
+PAIRS_A_WORKER = 4  # Week 19, Task 9: a batch waits for its slowest pair
+
+
+def batch_pairs(tools) -> int:
+    """The pairs the search asks for at a time: 12 on one core, about four a
+    worker on several (`wpa.cores`), never fewer."""
+    cores = getattr(tools, "cores", None)
+    return 12 if cores is None else max(12, PAIRS_A_WORKER * cores.n)
+
+
 def rank_all(
     value: Callable[[Joint, Joint], float],
     full: Mix,
@@ -845,7 +855,15 @@ def _turn_mixes(
     rates = (
         tools.policy.rates.get(fmt, {}) if isinstance(tools.policy.rates, dict) else {}
     )
-    tv = A.TurnValues(pt.rv, pt.sides, pt.fld, pt.bw)
+    cores = getattr(tools, "cores", None)
+    if cores is not None:  # the pairs on several cores (Week 19, Task 9)
+        from wpa.cores import Turn
+
+        sets = tools.hidden.for_game(tag, log) if tools.hidden is not None else None
+        turn_ = Turn(tag, log, fmt, role, sets)
+        tv = cores.turn_values(pt.rv, pt.sides, pt.fld, pt.bw, turn_)
+    else:
+        tv = A.TurnValues(pt.rv, pt.sides, pt.fld, pt.bw)
     full = {}
     for q in ("p1", "p2"):
         t = tt[q]
@@ -979,6 +997,7 @@ def advise(
             known=used or (),
             last=lasts or (),
             firsts=firsts,
+            pairs=batch_pairs(tools),
         )
         from wpa.shortcuts import prefer_over_last
 
