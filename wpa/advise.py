@@ -21,6 +21,7 @@ import sys
 from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from functools import partial
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -350,32 +351,18 @@ def pruned_plays(rv, plays: Callable[[Mapping, str], Sequence[Joint]], fld, keep
     return pick
 
 
-def second_turn(
-    tv,
-    pt,
-    tools,
-    fmt: str,
-    role: str,
-    own_four,
-    strength,
-    ranked: list,
-    replies: Sequence[tuple[Joint, float]],
-    seconds: float,
-) -> tuple[list, int]:
-    """Week 19, Task 6 (the PO, 29 Nov: "Or even just start with the first 2
-    turns"): our best `SECOND_TOP` plays, each against their likeliest
-    `SECOND_REPLIES` replies, valued again by playing the next turn out too:
-    from the likeliest boards after this turn, each side's few strongest plays
-    (`pruned_plays`) resolved, our best against theirs weighed by their worth
-    (`wpa.ahead.Ahead`, one turn deep, no race), the win model after. Ranked
-    again by those values (`played_leads`), within `seconds` (`Budget`); the
-    plays not reached keep their place after. Gives the choices and how many
-    were valued over two turns."""
+def second_look(
+    tv, pt, tools, fmt: str, role: str, own_four, strength, stop: Callable[[], bool]
+) -> Callable[[Joint, Joint], float]:
+    """Our play `j` against their reply `y` (each as the player sees them)
+    valued over two turns (`second_turn`): from the likeliest boards after
+    this turn, each side's few strongest plays (`pruned_plays`) resolved, our
+    best against theirs weighed by their worth (`wpa.ahead.Ahead`, one turn
+    deep, no race), the win model after; NaN when `stop` came first."""
     from wpa import ahead as H
     from wpa import attribution as A
     from wpa import choices as C
 
-    limit = Budget(seconds)
     four = A.brought_four({r: pt.brought.get(r, set()) for r in ("p1", "p2")})
     if own_four:
         four[role] = set(own_four)
@@ -397,13 +384,13 @@ def second_turn(
         depth=1,
         race=0,
         replace=H.forced_replacement(pt.rv, four),
-        stop=limit.over,
+        stop=stop,
         me=role,
     )
 
     def value_of(j, y) -> float:
         key = (j, y) if role == "p1" else (y, j)
-        if key not in tv.outcomes and tv.prepare([key], limit.over) is False:
+        if key not in tv.outcomes and tv.prepare([key], stop) is False:
             return float("nan")
         outs = tv.outcomes.get(key)
         if not outs:
@@ -411,15 +398,67 @@ def second_turn(
         v = sum(p * look.value(o, 1, pt.sides) for o, p in H.likeliest(outs, 0.9, 2))
         return v if role == "p1" else 1.0 - v
 
+    return value_of
+
+
+def _looked_up(got: Mapping, j, y) -> float:
+    return got.get((j, y), float("nan"))
+
+
+def _never() -> bool:
+    return False
+
+
+def _no_room(limit: Budget) -> bool:
+    return not limit.room()
+
+
+def second_turn(
+    tv,
+    pt,
+    tools,
+    fmt: str,
+    role: str,
+    own_four,
+    strength,
+    ranked: list,
+    replies: Sequence[tuple[Joint, float]],
+    seconds: float,
+) -> tuple[list, int]:
+    """Week 19, Task 6 (the PO, 29 Nov: "Or even just start with the first 2
+    turns"): our best `SECOND_TOP` plays, each against their likeliest
+    `SECOND_REPLIES` replies, valued again by playing the next turn out too
+    (`second_look`). Ranked again by those values (`played_leads`), within
+    `seconds` (`Budget`); the plays not reached keep their place after. On
+    several cores (`wpa.cores`, Task 9, the PO, 30 Nov: "task 9 may allow us
+    to garner the two turn actual performance"), every pair at once, as many
+    of our plays as there are workers. Gives the choices and how many were
+    valued over two turns."""
+    limit = Budget(seconds)
     valued = [c for c in ranked if c[1] == c[1]]
     rest = [c for c in ranked if c[1] != c[1]]
     done: list = []
+    cores = getattr(tv, "cores", None)
+    if cores is not None and hasattr(tv, "second"):
+        top = max(SECOND_TOP, cores.n)
+        ys = [y for y, _q in likeliest_of(replies, SECOND_REPLIES, 0.9)]
+        asks = [(j, y) for j, _v, _p in valued[:top] for y in ys]
+        got_ = tv.second(asks, fmt, role, own_four, strength, limit.stop())
+
+        value_of: Callable[[Joint, Joint], float] = partial(_looked_up, got_)
+        stop: Callable[[], bool] = _never
+    else:
+        top = SECOND_TOP
+        look = second_look(tv, pt, tools, fmt, role, own_four, strength, limit.over)
+        value_of = limit.timed(look)
+        stop = partial(_no_room, limit)
+
     got = played_leads(
         valued,
         replies,
-        limit.timed(value_of),
-        lambda: not limit.room(),
-        top=SECOND_TOP,
+        value_of,
+        stop,
+        top=top,
         against=SECOND_REPLIES,
         mass=0.9,
         done=done,
@@ -1254,6 +1293,19 @@ def lead_note(
     return "; ".join(out)
 
 
+def likeliest_of(
+    theirs: Sequence[tuple[Any, float]], most: int, mass: float
+) -> list[tuple[Any, float]]:
+    """Their likeliest choices, until they hold `mass` of the guess, `most` at
+    most (`played_leads`, `second_turn`)."""
+    ys: list = []
+    for y, q in sorted(theirs, key=lambda x: -x[1]):
+        ys.append((y, q))
+        if len(ys) >= most or sum(p for _y, p in ys) >= mass:
+            break
+    return ys
+
+
 def played_leads(
     picks: Sequence[tuple[Any, float, float]],
     theirs: Sequence[tuple[Any, float]],
@@ -1272,11 +1324,7 @@ def played_leads(
     keep their order after the ones valued. Their leads are taken likeliest
     first until they hold `mass` of the guess, `against` at most. `done`, if
     given, gets the picks valued in full."""
-    ys: list = []
-    for y, q in sorted(theirs, key=lambda x: -x[1]):
-        ys.append((y, q))
-        if len(ys) >= against or sum(p for _y, p in ys) >= mass:
-            break
+    ys = likeliest_of(theirs, against, mass)
     z = sum(q for _y, q in ys) or 1.0
     valued: list[tuple[Any, float, float]] = []
     full = set()

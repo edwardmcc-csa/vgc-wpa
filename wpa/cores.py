@@ -63,14 +63,24 @@ def default_tools():  # pragma: no cover - loads the models
     return M._tools()
 
 
-def build_turn(tools, turn: Turn) -> TurnValues:
+@dataclass
+class Built:
+    """A turn as a worker built it: its values, and the decision point and
+    tools they came from (for the second turn), when it has them."""
+
+    tv: TurnValues
+    pt: Any = None
+    tools: Any = None
+
+
+def build_turn(tools, turn: Turn) -> Built:
     """A turn's values in a worker, built as the bot's own (`advise._point`)."""
     from wpa import advise as AD
 
     own = AD._own(tools, turn.fmt, turn.log)
     own = replace(own, hidden=None if turn.sets is None else _Fixed(turn.sets))
     pt = AD._point(turn.tag, turn.log, turn.fmt, own, turn.role, turn.at)
-    return TurnValues(pt.rv, pt.sides, pt.fld, pt.bw)
+    return Built(TurnValues(pt.rv, pt.sides, pt.fld, pt.bw), pt, own)
 
 
 # -- in each worker ----------------------------------------------------------
@@ -78,8 +88,10 @@ def build_turn(tools, turn: Turn) -> TurnValues:
 _W: dict[str, Any] = {}
 
 
-def _start(make, build, skip, halt) -> None:
+def _start(make, build, skip, halt, ready) -> None:
     _W.update(tools=make(), build=build, skip=skip, halt=halt, turns=OrderedDict())
+    with ready.get_lock():
+        ready.value += 1
 
 
 class _Called:
@@ -96,28 +108,52 @@ class _Called:
         return _W["halt"].value >= self.batch
 
 
-def _work(task) -> tuple[list, float] | None:
-    key, turn, pair, batch = task
-    stop = _Called(batch)
-    if stop():
-        return None
+def _built(key: int, path: str) -> Built:
+    """The turn `key`, built once in this worker from what the bot wrote."""
+    import pickle
+
     turns = _W["turns"]
-    tv = turns.get(key)
-    if tv is None:
-        tv = turns[key] = _W["build"](_W["tools"], turn)
+    got = turns.get(key)
+    if got is None:
+        with open(path, "rb") as f:
+            turn = pickle.load(f)
+        got = turns[key] = _W["build"](_W["tools"], turn)
         while len(turns) > KEPT:
             turns.popitem(last=False)
-    if tv.prepare([pair], stop) is False:
-        return None
-    return tv.outcomes[pair], tv(*pair)
+    return got
 
 
-def _ping(seconds: float) -> int:
-    import os
-    import time
+def _work(task) -> dict:
+    """Pairs resolved and their boards valued, as one core does them in a
+    batch: {pair: (the boards, the value)} for the ones done in time."""
+    key, path, pairs, batch = task
+    stop = _Called(batch)
+    if stop():
+        return {}
+    tv = _built(key, path).tv
+    tv.prepare(pairs, stop)
+    return {k: (tv.outcomes[k], tv(*k)) for k in pairs if k in tv.outcomes}
 
-    time.sleep(seconds)
-    return os.getpid()
+
+def _second(task) -> dict:
+    """Our play against their reply valued over two turns (`second_look`)."""
+    from wpa import advise as AD
+
+    key, path, asks, batch, how = task
+    stop = _Called(batch)
+    out = {}
+    for ask in asks:
+        if stop():
+            break
+        b = _built(key, path)
+        fmt, role, own_four, strength = how
+        look = AD.second_look(
+            b.tv, b.pt, b.tools, fmt, role, own_four, strength, stop.hard
+        )
+        v = look(*ask)
+        if v == v:
+            out[ask] = v
+    return out
 
 
 # -- in the bot ----------------------------------------------------------------
@@ -126,38 +162,64 @@ def _ping(seconds: float) -> int:
 class Cores:
     """`n` worker processes, each with its own tools (`make()`, loaded once),
     that work out a turn's pairs (`turn_values`). `build(tools, turn)` makes
-    a turn's values in a worker (`build_turn`)."""
+    a turn's values in a worker (`build_turn`). Each turn is written once to
+    a file the workers read (its hidden sets are half a megabyte)."""
 
     def __init__(
         self,
         n: int = WORKERS,
         make: Callable[[], Any] | None = None,
-        build: Callable[[Any, Any], TurnValues] | None = None,
+        build: Callable[[Any, Any], Built] | None = None,
     ) -> None:
+        import tempfile
+
         ctx = mp.get_context("spawn")  # as on Windows, everywhere
         self.n = n
         self.skip = ctx.Value("q", 0, lock=False)
         self.halt = ctx.Value("q", 0, lock=False)
+        self.ready = ctx.Value("i", 0)
+        self.folder = tempfile.mkdtemp(prefix="wpa-cores-")
         self.pool = ctx.Pool(
             n,
             initializer=_start,
-            initargs=(make or default_tools, build or build_turn, self.skip, self.halt),
+            initargs=(
+                make or default_tools,
+                build or build_turn,
+                self.skip,
+                self.halt,
+                self.ready,
+            ),
         )
         self._lock = threading.Lock()
         self._batch = 0
         self._turn = 0
 
-    def warm(self) -> int:
-        """Waits until the workers have loaded their tools; how many answered."""
-        return len(set(self.pool.map(_ping, [0.3] * self.n, chunksize=1)))
+    def warm(self, most: float = 600.0) -> int:
+        """Waits (up to `most` seconds) until every worker has loaded its
+        tools; how many have."""
+        import time
+
+        end = time.monotonic() + most
+        while self.ready.value < self.n and time.monotonic() < end:
+            time.sleep(0.1)
+        return self.ready.value
 
     def turn_values(self, resolver, sides, fld, board_wp, turn) -> PoolTurnValues:
         """A turn's values whose pairs are worked out by the workers; `turn`
         (a `Turn`) is how each worker builds the turn for itself."""
+        import os
+        import pickle
+
         with self._lock:
             self._turn += 1
             key = self._turn
-        return PoolTurnValues(self, key, turn, resolver, sides, fld, board_wp)
+        path = os.path.join(self.folder, f"turn-{key}.pkl")
+        with open(path, "wb") as f:
+            pickle.dump(turn, f, protocol=pickle.HIGHEST_PROTOCOL)
+        old = os.path.join(self.folder, f"turn-{key - 4 * KEPT}.pkl")
+        if os.path.exists(old):
+            os.remove(old)
+        return PoolTurnValues(self, key, path, resolver, sides, fld, board_wp)
 
     def _next(self) -> int:
         with self._lock:
@@ -165,8 +227,11 @@ class Cores:
             return self._batch
 
     def close(self) -> None:
+        import shutil
+
         self.pool.terminate()
         self.pool.join()
+        shutil.rmtree(self.folder, ignore_errors=True)
 
     def __enter__(self) -> Cores:
         return self
@@ -180,9 +245,9 @@ class PoolTurnValues(TurnValues):
     the boards (`outcomes`) and what `prepare` says are one core's; `stats`
     counts the pairs worked out."""
 
-    def __init__(self, cores: Cores, key: int, turn, resolver, sides, fld, board_wp):
+    def __init__(self, cores: Cores, key: int, path, resolver, sides, fld, board_wp):
         super().__init__(resolver, sides, fld, board_wp)
-        self.cores, self.key, self.turn = cores, key, turn
+        self.cores, self.key, self.path = cores, key, path
         self.stats = {"pairs": 0}
 
     def prepare(
@@ -193,22 +258,58 @@ class PoolTurnValues(TurnValues):
         todo = [k for k in dict.fromkeys(pairs) if k not in self._value]
         if not todo:
             return True
+        size = max(1, -(-len(todo) // (2 * self.cores.n)))  # two parts a worker
+        got, whole = self._spread(_work, todo, size, (), stop)
+        for k in todo:  # kept in the batch's order, as one core keeps them
+            if k in got:
+                self.outcomes[k], self._value[k] = got[k]
+        self.stats["pairs"] += len(got)
+        return whole
+
+    def second(
+        self,
+        asks: Sequence[tuple[Joint, Joint]],
+        fmt: str,
+        role: str,
+        own_four,
+        strength,
+        stop: Callable[[], bool] | None = None,
+    ) -> dict[tuple[Joint, Joint], float]:
+        """Each (our play, their reply) valued over two turns (`second_look`),
+        all at once: the values of the ones done before `stop`."""
+        how = (fmt, role, own_four, strength)
+        items = list(dict.fromkeys(asks))
+        got, _whole = self._spread(_second, items, 1, (how,), stop)
+        return got
+
+    def _spread(self, fn, items: list, size: int, more: tuple, stop):
+        """`fn` on the items in the workers, `size` at a time; what came back,
+        and whether all were done before `stop` said the time was up."""
         c = self.cores
         batch = c._next()
-        waiting = {
-            k: c.pool.apply_async(_work, ((self.key, self.turn, k, batch),))
-            for k in todo
-        }
+        news = threading.Event()
+
+        def told(_r) -> None:
+            news.set()
+
+        waiting = [
+            c.pool.apply_async(
+                fn,
+                ((self.key, self.path, items[i : i + size], batch, *more),),
+                callback=told,
+                error_callback=told,
+            )
+            for i in range(0, len(items), size)
+        ]
         hard = getattr(stop, "hard", None)
         got: dict = {}
         left = halted = False
         try:
             while waiting:
-                done = [k for k, r in waiting.items() if r.ready()]
-                for k in done:
-                    r = waiting.pop(k).get()  # a worker's error is raised here
-                    if r is not None:
-                        got[k] = r
+                done = [r for r in waiting if r.ready()]
+                for r in done:
+                    waiting.remove(r)
+                    got.update(r.get())  # a worker's error is raised here
                 if waiting and stop is not None and not halted:
                     if hard is not None and hard():  # inside a pair: stop them
                         c.halt.value = c.skip.value = batch
@@ -217,15 +318,12 @@ class PoolTurnValues(TurnValues):
                         c.skip.value = batch  # between pairs: leave the rest
                         left = True
                 if waiting and not done:
-                    next(iter(waiting.values())).wait(POLL)
+                    news.wait(POLL)
+                    news.clear()
         except BaseException:
             c.halt.value = c.skip.value = batch
             raise
-        for k in todo:  # kept in the batch's order, as one core keeps them
-            if k in got:
-                self.outcomes[k], self._value[k] = got[k]
-        self.stats["pairs"] += len(got)
-        return not left and len(got) == len(todo)
+        return got, not left and len(got) == len(items)
 
 
 # -- the measurement (the brief: plays valued in the time, against one core) --

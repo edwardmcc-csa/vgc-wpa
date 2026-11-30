@@ -52,8 +52,8 @@ def stand_in_tools():  # each worker's tools, loaded once (here, none)
     return None
 
 
-def stand_in_turn(tools, setup) -> A.TurnValues:  # a turn's values in a worker
-    return A.TurnValues(StandIn(setup), {"p1": [], "p2": []}, None, _board_wp)
+def stand_in_turn(tools, setup) -> K.Built:  # a turn's values in a worker
+    return K.Built(A.TurnValues(StandIn(setup), {"p1": [], "p2": []}, None, _board_wp))
 
 
 def _board_wp(outs):
@@ -72,7 +72,7 @@ PAIRS = [(_j(a), _j(b)) for a in ("fakeout", "rockslide", "protect") for b in "x
 
 
 def test_the_pairs_spread_over_the_workers_get_the_values_one_core_gives(two):
-    one = stand_in_turn(None, {})
+    one = stand_in_turn(None, {}).tv
     many = two.turn_values(None, {"p1": [], "p2": []}, None, _board_wp, {})
     assert one.prepare(PAIRS) is True
     assert many.prepare(PAIRS) is True
@@ -199,3 +199,65 @@ def test_with_workers_the_search_asks_for_more_pairs_at_a_time():
     assert AD.batch_pairs(SimpleNamespace(cores=None)) == 12
     assert AD.batch_pairs(SimpleNamespace(cores=SimpleNamespace(n=2))) == 12
     assert AD.batch_pairs(SimpleNamespace(cores=SimpleNamespace(n=6))) == 24
+
+
+def test_on_several_cores_the_second_turn_values_as_many_plays_as_workers_at_once():
+    """The PO, 30 Nov ("task 9 may allow us to garner the two turn actual
+    performance"): the two-turn look took a third of the turn and valued our
+    best three plays one pair after another. On six workers, our best six,
+    each against their two likeliest replies, all at once."""
+    from types import SimpleNamespace
+
+    from wpa import advise as AD
+
+    plays = [_j(f"m{i}") for i in range(8)]
+    r1, r2, r3 = _j("r1"), _j("r2"), _j("r3")
+
+    class OnCores:
+        cores = SimpleNamespace(n=6)
+        asked: list = []
+
+        def second(self, asks, fmt, role, own_four, strength, stop):
+            self.asked.append(list(asks))
+            return {k: 0.9 if k[0] == plays[5] else 0.5 for k in asks}
+
+    tv = OnCores()
+    ranked = [(plays[i], 0.6 - i / 100, 0.1) for i in range(8)]
+    replies = [(r1, 0.6), (r2, 0.3), (r3, 0.1)]
+    got, twice = AD.second_turn(
+        tv, None, None, "regmc", "p1", None, 0.0, ranked, replies, 10.0
+    )
+    assert tv.asked == [[(plays[i], y) for i in range(6) for y in (r1, r2)]]
+    assert twice == 6 and got[0][0] == plays[5]
+    assert [c[0] for c in got[6:]] == plays[6:]  # not reached: their place after
+
+
+@needs_models
+def test_a_pilot_turns_second_turn_on_two_cores_has_the_values_of_one():
+    """Game 51, turn 2: our two likeliest plays against their likeliest reply,
+    valued over two turns on two workers at once: the values of one core."""
+    pytest.importorskip("sklearn")
+    from wpa import advise as AD
+    from wpa import matches as M
+
+    log = (ROOT / "tests" / "fixtures" / "pilot_games" / "51.log").read_text(
+        encoding="utf-8"
+    )
+    log = AD.up_to_turn(log.replace("\r", ""), 2)
+    tag = "gen9championsvgc2026regmc-2720145487"
+    tools = AD._own(M._tools(), "regmc", log)
+    pt, one, _turn, _full, plain, _kept = AD._turn_mixes(
+        tag, log, "regmc", tools, "p2", None
+    )
+    strength = getattr(tools, "main_strength", tools.strength)
+    look = AD.second_look(one, pt, tools, "regmc", "p2", None, strength, lambda: False)
+    asks = [(j, y) for j, _p in plain["p2"][:2] for y, _q in plain["p1"][:1]]
+    want = {k: look(*k) for k in asks}
+    assert all(v == v for v in want.values())
+    with K.Cores(2) as cores:
+        sets = tools.hidden.for_game(tag, log) if tools.hidden is not None else None
+        many = cores.turn_values(
+            pt.rv, pt.sides, pt.fld, pt.bw, K.Turn(tag, log, "regmc", "p2", sets)
+        )
+        got = many.second(asks, "regmc", "p2", None, strength)
+    assert got == want
