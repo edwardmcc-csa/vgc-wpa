@@ -2069,6 +2069,24 @@ python -m wpa.cores --workers 6
 It prints, for each turn, how many plays were valued against every reply,
 and the totals, and writes `reports/cores_measure.json`.
 
+## 38. Week 19: the data for a network that ranks the plays (Task 10)
+
+In a game the bot values its plays in an order (those that knock a foe out
+first, then the likeliest), and when the clock stops it the rest are never
+valued. A network is to put the plays that come out best first. Its data is
+positions from the bot's own games, each valued with no clock (every play
+against their likeliest replies, the best against every reply), kept with
+where each play stood in the bot's order:
+```
+python -m wpa.rankdata gather --logs reports\pilot_regmc\logs battle_logs_bot\w19_cores --hours 4 --cores 6
+python -m wpa.rankdata measure
+```
+`gather` adds to `reports\rank_data\plays.jsonl` and carries on where it
+stopped; a position taking over 15 minutes is left out. `measure` says how
+often the bot's order has the best play among its first 1, 3, 5, 12 and 22,
+and what valuing only those would lose: the mark a network has to beat.
+`build\w19\w19_rankdata.cmd` runs both (4 hours).
+
 ---
 
 ## If something goes wrong

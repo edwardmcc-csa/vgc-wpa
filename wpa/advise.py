@@ -145,6 +145,11 @@ class Search:
     full: int  # valued against every reply
     screened: int  # valued against the likeliest replies only
     stopped: bool  # the time ran out before the search was done
+    # the order it went in, and the first pass's values (against their
+    # likeliest replies; empty when every play went against every reply):
+    # Week 19, Task 10's data
+    order: list = field(default_factory=list)
+    first: dict = field(default_factory=dict)
 
 
 def rank_within(
@@ -227,7 +232,15 @@ def rank_within(
         for j, p in sorted(full, key=lambda x: (x[0] in last, -x[1]))
         if j not in seen
     ]
-    return Search(got, len(order), len(vals), len(rest), stopped)
+    return Search(
+        got,
+        len(order),
+        len(vals),
+        len(rest),
+        stopped,
+        order=[j for j, _p in order],
+        first=first,
+    )
 
 
 KO_SHARE = 0.5  # a foe down before it moves at this chance: valued first
@@ -692,6 +705,8 @@ class Advice:
     # the player's plays were valued last
     removed: dict = field(default_factory=dict)
     last: int = 0
+    # within a time: the search itself (its order and first pass, Task 10)
+    search: Any = None
 
 
 @dataclass
@@ -1068,6 +1083,7 @@ def advise(
             last=len(lasts or ()),
             ahead=look is not None,
             second=twice,
+            search=s,
         )
     strong = A.strong_mixes(tv, plain, strength)
     replies, mine = strong[other], strong[role]
