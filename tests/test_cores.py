@@ -259,3 +259,32 @@ def test_a_pilot_turns_second_turn_on_two_cores_has_the_values_of_one():
         )
         got = many.second(asks, "regmc", "p2", None, strength)
     assert got == want
+
+
+def test_the_workers_are_closed_when_the_bot_stops():
+    """30 Nov: each bot process of the games test ended with Windows' "The
+    handle is invalid" from the pool of workers left open at exit (here, an
+    unclosed pool's warning). The workers are closed as the bot stops."""
+    import subprocess
+    import sys
+    import textwrap
+
+    script = textwrap.dedent(
+        f"""
+        import sys
+        sys.path[:0] = [{str(ROOT)!r}, {str(ROOT / "tests")!r}]
+        from wpa import cores as K
+        import test_cores as T
+        c = K.Cores(1, make=T.stand_in_tools, build=T.stand_in_turn)
+        c.warm()
+        print("done")
+        """
+    )
+    out = subprocess.run(
+        [sys.executable, "-W", "default", "-c", script],
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert out.returncode == 0 and "done" in out.stdout
+    assert "unclosed" not in out.stderr and "Exception ignored" not in out.stderr

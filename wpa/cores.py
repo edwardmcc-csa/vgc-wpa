@@ -193,6 +193,10 @@ class Cores:
         self._lock = threading.Lock()
         self._batch = 0
         self._turn = 0
+        self._closed = False
+        import atexit
+
+        atexit.register(self.close)  # closed as the bot stops (30 Nov, Windows)
 
     def warm(self, most: float = 600.0) -> int:
         """Waits (up to `most` seconds) until every worker has loaded its
@@ -229,6 +233,9 @@ class Cores:
     def close(self) -> None:
         import shutil
 
+        if self._closed:
+            return
+        self._closed = True
         self.pool.terminate()
         self.pool.join()
         shutil.rmtree(self.folder, ignore_errors=True)

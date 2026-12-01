@@ -2052,6 +2052,14 @@ The local run's folder ends in `-cores6`. Give the local runs fewer
 `--workers` (games at once) with it: each game's bot now uses seven
 processes, and its opponent still one.
 
+What it gave (30 Nov, team 40, 200 games each against the engine, two games
+at once with 3 workers a game): 134 wins against 129 on one core, about half
+as many plays again valued in a turn (55 against 38), twice as many on turn 1.
+The two-turn look on the workers (`--two-turns --cores 3`): 128, so it stays
+off. On your laptop six workers work the pairs out about 2.2 times as fast as
+one core. The pilot runs with `--cores 6` from 1 December
+(`build\w19\w19_pilot.cmd`).
+
 To measure what it gains on your computer (nothing else running, plugged
 in): the pilot's turns searched in 45 seconds each, on one core and then
 on six, about 20 minutes:
