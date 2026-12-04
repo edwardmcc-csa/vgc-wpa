@@ -149,6 +149,7 @@ LEAVING = (
     "typeadd",
     "protean",
     "bound",
+    "slowstart",  # Week 20: it starts again when it comes back in
     *WEEK13,
 )
 # what `side` passes on when present
@@ -173,6 +174,9 @@ TRACKED = (
     # it is inside with Tatsugiri's sheet position
     "commanding",
     "commanded",
+    # Week 20 (Reg M-D): Slow Start running; Battle Bond gone off (once a game)
+    "slowstart",
+    "bonded",
 )
 # the moves that bind (an eighth at each end of turn, for 4 or 5 turns)
 BINDING = {
@@ -521,6 +525,12 @@ class _Board:
                     m["bound"] = 6
         elif t == "-end" and "[partiallytrapped]" in p[4:]:
             m.pop("bound", None)
+        elif t == "-start" and what == "abilityslowstart":
+            m["slowstart"] = 1  # Week 20 (Reg M-D): half Attack and Speed
+        elif t == "-end" and what == "slowstart":
+            m.pop("slowstart", None)  # run out, or its ability changed
+        elif t == "-activate" and p[3] == "ability: Battle Bond":
+            m["bonded"] = 1  # Week 20: once a game
         elif t == "-activate" and p[3] == "ability: Commander":
             # Week 20 (Reg M-D): Tatsugiri goes inside Dondozo (`[of]`)
             of = next((x[5:] for x in p[4:] if x.startswith("[of] ")), None)

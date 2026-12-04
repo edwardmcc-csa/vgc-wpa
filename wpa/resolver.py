@@ -136,6 +136,7 @@ LEAVING = (
     "glaiverush",
     "flashfire",  # Week 14
     "bound_by",
+    "slowstart",  # Week 20: it starts again when it comes back in
 )
 # what each status-move effect after Week 11 checks on its target
 TAUNT_BLOCK = {"oblivious", "aromaveil"}
@@ -190,6 +191,158 @@ ON_HIT: dict[str, tuple[set[str] | None, str | None, dict[str, int]]] = {
     "stamina": (None, None, {"def": 1}),
     "weakarmor": (None, "Physical", {"def": -1, "spe": 2}),
 }
+# Week 20 (Reg M-D): the orbs at the end of the turn, and the type chart
+# (Weakness Policy goes off on a super-effective hit): each attacking type's
+# multipliers that are not 1
+ORBS = {"toxicorb": "tox", "flameorb": "brn"}
+TYPE_CHART: dict[str, dict[str, float]] = {
+    "Normal": {"Rock": 0.5, "Ghost": 0, "Steel": 0.5},
+    "Fire": {
+        "Fire": 0.5,
+        "Water": 0.5,
+        "Grass": 2,
+        "Ice": 2,
+        "Bug": 2,
+        "Rock": 0.5,
+        "Dragon": 0.5,
+        "Steel": 2,
+    },
+    "Water": {
+        "Fire": 2,
+        "Water": 0.5,
+        "Grass": 0.5,
+        "Ground": 2,
+        "Rock": 2,
+        "Dragon": 0.5,
+    },
+    "Electric": {
+        "Water": 2,
+        "Electric": 0.5,
+        "Grass": 0.5,
+        "Ground": 0,
+        "Flying": 2,
+        "Dragon": 0.5,
+    },
+    "Grass": {
+        "Fire": 0.5,
+        "Water": 2,
+        "Grass": 0.5,
+        "Poison": 0.5,
+        "Ground": 2,
+        "Flying": 0.5,
+        "Bug": 0.5,
+        "Rock": 2,
+        "Dragon": 0.5,
+        "Steel": 0.5,
+    },
+    "Ice": {
+        "Fire": 0.5,
+        "Water": 0.5,
+        "Grass": 2,
+        "Ice": 0.5,
+        "Ground": 2,
+        "Flying": 2,
+        "Dragon": 2,
+        "Steel": 0.5,
+    },
+    "Fighting": {
+        "Normal": 2,
+        "Ice": 2,
+        "Poison": 0.5,
+        "Flying": 0.5,
+        "Psychic": 0.5,
+        "Bug": 0.5,
+        "Rock": 2,
+        "Ghost": 0,
+        "Dark": 2,
+        "Steel": 2,
+        "Fairy": 0.5,
+    },
+    "Poison": {
+        "Grass": 2,
+        "Poison": 0.5,
+        "Ground": 0.5,
+        "Rock": 0.5,
+        "Ghost": 0.5,
+        "Steel": 0,
+        "Fairy": 2,
+    },
+    "Ground": {
+        "Fire": 2,
+        "Electric": 2,
+        "Grass": 0.5,
+        "Poison": 2,
+        "Flying": 0,
+        "Bug": 0.5,
+        "Rock": 2,
+        "Steel": 2,
+    },
+    "Flying": {
+        "Electric": 0.5,
+        "Grass": 2,
+        "Fighting": 2,
+        "Bug": 2,
+        "Rock": 0.5,
+        "Steel": 0.5,
+    },
+    "Psychic": {"Fighting": 2, "Poison": 2, "Psychic": 0.5, "Dark": 0, "Steel": 0.5},
+    "Bug": {
+        "Fire": 0.5,
+        "Grass": 2,
+        "Fighting": 0.5,
+        "Poison": 0.5,
+        "Flying": 0.5,
+        "Psychic": 2,
+        "Ghost": 0.5,
+        "Dark": 2,
+        "Steel": 0.5,
+        "Fairy": 0.5,
+    },
+    "Rock": {
+        "Fire": 2,
+        "Ice": 2,
+        "Fighting": 0.5,
+        "Ground": 0.5,
+        "Flying": 2,
+        "Bug": 2,
+        "Steel": 0.5,
+    },
+    "Ghost": {"Normal": 0, "Psychic": 2, "Ghost": 2, "Dark": 0.5},
+    "Dragon": {"Dragon": 2, "Steel": 0.5, "Fairy": 0},
+    "Dark": {"Fighting": 0.5, "Psychic": 2, "Ghost": 2, "Dark": 0.5, "Fairy": 0.5},
+    "Steel": {
+        "Fire": 0.5,
+        "Water": 0.5,
+        "Electric": 0.5,
+        "Ice": 2,
+        "Rock": 2,
+        "Steel": 0.5,
+        "Fairy": 2,
+    },
+    "Fairy": {
+        "Fire": 0.5,
+        "Fighting": 2,
+        "Poison": 0.5,
+        "Dragon": 2,
+        "Dark": 2,
+        "Steel": 0.5,
+    },
+}
+
+
+def effectiveness(kind: str, types, move: str = "") -> float:
+    """The type multiplier of a `kind` move on `types` (Freeze-Dry: Water
+    weak too)."""
+    out = 1.0
+    for t in types:
+        out *= (
+            2.0
+            if move == "freezedry" and t == "Water"
+            else (TYPE_CHART.get(kind, {}).get(t, 1.0))
+        )
+    return out
+
+
 # the attacker's stages when its move knocks a Pokemon out
 KO_BOOST = {
     "moxie": {"atk": 1},
@@ -491,6 +644,8 @@ class _World:
                 m.get("bound_by", -1),
                 m.get("commanding", 0),
                 m.get("commanded", -1),
+                m.get("slowstart", 0),
+                m.get("bonded", 0),
             )
             for r in ROLES
             for m in self.sides[r]
@@ -661,6 +816,9 @@ class Resolver:
     ) -> None:
         self.dex, self.moves, self.calc = dex, moves, calc
         self.sheets, self.spreads = sheets, spreads
+        # Week 20 (Reg M-D): a Mirror Herb on the board (each turn's): foes'
+        # raises are noted for it
+        self.mirror = False
         # each Pokemon's whole spread belief: with `speed_beliefs` (Week 11 Task
         # 2) move order branches on the Speeds the evidence has not settled; with
         # `spread_hits` (Week 12 Task 4) a hit branches on the likely spreads
@@ -804,6 +962,7 @@ class Resolver:
             set(),
         )
         hit_subs = []
+        self.mirror = self._herbed(start)
         for r in ROLES:
             for j, x in enumerate(start.sides[r]):
                 x["_who"] = (r, j)  # for `_boost`: whose ability
@@ -829,8 +988,8 @@ class Resolver:
             ]
             for k, b in enumerate(starts):
                 b.sides[r][j]["sub"] = max(1, round(full * SUB_LEFT[k % len(SUB_LEFT)]))
-        worlds = [w1 for s in starts for w1 in self._switches(s, actions)]
-        worlds = [w2 for w in worlds for w2 in self._megas(w, actions)]
+        worlds = [self._mirror(w1) for s in starts for w1 in self._switches(s, actions)]
+        worlds = [self._mirror(w2) for w in worlds for w2 in self._megas(w, actions)]
         end = _Pool(self.resolution, self.prune)
         self.held = 0
         for w in worlds:
@@ -845,7 +1004,11 @@ class Resolver:
                             for b in branch:
                                 if stop is not None and stop():
                                     raise Stopped
-                                end.add([b] if b.winner else self._end_of_turn(b))
+                                end.add(
+                                    [b]
+                                    if b.winner
+                                    else [self._mirror(e) for e in self._end_of_turn(b)]
+                                )
                             continue
                         (role, act), tail = rest[0], rest[1:]
                         for b in branch:
@@ -853,6 +1016,7 @@ class Resolver:
                                 raise Stopped
                             sig = self._speed_sig(b)
                             for x in self._act(b, role, act):
+                                self._mirror(x)  # Week 20: Mirror Herb
                                 if x.winner is not None:
                                     # the game is over: Showdown ends the
                                     # battle at the faint, so neither the
@@ -978,6 +1142,7 @@ class Resolver:
             st["status"],
             st["item"],
             st["mega"],
+            bool(st.get("slowstart")),
         )
         if key not in self._spe:
             req = speed_request(
@@ -988,6 +1153,8 @@ class Resolver:
                 {"weather": w.fld.weather, "terrain": w.fld.terrain},
                 bool(w.fld.sides[role].get("tailwind")),
             )
+            if st.get("slowstart") and self.ability(role, idx, st) == "slowstart":
+                req["mon"]["ability_on"] = True  # Week 20: half Speed
             self._spe[key] = float(self.calc.run([req])[0].get("speed", 0))
         return self._spe[key]
 
@@ -1025,6 +1192,7 @@ class Resolver:
             if a.kind == "switch" and a.switch_to is not None
         ]
         came = []
+        self.mirror = self._herbed(w)
         for r, old, new in ins:
             if self._switch(w, r, old, new, entry=False):
                 came.append((r, new))
@@ -1032,6 +1200,7 @@ class Resolver:
         came.sort(key=lambda x: sign * self._speed(w, x[0], x[1]))
         for r, new in came:
             self._on_entry(w, r, new)
+        self._mirror(w)
         return [Outcome(1.0, w.sides, w.fld, frozenset(w.partial), w.winner)]
 
     def lead(
@@ -1052,6 +1221,7 @@ class Resolver:
             copy.deepcopy(fld),
             set(),
         )
+        self.mirror = self._herbed(w)
         came = []
         for r in ROLES:
             places = iter("ab")  # the first lead on the left (Week 13)
@@ -1072,6 +1242,7 @@ class Resolver:
         came.sort(key=lambda x: sign * self._speed(w, x[0], x[1]))
         for r, j in came:
             self._on_entry(w, r, j)
+        self._mirror(w)
         return [Outcome(1.0, w.sides, w.fld, frozenset(w.partial), w.winner)]
 
     def _switch(
@@ -1166,6 +1337,10 @@ class Resolver:
                     self._heal(w, role, j, (full // 4) / full)
         elif ab == "imposter":
             self._imposter(w, role, idx)
+        elif ab == "specialorder":
+            self._boost(st, {"spa": 1})  # Week 20: Mega Tatsugiri
+        elif ab == "slowstart":
+            st["slowstart"] = 1  # Week 20: Regigigas, half Attack and Speed
         self._terrain_seed(w, w.sides[role][idx])  # after its ability (priority -1)
         self._commander(w, role)
 
@@ -1230,6 +1405,16 @@ class Resolver:
     def _intimidate(self, w: _World, role: str, idx: int) -> None:
         st = w.sides[role][idx]
         ab = self.ability(role, idx, st)
+        if (
+            st.get("item") == "adrenalineorb"
+            and st["boosts"].get("spe", 0) < 6
+            and st["boosts"].get("atk", 0) > -6
+            and not st.get("sub")
+        ):
+            # Week 20 (Reg M-D): +1 Speed, even when its ability keeps the
+            # drop off (Showdown's onAfterBoost)
+            st["item"], st["rev_item"] = "", "adrenalineorb"
+            self._boost(st, {"spe": 1}, herb=False)
         if ab in INTIMIDATE_BLOCK or st.get("item") == "clearamulet":
             return
         if ab == "mirrorarmor":
@@ -1273,22 +1458,64 @@ class Resolver:
         st["item"], st["rev_item"] = "", st["item"]
         self._boost(st, use[1])
 
-    def _boost(self, st: dict, changes: Mapping[str, int], herb: bool = True) -> None:
+    def _boost(
+        self,
+        st: dict,
+        changes: Mapping[str, int],
+        herb: bool = True,
+        mirror: bool = True,
+    ) -> None:
         """Stat stages changed, turned around by Contrary (Staraptor-Mega in
         Champions); then White Herb (`herb`; False where Defiant and the like
-        may answer the change first)."""
+        may answer the change first). Week 20: the raises are noted for a
+        foe's Mirror Herb (`_mirror`; `mirror` False: the herb's own)."""
         who = st.get("_who")
         if who is not None and self.ability(who[0], who[1], st) == "contrary":
             changes = {k: -v for k, v in changes.items()}
         b = st["boosts"]
+        raised: dict[str, int] = {}
         for k, v in changes.items():
-            n = max(-6, min(6, b.get(k, 0) + v))
+            old = b.get(k, 0)
+            n = max(-6, min(6, old + v))
+            if n > old:
+                raised[k] = n - old
             if n:
                 b[k] = n
             else:
                 b.pop(k, None)
+        if raised and mirror and self.mirror:
+            got = dict(st.get("_raised") or ())
+            for k, v in raised.items():
+                got[k] = got.get(k, 0) + v
+            st["_raised"] = tuple(sorted(got.items()))
         if herb:
             self._white_herb(st)
+
+    @staticmethod
+    def _herbed(w: _World) -> bool:
+        return any(x.get("item") == "mirrorherb" for r in ROLES for x in w.sides[r])
+
+    def _mirror(self, w: _World) -> _World:
+        """Week 20 (Reg M-D): Mirror Herb, after the action, switch-in, Mega
+        Evolution or end of turn that raised a foe: the raises copied, once
+        (Showdown's onFoeAfterBoost, used at onAnyAfterMove and the like)."""
+        if not self.mirror:
+            return w
+        raised = {
+            r: [x.pop("_raised") for x in w.sides[r] if x.get("_raised")] for r in ROLES
+        }
+        for r in ROLES:
+            got: dict[str, int] = {}
+            for t in raised[_other(r)]:
+                for k, v in t:
+                    got[k] = got.get(k, 0) + v
+            if not got:
+                continue
+            for y in w.sides[r]:
+                if y["active"] and not y["fainted"] and y.get("item") == "mirrorherb":
+                    y["item"], y["rev_item"] = "", "mirrorherb"
+                    self._boost(y, got, mirror=False)
+        return w
 
     @staticmethod
     def _white_herb(st: dict) -> None:
@@ -2848,10 +3075,20 @@ class Resolver:
         st = w.sides[role][a.user]
         ab = self.ability(role, a.user, st)
         f["ability_on"] = (
-            ab == "flashfire"
-            and bool(st.get("flashfire"))
-            and self._move_type(w, role, a, self.move(a.move)) == "Fire"
-        ) or (ab == "stakeout" and tgt in w.replaced.values())
+            (
+                ab == "flashfire"
+                and bool(st.get("flashfire"))
+                and self._move_type(w, role, a, self.move(a.move)) == "Fire"
+            )
+            or (ab == "stakeout" and tgt in w.replaced.values())
+            # Week 20 (Reg M-D): Slow Start halves Attack only (M-D's
+            # calculator would halve Special Attack too)
+            or (
+                ab == "slowstart"
+                and bool(st.get("slowstart"))
+                and self.move(a.move).get("category") == "Physical"
+            )
+        )
         down = {r: sum(bool(x["fainted"]) for x in w.sides[r]) for r in ROLES}
         return f, down
 
@@ -3354,6 +3591,17 @@ class Resolver:
             gain = KO_BOOST.get(self.ability(role, a.user, u))
             if gain and dealt > 0 and not u["fainted"]:
                 self._boost(u, gain)  # Moxie and the like (Week 14)
+            elif (
+                dealt > 0
+                and not u["fainted"]
+                and not u.get("bonded")
+                and self.ability(role, a.user, u) == "battlebond"
+                and self._sheet_now(role, a.user, u).species == "greninjabond"
+                and any(not x["fainted"] for x in w.sides[tgt[0]])
+            ):
+                # Week 20 (Reg M-D): Battle Bond, once a game
+                u["bonded"] = 1
+                self._boost(u, {"atk": 1, "spa": 1, "spe": 1})
         else:
             self._sitrus(t, new, max_hp)
             if dealt > 0 and tgt != (role, a.user):
@@ -3396,6 +3644,17 @@ class Resolver:
         (Week 14; Showdown's onDamagingHit): ON_HIT's stages, and Seed Sower's
         Grassy Terrain. Mold Breaker passes the breakable ones by."""
         t = w.sides[tgt[0]][tgt[1]]
+        if (
+            t.get("item") == "weaknesspolicy"
+            and not m.get("damage")
+            and effectiveness(
+                self._move_type(w, role, a, m), self.types(tgt[0], tgt[1], t), a.move
+            )
+            > 1
+        ):
+            # Week 20 (Reg M-D): +2 Attack and Special Attack (onDamagingHit)
+            t["item"], t["rev_item"] = "", "weaknesspolicy"
+            self._boost(t, {"atk": 2, "spa": 2})
         ab = self.ability(tgt[0], tgt[1], t)
         user = w.sides[role][a.user]
         breakable = (self.dex.abilities.get(ab) or {}).get("flags") or {}
@@ -3823,6 +4082,13 @@ class Resolver:
                     moody.append((r, j))
         self._drowsy(w)
         self._perish(w)
+        for r in ROLES:
+            for j, st in enumerate(w.sides[r]):
+                orb = ORBS.get(st.get("item") or "")
+                if orb and st["active"] and not st["fainted"] and not st["status"]:
+                    # Week 20 (Reg M-D): after the turn's poison and burn
+                    # (Showdown's residual order 28)
+                    self._inflict(w, (r, j), orb, st["item"])
         # every timer counts down one
         if fld.weather:
             fld.weather_left -= 1
