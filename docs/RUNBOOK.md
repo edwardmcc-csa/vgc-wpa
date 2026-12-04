@@ -2087,6 +2087,35 @@ often the bot's order has the best play among its first 1, 3, 5, 12 and 22,
 and what valuing only those would lose: the mark a network has to beat.
 `build\w19\w19_rankdata.cmd` runs both (4 hours).
 
+## 39. Week 20: the ranker (Task 5)
+
+The ranker learns from section 38's positions which play comes out best:
+what each play is (its chance among players' choices, its chance of a
+knock-out before the foe moves, the foes' hit points it takes, what the
+Pokemon it Protects or switches out stands to lose, whether its attackers
+move first, where it stood in the bot's order), against which play was best
+with no clock. Three steps, a minute or two each:
+```
+python -m wpa.ranker features
+python -m wpa.ranker measure
+python -m wpa.ranker fit
+```
+`features` reads `reports\rank_data\plays.jsonl` and writes
+`reports\rank_data\features.jsonl` (carrying on where it stopped; after
+`gather` adds positions, run it again). `measure` splits the games into five
+groups and ranks each group with a ranker fitted on the other four, so every
+number is on games the ranker never saw; it prints, beside the bot's own
+order, how often the best play is among the first 1, 3, 5, 12 and 22, and
+what valuing only those would lose. `fit` trains on every position and saves
+`models_v4\regmc\ranker.pkl`, which the bot uses with `--ranker`:
+```
+python -m wpa.matches --vs engine --team 40 --games 200 --workers 2 --cores 3 --mega-four --lead-turns --ranker --out reports\team_w20_ranker --logs battle_logs_bot\w20_ranker
+```
+and on the ladder, `--ranker` beside `--cores 6`. The local run's folder ends
+in `-ranker`; its number to beat is section 37's run on 3 cores (134 of 200). Without the saved ranker the bot
+stops at once and says which commands to run. The ranker changes only the
+order the bot values its plays in; every play is still there.
+
 ---
 
 ## If something goes wrong

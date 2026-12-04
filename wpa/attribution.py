@@ -1372,6 +1372,9 @@ class Tools:
     # a turn's pairs worked out on several cores (`wpa.cores.Cores`, Week 19
     # Task 9); None: on this one
     cores: Any = None
+    # Week 20, Task 5: the bot's search goes the plays in this ranker's order
+    # (`wpa.ranker`); None: the search's own order
+    ranker: Any = None
 
     def for_format(self, fmt: str) -> Tools:
         """These tools with `fmt`'s own models where it has them (DEFINITIONS

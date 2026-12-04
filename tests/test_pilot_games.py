@@ -120,6 +120,15 @@ def test_51_turn_2_sucker_punch_on_charizard_is_valued_first(tools):
     assert any(
         ("suckerpunch", ("foe", 1)) in m and ("rockslide", None) in m for m in moves
     )
+    # Week 20, Task 5: each play's knock-out chance kept for the ranker, all of
+    # them, the ones kept first at least the share
+    scores: dict = {}
+    again = AD.knockouts_first(
+        tv, "p2", full["p2"], full["p1"], lambda: False, scores=scores
+    )
+    assert again == firsts and set(scores) == {j for j, _p in full["p2"]}
+    assert all(scores[j] >= AD.KO_SHARE for j in firsts)
+    assert all(0.0 <= v <= 1.0 for v in scores.values())
 
 
 def test_leads_played_out_see_what_coming_in_does_and_take_seconds(tools):

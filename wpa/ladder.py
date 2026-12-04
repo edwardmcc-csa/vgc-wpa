@@ -303,6 +303,12 @@ def parser() -> argparse.ArgumentParser:
         help="the bot's pairs worked out on this many worker processes at once "
         "(Week 19, Task 9; 0: on one core)",
     )
+    p.add_argument(
+        "--ranker",
+        action="store_true",
+        help="the bot's search goes the plays in the ranker's order (Week 20, "
+        "Task 5; fitted with `python -m wpa.ranker fit`)",
+    )
     return p
 
 
@@ -404,6 +410,8 @@ async def _run(a) -> None:  # pragma: no cover - plays on a server
         )
     if a.cores:  # the pairs on several cores (Week 19, Task 9)
         tools = M.with_cores(tools, a.cores)
+    if a.ranker:  # the ranker's order (Week 20, Task 5)
+        tools = M.with_ranker(tools, a.format)
     bot = EngineBot(
         tools,
         packed,

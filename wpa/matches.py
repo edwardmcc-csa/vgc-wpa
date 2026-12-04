@@ -483,11 +483,31 @@ def with_cores(tools, n: int):  # pragma: no cover - starts the workers
     return dataclasses.replace(tools, cores=cores)
 
 
+def with_ranker(tools, fmt: str, root: Path = Path(".")):
+    """`tools` with the format's ranker (Week 20, Task 5): the bot's search
+    goes the plays in its order. It is fitted on this computer
+    (`python -m wpa.ranker fit`)."""
+    import dataclasses
+
+    from wpa import ranker as K
+
+    path = Path(root) / "models_v4" / fmt / "ranker.pkl"
+    model = K.load(path)
+    if model is None:
+        raise SystemExit(
+            f"No ranker at {path}: run `python -m wpa.ranker features`, then "
+            "`python -m wpa.ranker fit` (RUNBOOK section 39)"
+        )
+    print(f"The bot's search goes the ranker's order ({path})")
+    return dataclasses.replace(tools, ranker=model)
+
+
 def run_name(a) -> str:
     """A run's folder: the opponent, "-untimed" for the measuring run,
     "-team<N>" for a candidate's run (Week 18), "-ahead<N>" for the bot
     looking further in the endgame, "-mega" and "-mix" for team preview's
-    switches, "-cores<N>" for the bot on N cores (Week 19)."""
+    switches, "-cores<N>" for the bot on N cores (Week 19), "-ranker" for
+    its search in the ranker's order (Week 20)."""
     name = a.vs + ("-untimed" if getattr(a, "untimed", False) else "")
     if getattr(a, "team", None):
         name += f"-team{a.team}"
@@ -503,6 +523,8 @@ def run_name(a) -> str:
         name += "-two"
     if getattr(a, "cores", 0):
         name += f"-cores{a.cores}"
+    if getattr(a, "ranker", False):
+        name += "-ranker"
     return name
 
 
@@ -591,6 +613,8 @@ async def _play_bot(
     tools = _tools()
     if getattr(a, "cores", 0):  # the pairs on several cores (Week 19, Task 9)
         tools = with_cores(tools, a.cores)
+    if getattr(a, "ranker", False):  # the ranker's order (Week 20, Task 5)
+        tools = with_ranker(tools, a.format)
     logs = Path(a.logs) / run_name(a)
     logs.mkdir(parents=True, exist_ok=True)
     bot = None
@@ -748,6 +772,12 @@ def parser() -> argparse.ArgumentParser:
         default=0,
         help="the bot's pairs worked out on this many worker processes at once "
         "(Week 19, Task 9; 0: on one core)",
+    )
+    p.add_argument(
+        "--ranker",
+        action="store_true",
+        help="the bot's search goes the plays in the ranker's order (Week 20, "
+        "Task 5; fitted with `python -m wpa.ranker fit`)",
     )
     p.add_argument(
         "--value-last",

@@ -164,6 +164,7 @@ def rank_within(
     pairs: int = 12,
     last: Collection[Joint] = (),
     firsts: Collection[Joint] = (),
+    reorder: Callable[[list[Joint]], list[Joint]] | None = None,
 ) -> Search:
     """`rank_all` within a time (the bot, Week 16 Task 2): the same passes,
     each going the likeliest choices first (the second, the best of the first
@@ -175,7 +176,9 @@ def rank_within(
     time runs out: the choices valued against every reply first (with `known`,
     choices already valued so: the replies' weighing values the likely ones),
     then those valued against the likeliest replies, then the rest, likeliest
-    first, with no value (NaN). Nothing is dropped."""
+    first, with no value (NaN). Nothing is dropped. `reorder` (Week 20, Task
+    5's ranker, `wpa.ranker.reorder`): the plays in its order instead, given
+    the search's own."""
     from wpa.attribution import FINALISTS, SCREEN, USUAL, expected
 
     screen = SCREEN if screen is None else screen
@@ -186,6 +189,8 @@ def rank_within(
     ahead_ = set(firsts)
     order = sorted(full, key=lambda x: (x[0] in last, x[0] not in ahead_, -x[1]))
     chance = dict(order)
+    if reorder is not None:
+        order = [(j, chance[j]) for j in reorder([j for j, _ in order])]
     stopped = False
 
     def batches(js: list[Joint], ys: Mix) -> list[Joint]:
@@ -487,6 +492,7 @@ def knockouts_first(
     stop: Callable[[], bool],
     share: float = KO_SHARE,
     most: int = KO_MOST,
+    scores: dict | None = None,
 ) -> list[Joint]:
     """Week 19, Task 7: the plays that knock a foe out before it can move, so
     that the search values them first (`rank_within`'s and `strong_within`'s
@@ -501,7 +507,8 @@ def knockouts_first(
     `share` for one foe; at most `most`, the surest first, then the likeliest.
     The time is looked at before each play; those not reached are not kept.
     Not asked: a Focus Sash, a redirection, a Fake Out on our attacker; the
-    search values those."""
+    search values those. `scores`, when given, gets every play's chance (Week
+    20, Task 5: what the ranker learns from)."""
     rv = getattr(tv, "resolver", None)
     if not ours or not theirs or rv is None or not hasattr(rv, "_rolls"):
         return []
@@ -609,6 +616,8 @@ def knockouts_first(
                     )
                 down += q * chances[ck]
             best = max(best, down)
+        if scores is not None:
+            scores[j] = best
         if best >= share:
             sure.append((best, p, n, j))
     sure.sort(key=lambda x: (-x[0], -x[1], x[2]))
@@ -979,6 +988,20 @@ def typical_turn(
     return _turn_mixes(tag, log, fmt, tools, role, own_four)[3][role]
 
 
+def _ranker_order(tools, pt, tv, full, role, ko, turn):
+    """Week 20, Task 5: with a ranker (`Tools.ranker`), the search's order
+    put in the ranker's (`wpa.ranker.reorder`); None without one."""
+    model = getattr(tools, "ranker", None)
+    if model is None:
+        return None
+    from wpa import ranker as K
+
+    def go(order: list) -> list:
+        return K.reorder(model, pt, tv, full, role, order, ko, turn)
+
+    return go
+
+
 def advise(
     tag: str,
     log: str,
@@ -1033,7 +1056,8 @@ def advise(
     if stop is not None:  # within a time (Week 16 Task 2)
         # plays that knock a foe out before it moves (Week 19 Task 7), from
         # the damage alone, before their replies are weighed
-        firsts = knockouts_first(tv, role, full[role], full[other], stop)
+        ko: dict = {}
+        firsts = knockouts_first(tv, role, full[role], full[other], stop, scores=ko)
         replies, used = strong_within(tv, plain, strength, role, stop, firsts=firsts)
         weighed = len(plain[role]) if used is None else len(used)
 
@@ -1052,6 +1076,7 @@ def advise(
             last=lasts or (),
             firsts=firsts,
             pairs=batch_pairs(tools),
+            reorder=_ranker_order(tools, pt, tv, full, role, ko, turn),
         )
         from wpa.shortcuts import prefer_over_last
 
