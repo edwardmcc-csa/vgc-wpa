@@ -111,6 +111,9 @@ def options(
         if st.get("recharge"):  # Week 18: Hyper Beam's turn after; no switch
             out[i] = [Action(i, "move", move="recharge")]
             continue
+        if st.get("commanding"):  # Week 20: inside Dondozo, it does nothing
+            out[i] = [Action(i, "move", move="commanding")]
+            continue
         ally = next((k for k in actives if k != i), None)
         mega_ok = not side_megaed and not st.get("mega") and _has_own_stone(mon, dex)
         acts: list[Action] = []
@@ -177,7 +180,11 @@ def trapped(st: Mapping, foes: Sequence[Mapping], dex: Dex) -> bool:
     it has Shadow Tag too), Arena Trap (if it is on the ground: not Flying,
     not Levitate, no Air Balloon), Magnet Pull (a Steel type). A Ghost type
     or a Shed Shell holder is never trapped. A foe's ability counts once it
-    is known: shown, or the only one its form can have (Mega Gengar's)."""
+    is known: shown, or the only one its form can have (Mega Gengar's).
+    Week 20 (Reg M-D): a Dondozo with Tatsugiri inside never can, Shed Shell
+    or not (Showdown's `commanded` traps it last)."""
+    if st.get("commanded") is not None:
+        return True
     form = _form(st, dex)
     types = {t.lower() for t in (dex.species.get(form) or {}).get("types") or ()}
     if "ghost" in types or to_id(st.get("item") or "") == "shedshell":

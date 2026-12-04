@@ -489,6 +489,8 @@ class _World:
                 m.get("flashfire", 0),
                 m.get("eaten", ""),
                 m.get("bound_by", -1),
+                m.get("commanding", 0),
+                m.get("commanded", -1),
             )
             for r in ROLES
             for m in self.sides[r]
@@ -1165,6 +1167,29 @@ class Resolver:
         elif ab == "imposter":
             self._imposter(w, role, idx)
         self._terrain_seed(w, w.sides[role][idx])  # after its ability (priority -1)
+        self._commander(w, role)
+
+    def _commander(self, w: _World, role: str) -> None:
+        """Week 20 (Reg M-D): Tatsugiri (Commander) and Dondozo on the field
+        together: Tatsugiri goes inside, and Dondozo gets +2 in every stat
+        (Showdown's Commander and `commanded`); once per Dondozo."""
+        on = [
+            (j, x)
+            for j, x in enumerate(w.sides[role])
+            if x["active"] and not x["fainted"]
+        ]
+        for j, t in on:
+            if t.get("commanding") or self.ability(role, j, t) != "commander":
+                continue
+            for k, d in on:
+                if k == j or d.get("commanded") is not None:
+                    continue
+                if not self._sheet_now(role, k, d).species.startswith("dondozo"):
+                    continue
+                t["commanding"] = 1
+                d["commanded"] = j
+                self._boost(d, {"atk": 2, "def": 2, "spa": 2, "spd": 2, "spe": 2})
+                return
 
     def _imposter(self, w: _World, role: str, idx: int) -> None:
         """Imposter (Week 13): it transforms into the foe opposite (Showdown:
@@ -1375,6 +1400,11 @@ class Resolver:
     def _act(self, w: _World, role: str, a: Action) -> list[_World]:
         st = w.sides[role][a.user]
         if st["fainted"] or not st["active"]:
+            return [w]
+        if st.get("commanding") or a.move == "commanding":
+            # Week 20 (Reg M-D): Tatsugiri inside Dondozo does nothing, and once
+            # inside its action this turn is gone, even if Dondozo faints
+            w.acted.add((role, a.user))
             return [w]
         st.pop("glaiverush", None)  # it ends as the Pokemon tries to move again
         if st.pop("recharge", None):  # Meteor Assault and the like (Week 14)
@@ -1733,15 +1763,20 @@ class Resolver:
     ) -> list[tuple[str, int]]:
         kind = m.get("target", "normal")
         foe = _other(role)
+        # Week 20 (Reg M-D): Tatsugiri inside Dondozo is out of reach (spread
+        # moves miss it; a move aimed at it goes to the other foe)
         foes = [
             (foe, j)
             for j, x in enumerate(w.sides[foe])
-            if x["active"] and not x["fainted"]
+            if x["active"] and not x["fainted"] and not x.get("commanding")
         ]
         allies = [
             (role, j)
             for j, x in enumerate(w.sides[role])
-            if x["active"] and not x["fainted"] and j != a.user
+            if x["active"]
+            and not x["fainted"]
+            and j != a.user
+            and not x.get("commanding")
         ]
         if kind == "allAdjacentFoes":
             return foes
@@ -1766,10 +1801,10 @@ class Resolver:
         if rod is not None and rod != who:
             return [rod]
         if side == foe:
-            if tgt["fainted"] or not tgt["active"]:
+            if tgt["fainted"] or not tgt["active"] or tgt.get("commanding"):
                 return foes[:1]  # retarget the other opposing Pokemon
             return [who]
-        if tgt["fainted"] or not tgt["active"]:
+        if tgt["fainted"] or not tgt["active"] or tgt.get("commanding"):
             return []
         return [who]
 
@@ -2677,6 +2712,8 @@ class Resolver:
         bench = self._bench(w, role)
         if st["fainted"] or not st["active"] or not bench:
             return [w]
+        if st.get("commanded") is not None:
+            return [w]  # Week 20: Dondozo with Tatsugiri inside stays
         passed: dict = {}
         if how == "copyvolatile":
             passed = {
@@ -2744,6 +2781,8 @@ class Resolver:
             return [w]
         if self.ability(tgt[0], tgt[1], t) in NO_DRAG and not mold:
             return [w]  # Guard Dog, Suction Cups (Week 14; Mold Breaker ignores them)
+        if t.get("commanded") is not None or t.get("commanding"):
+            return [w]  # Week 20: Dondozo with Tatsugiri inside stays
         out = []
         for j in bench:
             b = w.clone(w.p / len(bench))
@@ -3506,6 +3545,9 @@ class Resolver:
         last to faint wins its side the game, which is the side the first win
         went to, so that one stands."""
         st = w.sides[who[0]][who[1]]
+        inside = st.pop("commanded", None)  # Week 20: Tatsugiri comes out
+        if inside is not None:
+            w.sides[who[0]][inside].pop("commanding", None)
         st.update(hp_fraction=0.0, fainted=True, active=False, boosts={}, status="")
         st.pop("perish", None)
         for x in w.sides[_other(who[0])]:
@@ -3545,6 +3587,12 @@ class Resolver:
                 st["hp_fraction"] = min(1.0, st["hp_fraction"] + (dealt // 8) / max_hp)
         if m.get("self") and m["self"].get("boosts") and w.hit and not st["fainted"]:
             self._boost(st, m["self"]["boosts"])
+        inside = st.get("commanded")
+        if a.move == "orderup" and inside is not None and w.hit and not st["fainted"]:
+            # Week 20 (Reg M-D): raised by Tatsugiri's form (Champions' Order Up)
+            form = self._sheet_now(role, inside, w.sides[role][inside]).species
+            stat = {"tatsugiridroopy": "def", "tatsugiristretchy": "spe"}
+            self._boost(st, {stat.get(form.removesuffix("mega"), "atk"): 1})
         vol = (m.get("self") or {}).get("volatileStatus")
         if vol in ("mustrecharge", "glaiverush") and (w.hit or w.subbed):
             # Week 14: Meteor Assault and the like rest next turn; after Glaive

@@ -169,6 +169,10 @@ TRACKED = (
     "bound",
     *WEEK13,
     "eaten",  # Week 14: the Berry it ate, for Harvest (leaving does not end it)
+    # Week 20 (Reg M-D): Tatsugiri inside Dondozo (Commander), and the Dondozo
+    # it is inside with Tatsugiri's sheet position
+    "commanding",
+    "commanded",
 )
 # the moves that bind (an eighth at each end of turn, for 4 or 5 turns)
 BINDING = {
@@ -517,6 +521,14 @@ class _Board:
                     m["bound"] = 6
         elif t == "-end" and "[partiallytrapped]" in p[4:]:
             m.pop("bound", None)
+        elif t == "-activate" and p[3] == "ability: Commander":
+            # Week 20 (Reg M-D): Tatsugiri goes inside Dondozo (`[of]`)
+            of = next((x[5:] for x in p[4:] if x.startswith("[of] ")), None)
+            k = self._index(of[:2], of) if of and of[:2] in self.mons else None
+            i = self._index(p[2][:2], p[2])
+            if k is not None and i is not None:
+                m["commanding"] = 1
+                self.mons[of[:2]][k]["commanded"] = i
         elif t == "-activate" and what == "skillswap" and len(p) > 5:
             # Week 13: the user takes the target's ability, the target the user's
             of = next((x[5:] for x in p[6:] if x.startswith("[of] ")), None)
@@ -765,6 +777,9 @@ class _Board:
             idx = self._index(role, ident)
             if idx is not None:
                 m = self.mons[role][idx]
+                inside = m.get("commanded")  # Week 20: Tatsugiri comes out
+                if inside is not None:
+                    self.mons[role][inside].pop("commanding", None)
                 m.update(hp=0.0, fainted=True, active=False, boosts={}, status="")
                 m.update(moved=False, last_move="", protect_streak=0)
                 m.pop("perish", None)

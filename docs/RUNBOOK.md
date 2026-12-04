@@ -2116,6 +2116,50 @@ in `-ranker`; its number to beat is section 37's run on 3 cores (134 of 200). Wi
 stops at once and says which commands to run. The ranker changes only the
 order the bot values its plays in; every play is still there.
 
+## 40. Week 20: Reg M-D's damage calculator, and Commander
+
+**Why a second calculator.** The damage calculator's release the engine is
+pinned to (`@smogon/calc` 0.12.0, in `calc\`) has none of M-D's Pokemon,
+items or moves. The calculator's own code added them on 4 Dec, not yet
+released. `damage-calc-md` is that code, pinned by your decision of 4 Dec and
+used for M-D's games only: every other format keeps 0.12.0, so its damage
+does not move. The engine picks the calculator by each game's format by
+itself. Build it once on this computer (a few minutes):
+```
+git submodule update --init damage-calc-md
+cd damage-calc-md\calc
+npm ci --ignore-scripts --no-audit --no-fund
+npx tsc -p .
+cd ..\..
+python scripts\check_pins.py
+```
+`check_pins.py` checks its commit with the copies of Showdown's code. Against
+Showdown's own M-D damage, on 600 matchups from M-D games, it gave the same 16
+rolls in 584. The rest are cases the check counts apart: a Fire move into
+Flash Fire, which does nothing in the game; Slow Start; Analytic; Beat Up.
+
+**Commander** (Task 2): Tatsugiri beside Dondozo goes inside it. The engine
+now follows it from the log and in its model of a turn:
+- inside, Tatsugiri does nothing and cannot be hit (spread moves miss it; a
+  move aimed at it goes to the other foe);
+- Dondozo gets +2 in every stat and neither can switch or be forced out;
+- Order Up raises Dondozo by Tatsugiri's form (Attack; Droopy, Defense;
+  Stretchy, Speed);
+- when Dondozo faints, Tatsugiri comes out at once.
+
+**M-D's games through the engine** (runbook section 27, steps 3 and 4, with
+M-D's names; about 2 hours):
+```
+python -m wpa.reparse --battle_logs_dir battle_logs_md --num_workers 6
+python -m wpa.splits --add-format regmd --into splits.json
+python -m wpa.features --split-logs logs_md --logs battle_logs_md --shards 16
+python -m wpa.resolver_check --add-sample regmd 300 --logs logs_md
+python -m wpa.resolver_check --report
+```
+M-D's monthly usage statistics come out in January. Until then, the spreads
+of the opponents' Pokemon in M-D's games are the engine's default for each
+Pokemon's base stats.
+
 ---
 
 ## If something goes wrong
