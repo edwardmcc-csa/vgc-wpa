@@ -13,6 +13,14 @@ committed):
 - Reg M-A: April, May and June 2026, single games and Bo3;
 - Reg M-B: June 2026.
 
+**Reg M-D (the PO, 4 Dec 2026).** M-D's own statistics come out in January.
+Until then its games start from Reg M-C's latest month on file (October 2026;
+Bo3 kept apart), and Pokemon new in M-D from the default for their base stats
+(`spreads.USAGE_BEFORE`). On the resolver check's 204 M-D games the board that
+happened was found in 81.6% of turns with the default for every Pokemon, and
+in 89.8% with M-C's spreads (M-C on its own games: 93.1%). M-D's own
+statistics replace M-C's as soon as they are in `usage_stats/`.
+
 The statistics list Mega forms apart from their base forms, so a Pokemon holding
 its Mega Stone uses its Mega's entry.
 

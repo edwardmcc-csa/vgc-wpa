@@ -968,10 +968,19 @@ def _score(P, A: Belief, D: Belief, a_prior, d_prior, h) -> dict:
 # --------------------------------------------------------------------------
 
 
+# Week 20 (the PO, 4 Dec): a format whose own statistics are not out yet
+# starts from the format before it (Reg M-D from Reg M-C, until January)
+USAGE_BEFORE = {
+    "gen9championsvgc2026regmd": "gen9championsvgc2026regmc",
+    "gen9championsvgc2026regmdbo3": "gen9championsvgc2026regmcbo3",
+}
+
+
 def usage_key(folder: Path, tag: str, log: str, cutoff: int = 1500) -> str | None:
     """The usage statistics file for a game ("<YYYY-MM>-<format>"): the game's
     own format (Bo3 apart) and month; the nearest earlier month on file if that
-    month is missing, then the nearest later one. None when there is none."""
+    month is missing, then the nearest later one; the format before it
+    (`USAGE_BEFORE`) while it has none of its own. None when there is none."""
     import datetime as dt
 
     fmt = tag.split("-")[0]
@@ -981,6 +990,9 @@ def usage_key(folder: Path, tag: str, log: str, cutoff: int = 1500) -> str | Non
         ts = int(log[i + 4 : log.index("\n", i)])
         month = dt.datetime.fromtimestamp(ts, dt.timezone.utc).strftime("%Y-%m")
     files = sorted(Path(folder).glob(f"*-{fmt}-{cutoff}.json"))
+    if not files and fmt in USAGE_BEFORE:
+        fmt = USAGE_BEFORE[fmt]
+        files = sorted(Path(folder).glob(f"*-{fmt}-{cutoff}.json"))
     if not files:
         return None
     months = [f.name[:7] for f in files]

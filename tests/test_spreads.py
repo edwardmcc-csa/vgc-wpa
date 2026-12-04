@@ -397,3 +397,31 @@ def test_moving_first_shows_speed():
     beliefs = {}
     S.refine([*hits_, *orders_], SHEETS, DEX2, priors, SpeedCalc(), beliefs_out=beliefs)
     assert beliefs[("p2", 1)].best() == fast
+
+
+def test_a_format_without_usage_statistics_takes_the_one_before_it(tmp_path):
+    """Week 20 (the PO's decision of 4 Dec): Reg M-D's statistics come out in
+    January; until then its games start from Reg M-C's latest month (Bo3
+    kept apart), and from its own once they are on file."""
+    from wpa.spreads import usage_key
+
+    for name in (
+        "2026-10-gen9championsvgc2026regmc",
+        "2026-10-gen9championsvgc2026regmcbo3",
+    ):
+        (tmp_path / f"{name}-1500.json").write_text("{}")
+    dec = "|t:|1796360137\n"  # 4 Dec 2026
+    assert (
+        usage_key(tmp_path, "gen9championsvgc2026regmd-1", dec)
+        == "2026-10-gen9championsvgc2026regmc"
+    )
+    assert (
+        usage_key(tmp_path, "gen9championsvgc2026regmdbo3-1", dec)
+        == "2026-10-gen9championsvgc2026regmcbo3"
+    )
+    (tmp_path / "2026-12-gen9championsvgc2026regmd-1500.json").write_text("{}")
+    assert (
+        usage_key(tmp_path, "gen9championsvgc2026regmd-1", dec)
+        == "2026-12-gen9championsvgc2026regmd"
+    )
+    assert usage_key(tmp_path, "gen9championsvgc2026regma-1", dec) is None
