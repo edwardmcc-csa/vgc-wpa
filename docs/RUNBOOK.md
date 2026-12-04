@@ -2160,6 +2160,25 @@ M-D's monthly usage statistics come out in January. Until then, the spreads
 of the opponents' Pokemon in M-D's games are the engine's default for each
 Pokemon's base stats.
 
+**M-D's own models** (section 28's runs with M-D's names; about 12 hours,
+`build\w20\w20_fits.cmd` does them all, into `build\w20\fits.log`):
+```
+python -m wpa.bring --logs logs_md --out models_v4\regmd\bring.json
+python -m wpa.features --from-logs logs_md --out features_v4b_md --groups ABCDEFGHIJ --usage usage_stats --bring models_v4\regmd\bring.json --shards 16 --workers 6
+python -m wpa.ensemble train --features features_v4b_md --models models_v4_avg --format regmd
+python -m wpa.ensemble finish --features features_v4b_md --models models_v4_avg --formats regmd
+python -m wpa.policy --logs logs_md --bring models_v4\regmd\bring.json --formats regmd --games 2000 --val-games 1000 --out models_v4\regmd\policy.json
+python -m wpa.lead_model --logs logs_md --out models_v4\regmd\leads.json
+python -m wpa.replace_model --logs logs_md --bring models_v4\regmd\bring.json --formats regmd --games 2000 --val-games 1000 --out models_v4\regmd\replace.json
+python -m wpa.features --from-logs logs_md --out features_v4_preview_md --groups ABCDEFGHIJ --usage usage_stats --bring models_v4\regmd\bring.json --blank --train-sample 0.2 --shards 16 --workers 6
+python -m wpa.evaluate v2-train --format regmd --groups ABCDEFGHIJ --features features_v4_preview_md --models models_v4_preview --one-sided
+python -m wpa.evaluate v2-report --formats regmd --features features_v4_preview_md --models models_v4_preview --full ABCDEFGHIJ
+python -m wpa.attribution --fit-strength --spread-hits --models models_v4_avg --moves-dir build --workers 6 --logs logs_md --formats regmd --sets 40 --strength-samples reports\strength_samples_md.jsonl --strength-out models_v4\regmd\strength.json
+python -m wpa.corpus_checks --raw battle_logs_md\logs_gen9championsvgc2026regmdbo3.jsonl --logs logs_md --features features_v4b_md --format regmd --policy models_v4\regmd\policy.json --bring models_v4\regmd\bring.json --work build\w20\checks --out reports\corpus_checks_md.txt
+python -m wpa.attribution --fit-strength --spread-hits --models models_v4_avg --moves-dir build --workers 6 --logs logs_md --formats regmd --rating-bands 150 --strength-samples reports\strength_samples_md_rating.jsonl --strength-out models_v4\regmd\strength_by_rating.json
+```
+The test split stays closed (`wpa.final_test` only with your approval).
+
 ---
 
 ## If something goes wrong

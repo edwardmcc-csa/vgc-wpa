@@ -337,7 +337,7 @@ def finish(a) -> None:  # pragma: no cover - on the full table
     (Path(a.models) / report_name(formats)).write_text(text + "\n", encoding="utf-8")
 
 
-def main() -> None:  # pragma: no cover
+def parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description="The averaged model (DEFINITIONS §10.2)")
     sub = p.add_subparsers(dest="cmd", required=True)
     for name in ("train", "finish"):
@@ -347,7 +347,9 @@ def main() -> None:  # pragma: no cover
         s.add_argument("--groups", default="ABCDEFGHIJ")
         if name == "train":
             s.add_argument(
-                "--format", choices=["regma", "pooled", "regmc"], required=True
+                "--format",
+                choices=["regma", "pooled", "regmc", "regmd"],  # M-D: Week 20
+                required=True,
             )
         else:
             s.add_argument(
@@ -359,7 +361,11 @@ def main() -> None:  # pragma: no cover
                 default=["regma", "regmb"],
                 help="the formats to finish (Reg M-C: on its own, Week 15)",
             )
-    a = p.parse_args()
+    return p
+
+
+def main() -> None:  # pragma: no cover
+    a = parser().parse_args()
     train(a) if a.cmd == "train" else finish(a)
 
 

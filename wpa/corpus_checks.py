@@ -427,9 +427,12 @@ def run(a) -> str:  # pragma: no cover - about an hour on the corpus
     val_tags = [t for t in games if splits.get(t) == "validation"]
     top = busiest(games, train_tags, a.busiest)
     heavy = with_players(games, [p for p, _ in top])
-    name = {"regma": "Reg M-A", "regmb": "Reg M-B", "regmc": "Reg M-C"}.get(
-        a.format, a.format
-    )
+    name = {
+        "regma": "Reg M-A",
+        "regmb": "Reg M-B",
+        "regmc": "Reg M-C",
+        "regmd": "Reg M-D",
+    }.get(a.format, a.format)
     lines = [
         f"Two checks on the {name} corpus (Week 15 Task 4)",
         "",

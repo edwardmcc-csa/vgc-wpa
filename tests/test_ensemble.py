@@ -146,3 +146,13 @@ def test_the_split_uses_the_averaged_model_when_there_is_one(tmp_path):
     predict = A.wp_model(tmp_path, "regma", "A")  # no plain A.pkl is needed
     want = np.mean([m.predict(X[:7]) for m in members], axis=0)
     assert predict(X[:7]) == pytest.approx(want)
+
+
+def test_reg_md_has_its_own_averaged_model():
+    """Week 20: M-D's win model is trained on its own, as M-C's (Week 15)."""
+    from wpa import ensemble as E
+
+    a = E.parser().parse_args(
+        ["train", "--features", "f", "--models", "m", "--format", "regmd"]
+    )
+    assert a.format == "regmd"
