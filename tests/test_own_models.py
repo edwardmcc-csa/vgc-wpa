@@ -56,7 +56,9 @@ def test_each_formats_own_models_are_found_beside_the_shared_ones(tmp_path):
         replace=shared / "replace.json",
     )
     own = A.own_models(a)
-    assert set(own) == {"regmc"}
+    # (Week 20: Reg M-D's own damage calculator, where it is built, is not a
+    # fitted model)
+    assert {f for f, m in own.items() if set(m) != {"calc"}} == {"regmc"}
     assert isinstance(own["regmc"]["policy"], PolicyModel)
     assert isinstance(own["regmc"]["bring"], BringModel)
     assert "leads" not in own["regmc"]  # none fitted yet: the shared one stays

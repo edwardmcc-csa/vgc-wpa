@@ -1465,6 +1465,7 @@ def build_shard_from_logs(
     import gzip
     import time
 
+    from wpa.damage import for_format
     from wpa.decisions import _set_fields, build_game
     from wpa.formats import format_of
     from wpa.team_sheets import sheets_from_log
@@ -1529,7 +1530,7 @@ def build_shard_from_logs(
                             role,
                             sheets,
                             dexes[fmt],
-                            calc,
+                            for_format(calc, fmt),  # Week 20: M-D's own
                             store,
                             bring,
                             blank_both,
@@ -1548,7 +1549,7 @@ def build_shard_from_logs(
                     game,
                     sheets,
                     dexes[fmt],
-                    calc,
+                    for_format(calc, fmt),  # Week 20: M-D's own calculator
                     store,
                     bring,
                     memory if bring is not None else None,

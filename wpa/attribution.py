@@ -1455,6 +1455,15 @@ def own_models(a) -> dict:
             line = rating_line_for(a, fmt)
             if line:  # revision 15
                 out[fmt]["rating_line"] = line
+    # Week 20 (the PO, 4 Dec): a format's own copy of the damage calculator,
+    # once built (Reg M-D: `damage-calc-md`), started when its first game asks
+    from wpa.damage import CALC_DIR, Calc
+    from wpa.durations import calc_for
+
+    for fmt in FORMAT_MODS:
+        package = calc_for(fmt, CALC_DIR.parent)
+        if package is not None and (package / "dist" / "index.js").exists():
+            out.setdefault(fmt, {})["calc"] = Calc(package=package)
     return out
 
 

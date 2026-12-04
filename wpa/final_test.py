@@ -183,7 +183,10 @@ def run(a) -> str:  # pragma: no cover - opens the test split
     store = UsageStore(a.usage)
     tests = [(t, log) for t, log in logs if test_only.get(t) == "test"]
     pg, rg = [], []
-    with Calc() as calc:
+    from wpa.damage import for_format
+
+    with Calc() as base:
+        calc = for_format(base, fmt)  # Week 20: M-D's own calculator
         for i, (tag, log) in enumerate(tests):
             pg += examples_for_game(
                 tag, log, fmt, dex, moves, table, calc, store, bring, policy.rates[fmt]

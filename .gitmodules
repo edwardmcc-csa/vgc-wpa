@@ -10,3 +10,7 @@
 	path = pokemon-showdown-md
 	url = https://github.com/smogon/pokemon-showdown.git
 	shallow = true
+[submodule "damage-calc-md"]
+	path = damage-calc-md
+	url = https://github.com/smogon/damage-calc.git
+	shallow = true

@@ -12,9 +12,26 @@
 //        "types": ["Dark"] (optional: its types now, when changed)}
 'use strict';
 const readline = require('readline');
-const {calculate, Generations, Pokemon, Move, Field, Side} = require('@smogon/calc');
-const {getFinalSpeed} = require('@smogon/calc/dist/mechanics/util');
-const mechanics = require('@smogon/calc/dist/mechanics/util');
+// Week 20 (the PO, 4 Dec): the calculator to run. Unset: the pinned release
+// (@smogon/calc 0.12.0); WPA_CALC_PACKAGE: a copy of the calculator's own code
+// for one format (Reg M-D: damage-calc-md/calc, built), whose Champions data
+// has that format's Pokemon, items and moves.
+const PACKAGE = process.env.WPA_CALC_PACKAGE || '@smogon/calc';
+const {calculate, Generations, Pokemon, Move, Field, Side} = require(PACKAGE);
+const {getFinalSpeed} = require(PACKAGE + '/dist/mechanics/util');
+const mechanics = require(PACKAGE + '/dist/mechanics/util');
+
+// The engine keeps every stat stage from the log. M-D's calculator raises some
+// by itself on entry (Download; Special Order, Mega Tatsugiri's): those are left
+// to the engine, so they count once. (The release has neither.)
+if (mechanics.checkDownload) mechanics.checkDownload = function () {};
+if (mechanics.checkEntryBoostAbilities) {
+  const entry0 = mechanics.checkEntryBoostAbilities;
+  mechanics.checkEntryBoostAbilities = function (source, g) {
+    if (source.hasAbility('Special Order')) return;
+    return entry0(source, g);
+  };
+}
 
 // Week 12: a Pokemon's types now, when the game changed them (Protean, Libero,
 // Soak, Burn Up ...), as "types" in MON. The calculator copies each Pokemon
@@ -55,6 +72,12 @@ function named(table, name, what) {
     // a cosmetic form the calculator does not list (Vivillon-Garden,
     // Alcremie-Rainbow-Swirl): the longest species id the name starts with
     for (let k = id.length - 1; k >= 3 && !x; k--) x = table.get(id.slice(0, k));
+  }
+  if (!x && what === 'ability') {
+    // Week 20: an ability the calculator applies but leaves out of its
+    // Champions list (Dragon's Maw, Regidrago's in M-D): Gen 9's name for it
+    const y = Generations.get(9).abilities.get(id);
+    if (y) return y.name;
   }
   if (!x) throw new Error(`unknown ${what}: ${name}`);
   return x.name;
@@ -204,7 +227,11 @@ function answer(req) {
   }
   const after = ally !== 4096 && !(power > 0) ? d => modify(d, ally) : d => d;
   const move = new Move(gen, moveName, options);
-  const result = calculate(gen, attacker, defender, move, field(req.field));
+  const f = field(req.field);
+  // Week 20: M-D's calculator reads Flash Fire's boost from the field, the
+  // release from the attacker (`ability_on`); both are given
+  if (attacker.abilityOn && attacker.hasAbility('Flash Fire')) f.attackerSide.isFireBoost = true;
+  const result = calculate(gen, attacker, defender, move, f);
   const several = Array.isArray(result.damage) && Array.isArray(result.damage[0]);
   return {
     rolls: totals(result.damage).map(after),

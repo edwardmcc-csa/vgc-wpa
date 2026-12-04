@@ -76,14 +76,27 @@ class Calc:
     # (Week 15: comparing every choice asks for many more)
     MAX_CACHE = 200_000
 
-    def __init__(self, calc_dir: Path | str = CALC_DIR) -> None:
+    def __init__(
+        self, calc_dir: Path | str = CALC_DIR, package: Path | str | None = None
+    ) -> None:
+        """`package`: a copy of the calculator for one format (Week 20, Reg
+        M-D: `durations.calc_for`), started only when first asked; None: the
+        pinned release in `calc_dir`."""
         self.calc_dir = Path(calc_dir)
-        self.proc = self._start()
+        self.package = None if package is None else Path(package)
+        self.proc: subprocess.Popen | None = (
+            self._start() if self.package is None else None
+        )
         self.cache: dict[str, dict] = {}
         self.calls = 0  # requests actually sent to the calculator
         self.restarts = 0  # times the process stopped and was started again
 
     def _start(self) -> subprocess.Popen:
+        import os
+
+        env = None
+        if self.package is not None:
+            env = {**os.environ, "WPA_CALC_PACKAGE": str(self.package.resolve())}
         return subprocess.Popen(
             ["node", str(self.calc_dir / "bridge.js")],
             cwd=str(self.calc_dir),
@@ -92,10 +105,13 @@ class Calc:
             text=True,
             encoding="utf-8",
             bufsize=1,
+            env=env,
         )
 
     def _ask(self, chunk: list[str]) -> list[str]:
         """The answers to one batch, from the process as it is."""
+        if self.proc is None:
+            self.proc = self._start()
         assert self.proc.stdin is not None and self.proc.stdout is not None
         self.proc.stdin.write("".join(k + "\n" for k in chunk))
         self.proc.stdin.flush()
@@ -118,7 +134,8 @@ class Calc:
                 lines = self._ask(chunk)
             except OSError:  # it stopped (a broken pipe): start it again, once
                 try:
-                    self.proc.kill()
+                    if self.proc is not None:
+                        self.proc.kill()
                 except OSError:  # pragma: no cover - already gone
                     pass
                 self.proc = self._start()
@@ -130,6 +147,8 @@ class Calc:
         return [self.cache[k] for k in keys]
 
     def close(self) -> None:
+        if self.proc is None:
+            return
         if self.proc.stdin:
             self.proc.stdin.close()
         self.proc.wait(timeout=10)
@@ -139,6 +158,23 @@ class Calc:
 
     def __exit__(self, *exc) -> None:
         self.close()
+
+
+_COPIES: dict[Path, Calc] = {}  # each format's own calculator, one per process
+
+
+def for_format(calc, fmt: str):
+    """Week 20 (the PO, 4 Dec): the calculator a game of `fmt` uses: `calc`
+    (the pinned release), or the format's own copy (Reg M-D's), started once
+    in this process and kept."""
+    from wpa.durations import calc_for
+
+    package = calc_for(fmt, CALC_DIR.parent)
+    if package is None:
+        return calc
+    if package not in _COPIES:
+        _COPIES[package] = Calc(package=package)
+    return _COPIES[package]
 
 
 # --------------------------------------------------------------------------
@@ -272,13 +308,24 @@ def blocked(case: Mapping, calc: Mapping) -> bool:
     return priority or ability in BLOCKS_MOVES
 
 
+def _check_format(name: str) -> str:
+    """A case's format from its log name (Week 20: every format, M-C and M-D
+    too; it said M-A for any but M-B)."""
+    from wpa.formats import UnknownFormatError, format_of
+
+    try:
+        return format_of(f"{name}-0")
+    except UnknownFormatError:
+        return "regmb" if "regmb" in name else "regma"
+
+
 def summarise_check(results: Sequence[Mapping]) -> dict:
     from collections import Counter
 
     c: Counter[str] = Counter()
     mismatches = []
     for r in results:
-        fmt = "regmb" if "regmb" in r["case"]["format"] else "regma"
+        fmt = _check_format(r["case"]["format"])
         sd, calc = r["showdown"], r["calc"]
         if "skip" in sd:
             c[f"{fmt} skipped: {sd['skip']}"] += 1
@@ -329,6 +376,17 @@ def main() -> None:
                 if splits.get(d["tag"]) == "validation" and a.format in d["tag"]:
                     games.append((d["tag"], d["log"]))
     cases = check_cases(games, load_dexes(a.showdown), a.n)
+    # Week 20: a format with its own copies (Reg M-D) is checked with its own
+    # calculator against its own copy of Showdown's code
+    import os
+
+    from wpa.durations import calc_for, showdown_for
+
+    root, env = a.showdown, None
+    package = calc_for(a.format, CALC_DIR.parent) if a.format else None
+    if package is not None:
+        root = showdown_for(a.format, a.showdown)
+        env = {**os.environ, "WPA_CALC_PACKAGE": str(package.resolve())}
     with tempfile.TemporaryDirectory() as tmp:
         cpath = Path(tmp) / "cases.json"
         cpath.write_text(json.dumps(cases), encoding="utf-8")
@@ -336,11 +394,12 @@ def main() -> None:
             [
                 "node",
                 str(CALC_DIR / "check_showdown.js"),
-                str(a.showdown),
+                str(root),
                 str(cpath),
                 str(a.out),
             ],
             check=True,
+            env=env,
         )
     s = summarise_check(json.loads(a.out.read_text(encoding="utf-8")))
     for k, v in s["counts"].items():

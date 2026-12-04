@@ -92,3 +92,17 @@ def test_the_reg_md_copy_is_pinned_and_checked_too():
     assert parse_pin(text, "pokemon-showdown-md submodule") == (
         "992df22beea6b6338e2a3f939b4e1f00c7625109"
     )
+
+
+def test_the_reg_md_damage_calculator_is_pinned_and_checked_too():
+    """Week 20 (the PO, 4 Dec: "Second copy for M-D"): the calculator's
+    release (0.12.0) has none of M-D's Pokemon, items or moves; its own code
+    added them on 4 Dec. A second copy of it, at that commit, for M-D only:
+    M-C keeps 0.12.0, so its damage does not move."""
+    from scripts.check_pins import PINS_FILE, SHOWDOWN_COPIES
+
+    assert SHOWDOWN_COPIES["damage-calc-md submodule"] == "damage-calc-md"
+    text = PINS_FILE.read_text(encoding="utf-8")
+    assert parse_pin(text, "damage-calc-md submodule") == (
+        "1b27e837b0f31729443f79c04c6bebb47e990a8f"
+    )

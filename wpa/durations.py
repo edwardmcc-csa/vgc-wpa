@@ -54,6 +54,20 @@ FORMAT_COPIES: dict[str, str] = {
 }
 
 
+# Week 20 (the PO, 4 Dec): the damage calculator's own copy for a format whose
+# Pokemon its release does not know (Reg M-D: smogon/damage-calc at 1b27e83,
+# the submodule `damage-calc-md`); every other format: the pinned release in
+# `calc/` (0.12.0)
+FORMAT_CALCS: dict[str, str] = {"regmd": "damage-calc-md/calc"}
+
+
+def calc_for(fmt: str, root: Path | str) -> Path | None:
+    """The calculator copy `fmt` uses, in the repository at `root`; None for
+    the pinned release."""
+    sub = FORMAT_CALCS.get(fmt)
+    return None if sub is None else Path(root) / sub
+
+
 def showdown_for(fmt: str, showdown: Path | str) -> Path:
     """The copy of Showdown's code `fmt` reads, given the June copy's folder
     (the `--showdown` option): another copy sits beside it."""

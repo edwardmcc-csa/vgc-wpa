@@ -283,7 +283,10 @@ def _choice_models(a, games, heavy_tags: set, lines: list) -> dict:  # pragma: n
     drop = {t for t in tags if t in heavy_tags}
     control = set(control_units(np.array(tags), len(drop), a.seed))
     fits = {}
-    with Calc() as calc:
+    from wpa.damage import for_format
+
+    with Calc() as base:
+        calc = for_format(base, a.format)  # Week 20: M-D's own calculator
 
         def examples(tag, log):
             return examples_for_game(

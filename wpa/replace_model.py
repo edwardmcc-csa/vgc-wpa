@@ -222,13 +222,22 @@ def collect(a) -> None:  # pragma: no cover - runs on the corpus
     store = UsageStore(a.usage)
     bring = BringModel.load(a.bring) if a.bring and Path(a.bring).exists() else None
     groups: dict[str, dict[str, list]] = {"train": {}, "validation": {}}
+    from wpa.damage import for_format
+
     with Calc() as calc:
         for split in groups:
             for fmt in fmts:
                 g = []
                 for tag, log in picked[split][fmt]:
                     g += examples_for_game(
-                        tag, log, fmt, dexes[fmt], tables[fmt], calc, store, bring
+                        tag,
+                        log,
+                        fmt,
+                        dexes[fmt],
+                        tables[fmt],
+                        for_format(calc, fmt),  # Week 20: M-D's own calculator
+                        store,
+                        bring,
                     )
                 groups[split][fmt] = g
                 print(

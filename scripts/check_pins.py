@@ -26,6 +26,9 @@ SHOWDOWN_COPIES: dict[str, str] = {
     "pokemon-showdown submodule": "pokemon-showdown",
     "pokemon-showdown-mc submodule": "pokemon-showdown-mc",
     "pokemon-showdown-md submodule": "pokemon-showdown-md",
+    # Week 20 (the PO, 4 Dec): the damage calculator's own code for Reg M-D
+    # (its release, 0.12.0, has none of M-D's Pokemon); checked the same way
+    "damage-calc-md submodule": "damage-calc-md",
 }
 
 
