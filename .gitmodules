@@ -6,3 +6,7 @@
 	path = pokemon-showdown-mc
 	url = https://github.com/smogon/pokemon-showdown.git
 	shallow = true
+[submodule "pokemon-showdown-md"]
+	path = pokemon-showdown-md
+	url = https://github.com/smogon/pokemon-showdown.git
+	shallow = true

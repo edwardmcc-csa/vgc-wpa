@@ -71,10 +71,24 @@ def test_both_pinned_showdown_copies_are_checked_for_drift():
     drift check reads each from its own folder."""
     from scripts.check_pins import PINS_FILE, SHOWDOWN_COPIES
 
-    assert SHOWDOWN_COPIES == {
+    assert {
         "pokemon-showdown submodule": "pokemon-showdown",
         "pokemon-showdown-mc submodule": "pokemon-showdown-mc",
-    }
+    }.items() <= SHOWDOWN_COPIES.items()
     text = PINS_FILE.read_text(encoding="utf-8")
     for name in SHOWDOWN_COPIES:
         assert len(parse_pin(text, name)) == 40
+
+
+def test_the_reg_md_copy_is_pinned_and_checked_too():
+    """Week 20 (the PO, 3 Dec: "Approved on all 3"): a third copy of
+    Showdown's code, Showdown's own of 3 Dec, for Reg M-D. M-C keeps its
+    November copy, so its numbers do not move."""
+    from scripts.check_pins import PINS_FILE, SHOWDOWN_COPIES
+
+    assert SHOWDOWN_COPIES["pokemon-showdown-md submodule"] == "pokemon-showdown-md"
+    assert SHOWDOWN_COPIES["pokemon-showdown-mc submodule"] == "pokemon-showdown-mc"
+    text = PINS_FILE.read_text(encoding="utf-8")
+    assert parse_pin(text, "pokemon-showdown-md submodule") == (
+        "992df22beea6b6338e2a3f939b4e1f00c7625109"
+    )
