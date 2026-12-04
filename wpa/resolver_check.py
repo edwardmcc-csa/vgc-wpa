@@ -41,7 +41,12 @@ ROLES = ("p1", "p2")
 TOL = 0.06  # the analysis's: the larger of 3 points and the HP grid (5) + 1
 SAMPLE = Path("data/resolver_check_games.json")
 OUT_DIR = Path("reports/resolver_check")
-FORMAT_NAMES = {"regma": "Reg M-A", "regmb": "Reg M-B", "regmc": "Reg M-C"}
+FORMAT_NAMES = {
+    "regma": "Reg M-A",
+    "regmb": "Reg M-B",
+    "regmc": "Reg M-C",
+    "regmd": "Reg M-D",
+}
 
 
 # --------------------------------------------------------------------------

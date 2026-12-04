@@ -163,6 +163,12 @@ class Calc:
 _COPIES: dict[Path, Calc] = {}  # each format's own calculator, one per process
 
 
+def all_calls(calc) -> int:
+    """The requests sent to `calc` and to every format's own copy started in
+    this process (`for_format`)."""
+    return calc.calls + sum(c.calls for c in _COPIES.values())
+
+
 def for_format(calc, fmt: str):
     """Week 20 (the PO, 4 Dec): the calculator a game of `fmt` uses: `calc`
     (the pinned release), or the format's own copy (Reg M-D's), started once

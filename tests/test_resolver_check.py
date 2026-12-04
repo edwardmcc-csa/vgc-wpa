@@ -591,3 +591,11 @@ def test_each_run_says_its_cap():
     line = next(x for x in text.splitlines() if x.startswith("Each run took"))
     assert "old 25 min (6 workers)" in line
     assert "new 39 min (6 workers, a cap of 3,000 boards)" in line
+
+
+def test_every_format_is_named_in_the_summary():
+    """Week 20: M-D's block was headed `regmd`."""
+    from wpa.durations import FORMAT_MODS
+
+    assert set(RC.FORMAT_NAMES) == set(FORMAT_MODS)
+    assert RC.FORMAT_NAMES["regmd"] == "Reg M-D"

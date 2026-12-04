@@ -185,3 +185,12 @@ def test_the_damage_check_names_each_cases_format():
     }
     got = DM.summarise_check([rec])["counts"]
     assert got["regmd every roll the same"] == 1
+
+
+def test_the_requests_each_formats_calculator_answered_are_counted():
+    """The fitting runs report the requests sent to the calculator: M-D's
+    copy's too (the first M-D run reported 0)."""
+    base = DM.Calc(CALC, package=ROOT / "nowhere")  # never started
+    before = DM.all_calls(base)
+    DM.for_format(base, "regmd").calls += 5
+    assert DM.all_calls(base) == before + 5

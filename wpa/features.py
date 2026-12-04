@@ -1465,7 +1465,7 @@ def build_shard_from_logs(
     import gzip
     import time
 
-    from wpa.damage import for_format
+    from wpa.damage import all_calls, for_format
     from wpa.decisions import _set_fields, build_game
     from wpa.formats import format_of
     from wpa.team_sheets import sheets_from_log
@@ -1477,7 +1477,7 @@ def build_shard_from_logs(
     calls_before = 0
     if usage_dir is not None:
         calc, store = _worker_tools(usage_dir)
-        calls_before = calc.calls  # type: ignore[attr-defined]
+        calls_before = all_calls(calc)  # Week 20: M-D's copy too
     bring = None
     if bring_path is not None:
         from wpa.bring import BringModel
@@ -1575,7 +1575,7 @@ def build_shard_from_logs(
                 counts["rows"] += len(got)
     if calc is not None:
         # sent to the calculator for this shard (the rest came from the cache)
-        counts["calculations"] = calc.calls - calls_before  # type: ignore[attr-defined]
+        counts["calculations"] = all_calls(calc) - calls_before
     counts["seconds"] = round(time.time() - start)
     for k, v in stats.items():
         counts[k] = round(v, 3) if isinstance(v, float) else v
