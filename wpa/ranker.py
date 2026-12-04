@@ -23,6 +23,7 @@ import math
 import random
 from collections.abc import Callable, Sequence
 from pathlib import Path
+from typing import Any
 
 DATA = Path("reports/rank_data/plays.jsonl")
 FEATURES_OUT = Path("reports/rank_data/features.jsonl")
@@ -87,7 +88,7 @@ def lost(
 def _joint(play: list[dict]):
     from wpa.choices import Action
 
-    def tup(x):
+    def tup(x: Any) -> Any:
         return tuple(x) if isinstance(x, list) else x
 
     return tuple(Action(**{k: tup(v) for k, v in a.items()}) for a in play)

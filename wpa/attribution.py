@@ -2836,6 +2836,7 @@ def _tools(a) -> Tools:  # pragma: no cover - runs on the corpus
             else load_moves(showdown_for(f, a.showdown), mod)
         )
         for f, mod in FORMAT_MODS.items()
+        if f in dexes  # Week 20: a copy not built is left out (`load_dexes`)
     }
     tools = Tools(
         dexes,

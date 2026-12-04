@@ -233,6 +233,7 @@ def collect(a) -> None:  # pragma: no cover - runs on the corpus
             else load_moves(showdown_for(f, a.showdown), mod)
         )
         for f, mod in FORMAT_MODS.items()
+        if f in dexes  # Week 20: a copy not built is left out (`load_dexes`)
     }
     # the formats the choice model learns: Reg M-A and M-B together, or Reg M-C
     # alone into its own file (Week 15)

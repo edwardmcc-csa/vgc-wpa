@@ -68,10 +68,14 @@ def load_dex(showdown: Path, mod: str) -> Dex:
 
 def load_dexes(showdown: Path) -> dict[str, Dex]:
     """One Dex per format, from that format's Showdown mod, in that format's
-    copy of Showdown's code (`showdown` is the June copy's folder)."""
+    copy of Showdown's code (`showdown` is the June copy's folder). Week 20:
+    a format whose copy is not built is left out (CI builds M-D's in no job)."""
+    from wpa.durations import built
+
     return {
         fmt: load_dex(showdown_for(fmt, showdown), mod)
         for fmt, mod in FORMAT_MODS.items()
+        if built(fmt, showdown)
     }
 
 

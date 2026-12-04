@@ -536,7 +536,7 @@ class _Board:
             of = next((x[5:] for x in p[4:] if x.startswith("[of] ")), None)
             k = self._index(of[:2], of) if of and of[:2] in self.mons else None
             i = self._index(p[2][:2], p[2])
-            if k is not None and i is not None:
+            if of is not None and k is not None and i is not None:
                 m["commanding"] = 1
                 self.mons[of[:2]][k]["commanded"] = i
         elif t == "-activate" and what == "skillswap" and len(p) > 5:

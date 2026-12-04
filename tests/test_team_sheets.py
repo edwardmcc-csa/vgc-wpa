@@ -390,3 +390,23 @@ def test_reg_m_d_has_its_own_dex_with_its_pokemon_and_rules():
     assert md_slide["accuracy"] == 95 and mc_slide["accuracy"] == 90
     assert md_slide["secondaries"][0]["chance"] == 20  # the flinch, 30 before
     assert mc_slide["secondaries"][0]["chance"] == 30
+
+
+def test_a_format_whose_copy_is_not_built_is_left_out(tmp_path, monkeypatch):
+    """Week 20: CI builds the June and M-C copies of Showdown's code, not
+    M-D's (its workflow is the PO's to change). Every format whose copy is
+    built still loads; a format whose copy is not built is left out, so
+    nothing but that format's own work needs it."""
+    from wpa import durations as D
+    from wpa import team_sheets as TS
+
+    june = tmp_path / "pokemon-showdown"
+    for copy in ("pokemon-showdown", "pokemon-showdown-mc", "pokemon-showdown-md"):
+        (tmp_path / copy).mkdir()
+    for copy in ("pokemon-showdown", "pokemon-showdown-mc"):
+        (tmp_path / copy / "dist" / "sim").mkdir(parents=True)
+        (tmp_path / copy / "dist" / "sim" / "dex.js").write_text("")
+    assert D.built("regmc", june) and not D.built("regmd", june)
+    monkeypatch.setattr(TS, "load_dex", lambda root, mod: (root.name, mod))
+    got = TS.load_dexes(june)
+    assert set(got) == {"regma", "regmb", "regmc"}

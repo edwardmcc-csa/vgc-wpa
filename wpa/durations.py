@@ -76,6 +76,12 @@ def showdown_for(fmt: str, showdown: Path | str) -> Path:
     return root if copy == FORMAT_COPIES["regma"] else root.parent / copy
 
 
+def built(fmt: str, showdown: Path | str) -> bool:
+    """Week 20: whether `fmt`'s copy of Showdown's code is built (its dex
+    can be read). CI builds the June and M-C copies, not M-D's."""
+    return (showdown_for(fmt, showdown) / "dist" / "sim" / "dex.js").exists()
+
+
 ACTION = "action"  # set by a move or switch-in during the turn's actions
 AFTER_RESIDUAL = "after_residual"  # set after the turn's residual (e.g. a replacement)
 _PHASES = (ACTION, AFTER_RESIDUAL)
@@ -632,9 +638,12 @@ def _add(result: Durations, effect: TimedEffect) -> None:
 
 
 def load_all(showdown_dir: Path | str) -> dict[str, Durations]:
-    """The duration table for each format, keyed by format name."""
+    """The duration table for each format, keyed by format name. Week 20: a
+    format whose copy of Showdown's code is not built is left out (`built`)."""
     out = {}
     for fmt, mod in FORMAT_MODS.items():
+        if not built(fmt, showdown_dir):
+            continue
         out[fmt] = _load(showdown_for(fmt, showdown_dir), mod)
         out[fmt].copy = FORMAT_COPIES[fmt]
     return out
