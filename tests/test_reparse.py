@@ -82,3 +82,19 @@ def test_bo3_fields_populated_throughout_a_sample(executor, tmp_path):
     # log is missing from the corpus (documented in BattleState's own
     # docstring) - not expected in a random 20-battle sample this small,
     # but not asserted to zero either, since it's a documented real gap.
+
+
+MD_SPECIAL_ORDER = (
+    Path(__file__).parent / "fixtures" / "md_games" / "special_order_battle.json"
+)
+
+
+def test_a_reg_md_game_with_mega_tatsugiri_is_read(executor, tmp_path):
+    """Week 20: the first M-D re-parse lost 163 of its 3,898 sides to Mega
+    Tatsugiri's Special Order, an ability the fork's list
+    (`data/abilities.json`) did not have; it is added at the end, so every
+    other ability keeps its place."""
+    abilities = json.loads(Path("data/abilities.json").read_text(encoding="utf-8"))
+    assert abilities[321] == "persistent" and "specialorder" in abilities[322:]
+    stats = process_logs_dict(_load(MD_SPECIAL_ORDER), executor, tmp_path)
+    assert stats.succeeded == stats.attempted == 2
