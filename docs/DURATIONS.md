@@ -2,7 +2,7 @@
 
 **Generated. Do not edit by hand.** Regenerate with `python -m wpa.durations --out docs/DURATIONS.md`; a test fails if this file differs from a fresh generation.
 
-Source: the pinned copies of Showdown's code, `pokemon-showdown` at `913da3602a3aa1db79f9fdc5d5222eaf8d39569d`; `pokemon-showdown-mc` at `7e743761cd13cdb361fc0f58eb5a866284894f5b`, read through Showdown's own mod inheritance by `scripts/dump_durations.js`. Every row gives the file and line the number comes from.
+Source: the pinned copies of Showdown's code, `pokemon-showdown` at `913da3602a3aa1db79f9fdc5d5222eaf8d39569d`; `pokemon-showdown-mc` at `7e743761cd13cdb361fc0f58eb5a866284894f5b`; `pokemon-showdown-md` at `992df22beea6b6338e2a3f939b4e1f00c7625109`, read through Showdown's own mod inheritance by `scripts/dump_durations.js`. Every row gives the file and line the number comes from.
 
 ## How to read the turn numbers
 
@@ -20,6 +20,7 @@ Source: the pinned copies of Showdown's code, `pokemon-showdown` at `913da3602a3
 | regma | `pokemon-showdown` | `championsregma` | `championsregma`, `champions` |
 | regmb | `pokemon-showdown` | `champions` | `champions` |
 | regmc | `pokemon-showdown-mc` | `champions` | `champions` |
+| regmd | `pokemon-showdown-md` | `champions` | `champions` |
 
 ## regma (`pokemon-showdown`, `championsregma`)
 
@@ -410,6 +411,146 @@ Source: the pinned copies of Showdown's code, `pokemon-showdown` at `913da3602a3
 | Wish | slotCondition | 2 | - | - | data/moves.ts:20924 |
 | Wonder Room | pseudoWeather | 5 | ability `persistent`: 7 (data/moves.ts:20984) | - | data/moves.ts:20982 |
 | Yawn | volatileStatus | 2 | - | - | data/moves.ts:21150 |
+
+### Counted effects (status and volatile counters)
+
+**par** (`par`, data/conditions.ts:23)
+
+- Chance 1/8 each attempt that the Pokemon cannot move (full paralysis). This is not a length.
+
+**slp** (`slp`, data/mods/champions/conditions.ts:23)
+
+- Starting count: 2: 1/3, 3: 2/3.
+- Chance it ends at each attempt, given it has not ended: 0, 1/3, 1.
+- With Early Bird the count drops by 2 per attempt: 1/3, 1.
+
+**frz** (`frz`, data/mods/champions/conditions.ts:43)
+
+- Starting count: 3: 1.
+- Chance it ends at each attempt, given it has not ended: 1/4, 1/4, 1.
+- Ends early with chance 1/4 each attempt.
+
+**tox** (`tox`, data/conditions.ts:141)
+
+- the poison count rises by one each residual (see the source).
+
+**confusion** (`confusion`, data/conditions.ts:174)
+
+- Starting count: 2: 1/4, 3: 1/4, 4: 1/4, 5: 1/4.
+- Starting count when caused by `axekick`: 3: 1/3, 4: 1/3, 5: 1/3.
+- Chance it ends at each attempt, given it has not ended: 0, 1/4, 1/3, 1/2, 1.
+- Chance 33/100 each attempt that the Pokemon hits itself instead of moving. This is not a length.
+
+
+## regmd (`pokemon-showdown-md`, `champions`)
+
+### Timed effects
+
+| Effect | Attached as | Turns | Modifiers | Ordering | Source |
+|---|---|---|---|---|---|
+| Ally Switch | - | 2 | - | - | data/moves.ts:333 |
+| Aurora Veil | sideCondition | 5 | item `lightclay`: 8 (data/moves.ts:846) | - | data/moves.ts:844 |
+| Baneful Bunker | volatileStatus | 1 | - | - | data/moves.ts:1003 |
+| Beak Blast | - | 1 | - | - | data/moves.ts:1132 |
+| Bide | volatileStatus | 3 | - | - | data/moves.ts:1280 |
+| Bounce | - | 2 | - | - | data/moves.ts:1730 |
+| Burning Bulwark | volatileStatus | 1 | - | - | data/moves.ts:2041 |
+| Chilly Reception | weather | 1 | - | - | data/moves.ts:2414 |
+| Counter | - | 1 | - | - | data/moves.ts:3011 |
+| Crafty Shield | sideCondition | 1 | - | - | data/moves.ts:3161 |
+| DeltaStream | weather | 0 | - | - | data/conditions.ts:736 |
+| DesolateLand | weather | 0 | - | - | data/conditions.ts:599 |
+| Dig | - | 2 | - | - | data/moves.ts:3612 |
+| Disable | volatileStatus | 5 | - | -1 if `this.queue.willMove(pokemon) || pokemon === this.activePokemon && this.activeMove && !this.activeMove.isExternal` (data/moves.ts:3678) | data/moves.ts:3670 |
+| Dive | - | 2 | - | - | data/moves.ts:3781 |
+| Echoed Voice | - | 2 | - | - | data/moves.ts:4430 |
+| Electric Terrain | terrain | 5 | item `terrainextender`: 8 (data/moves.ts:4517) | - | data/moves.ts:4515 |
+| Electrify | volatileStatus | 1 | - | - | data/moves.ts:4577 |
+| Embargo | volatileStatus | 5 | - | - | data/moves.ts:4697 |
+| Encore | volatileStatus | 3 | - | +1 if `!action   [where action = this.queue.willMove(target)]` (data/mods/champions/moves.ts:308) | data/moves.ts:4741 |
+| Endure | volatileStatus | 1 | - | - | data/moves.ts:4829 |
+| Fairy Lock | pseudoWeather | 2 | - | - | data/moves.ts:5067 |
+| Fire Pledge | - | 4 | - | - | data/moves.ts:5429 |
+| flinch | - | 1 | - | - | data/conditions.ts:200 |
+| Fly | - | 2 | - | - | data/moves.ts:5924 |
+| Focus Punch | - | 1 | - | - | data/moves.ts:6028 |
+| Follow Me | volatileStatus | 1 | - | - | data/moves.ts:6059 |
+| Fury Cutter | - | 2 | - | - | data/moves.ts:6329 |
+| futuremove | slotCondition | 3 | - | - | data/conditions.ts:384 |
+| G-Max Cannonade | - | 4 | - | - | data/moves.ts:6759 |
+| G-Max Vine Lash | - | 4 | - | - | data/moves.ts:7389 |
+| G-Max Volcalith | - | 4 | - | - | data/moves.ts:7427 |
+| G-Max Wildfire | - | 4 | - | - | data/moves.ts:7487 |
+| gem | - | 1 | - | - | data/conditions.ts:469 |
+| Grass Pledge | - | 4 | - | - | data/moves.ts:7628 |
+| Grassy Terrain | terrain | 5 | item `terrainextender`: 8 (data/moves.ts:7693) | - | data/moves.ts:7691 |
+| Gravity | pseudoWeather | 5 | ability `persistent`: 7 (data/moves.ts:7773) | - | data/moves.ts:7771 |
+| Hail | weather | 5 | item `icyrock`: 8 (data/conditions.ts:675) | - | data/conditions.ts:673 |
+| Heal Block | volatileStatus | 5 | trigger `Psychic Noise`: 2 (data/moves.ts:8293); ability `persistent`: 7 (data/moves.ts:8296) | - | data/moves.ts:8291 |
+| Helping Hand | volatileStatus | 1 | - | - | data/moves.ts:8593 |
+| Ice Ball | - | 1 | - | - | data/moves.ts:9290 |
+| Ion Deluge | pseudoWeather | 1 | - | - | data/moves.ts:9692 |
+| King's Shield | volatileStatus | 1 | - | - | data/moves.ts:9931 |
+| Laser Focus | volatileStatus | 2 | - | - | data/moves.ts:10031 |
+| Light Screen | sideCondition | 5 | item `lightclay`: 8 (data/moves.ts:10335) | - | data/moves.ts:10333 |
+| Lock-On | - | 2 | - | - | data/moves.ts:10419 |
+| lockedmove | - | 2 | - | - | data/conditions.ts:256 |
+| Lucky Chant | sideCondition | 5 | - | - | data/moves.ts:10520 |
+| Magic Coat | volatileStatus | 1 | - | - | data/moves.ts:10710 |
+| Magic Room | pseudoWeather | 5 | ability `persistent`: 7 (data/moves.ts:10774) | - | data/moves.ts:10772 |
+| Magnet Rise | volatileStatus | 5 | - | - | data/moves.ts:10880 |
+| Mat Block | sideCondition | 1 | - | - | data/moves.ts:11010 |
+| Max Guard | volatileStatus | 1 | - | - | data/moves.ts:11183 |
+| Me First | - | 1 | - | - | data/moves.ts:11564 |
+| Micle Berry | - | 2 | - | - | data/items.ts:4110 |
+| Mirror Coat | - | 1 | - | - | data/moves.ts:12014 |
+| Mist | sideCondition | 5 | - | - | data/moves.ts:12092 |
+| Misty Terrain | terrain | 5 | item `terrainextender`: 8 (data/moves.ts:12175) | - | data/moves.ts:12173 |
+| Mud Sport | pseudoWeather | 5 | - | - | data/moves.ts:12477 |
+| mustrecharge | - | 2 | - | - | data/conditions.ts:366 |
+| Obstruct | volatileStatus | 1 | - | - | data/moves.ts:12897 |
+| partiallytrapped | - | random 5-6 | item `gripclaw`: 8 (data/conditions.ts:226) | - | data/conditions.ts:224 |
+| Perish Song | - | 4 | - | - | data/moves.ts:13267 |
+| Phantom Force | - | 2 | - | - | data/moves.ts:13334 |
+| Powder | volatileStatus | 1 | - | - | data/moves.ts:13676 |
+| PrimordialSea | weather | 0 | - | - | data/conditions.ts:521 |
+| Protect | volatileStatus | 1 | - | - | data/moves.ts:13984 |
+| Psychic Terrain | terrain | 5 | item `terrainextender`: 8 (data/moves.ts:14114) | - | data/moves.ts:14112 |
+| Pursuit | - | 1 | - | - | data/moves.ts:14402 |
+| Quick Guard | sideCondition | 1 | - | - | data/moves.ts:14511 |
+| Rage Powder | volatileStatus | 1 | - | - | data/moves.ts:14617 |
+| RainDance | weather | 5 | item `damprock`: 8 (data/conditions.ts:485) | - | data/conditions.ts:483 |
+| Reflect | sideCondition | 5 | item `lightclay`: 8 (data/moves.ts:14860) | - | data/moves.ts:14858 |
+| Revival Blessing | slotCondition | 1 | - | - | data/moves.ts:15136 |
+| Rollout | - | 1 | - | - | data/moves.ts:15415 |
+| rolloutstorage | - | 2 | - | - | data/conditions.ts:949 |
+| Roost | - | 1 | - | - | data/moves.ts:15446 |
+| Safeguard | sideCondition | 5 | ability `persistent`: 7 (data/moves.ts:15592) | - | data/moves.ts:15590 |
+| Sandstorm | weather | 5 | item `smoothrock`: 8 (data/conditions.ts:637) | - | data/conditions.ts:635 |
+| Shadow Force | - | 2 | - | - | data/moves.ts:16099 |
+| Shell Trap | - | 1 | - | - | data/moves.ts:16301 |
+| Silk Trap | volatileStatus | 1 | - | - | data/moves.ts:16427 |
+| Sky Drop | - | 2 | - | - | data/moves.ts:16742 |
+| Snatch | volatileStatus | 1 | - | - | data/moves.ts:17120 |
+| Snowscape | weather | 5 | item `icyrock`: 8 (data/conditions.ts:705) | - | data/conditions.ts:703 |
+| Spiky Shield | volatileStatus | 1 | - | - | data/moves.ts:17557 |
+| Spotlight | volatileStatus | 1 | - | - | data/moves.ts:17785 |
+| stall | - | 2 | - | - | data/conditions.ts:446 |
+| SunnyDay | weather | 5 | item `heatrock`: 8 (data/conditions.ts:555) | - | data/conditions.ts:553 |
+| Syrup Bomb | - | 4 | - | - | data/moves.ts:18779 |
+| Tailwind | sideCondition | 4 | ability `persistent`: 6 (data/moves.ts:18895) | - | data/moves.ts:18893 |
+| Taunt | volatileStatus | 3 | - | +1 if `target.activeTurns && !this.queue.willMove(target)` (data/moves.ts:18995) | data/moves.ts:18992 |
+| Telekinesis | volatileStatus | 3 | - | - | data/moves.ts:19141 |
+| Throat Chop | - | 2 | - | - | data/moves.ts:19406 |
+| Trick Room | pseudoWeather | 5 | ability `persistent`: 7 (data/moves.ts:19960) | - | data/moves.ts:19958 |
+| twoturnmove | - | 2 | - | - | data/conditions.ts:290 |
+| Uproar | - | 3 | - | - | data/moves.ts:20239 |
+| Water Pledge | - | 4 | - | - | data/moves.ts:20572 |
+| Water Sport | pseudoWeather | 5 | - | - | data/moves.ts:20646 |
+| Wide Guard | sideCondition | 1 | - | - | data/moves.ts:20832 |
+| Wish | slotCondition | 2 | - | - | data/moves.ts:20935 |
+| Wonder Room | pseudoWeather | 5 | ability `persistent`: 7 (data/moves.ts:20995) | - | data/moves.ts:20993 |
+| Yawn | volatileStatus | 2 | - | - | data/moves.ts:21161 |
 
 ### Counted effects (status and volatile counters)
 

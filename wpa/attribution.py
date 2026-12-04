@@ -43,7 +43,12 @@ from wpa.choices import Action, joint
 Joint = tuple[Action, ...]
 Mix = list[tuple[Joint, float]]
 REPLAY = "https://replay.pokemonshowdown.com/"
-FORMAT_NAMES = {"regma": "Reg M-A", "regmb": "Reg M-B", "regmc": "Reg M-C"}
+FORMAT_NAMES = {
+    "regma": "Reg M-A",
+    "regmb": "Reg M-B",
+    "regmc": "Reg M-C",
+    "regmd": "Reg M-D",
+}
 
 
 # --------------------------------------------------------------------------

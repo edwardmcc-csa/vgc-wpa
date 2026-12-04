@@ -357,8 +357,36 @@ def test_reg_m_c_has_its_own_dex_with_the_new_megas():
     """Week 14: Reg M-C reads the November copy of Showdown's code; Garchomp's
     Z Mega is in it and not in Reg M-A's."""
     dexes = S.load_dexes(ROOT / "pokemon-showdown")
-    assert set(dexes) == {"regma", "regmb", "regmc"}
+    assert {"regma", "regmb", "regmc"} <= set(dexes)
     z = dexes["regmc"].species["garchompmegaz"]
     assert z["types"] == ["Dragon"] and z["baseStats"]["spe"] == 151
     assert "lucariomegaz" in dexes["regmc"].species
     assert dexes["regmc"].abilities["auraguard"]["name"] == "Aura Guard"
+
+
+@pytest.mark.skipif(
+    shutil.which("node") is None
+    or not (ROOT / "pokemon-showdown-md" / "dist" / "sim" / "dex.js").exists(),
+    reason="needs Node and the built Reg M-D copy of Showdown's code",
+)
+def test_reg_m_d_has_its_own_dex_with_its_pokemon_and_rules():
+    """Week 20 (DEFINITIONS revision 16): Reg M-D reads the December copy.
+    Mega Tatsugiri has Special Order there; Rock Slide is 95% accurate with a
+    20% flinch in M-D and stays 90% and 30% in M-C's November copy."""
+    dexes = S.load_dexes(ROOT / "pokemon-showdown")
+    assert set(dexes) == {"regma", "regmb", "regmc", "regmd"}
+    md, mc = dexes["regmd"], dexes["regmc"]
+    assert md.species["tatsugiricurlymega"]["abilities"]["0"] == "Special Order"
+    assert md.abilities["specialorder"]["name"] == "Special Order"
+    assert "rockslide" in md.moves and "rockslide" in mc.moves
+    from wpa.durations import FORMAT_MODS, showdown_for
+    from wpa.resolver import load_moves
+
+    def rock_slide(fmt: str) -> dict:
+        copy = showdown_for(fmt, ROOT / "pokemon-showdown")
+        return load_moves(copy, FORMAT_MODS[fmt])["rockslide"]
+
+    md_slide, mc_slide = rock_slide("regmd"), rock_slide("regmc")
+    assert md_slide["accuracy"] == 95 and mc_slide["accuracy"] == 90
+    assert md_slide["secondaries"][0]["chance"] == 20  # the flinch, 30 before
+    assert mc_slide["secondaries"][0]["chance"] == 30

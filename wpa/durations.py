@@ -44,11 +44,13 @@ FORMAT_MODS: dict[str, str] = {
     "regma": "championsregma",
     "regmb": "champions",
     "regmc": "champions",
+    "regmd": "champions",  # DEFINITIONS revision 16: the December copy
 }
 FORMAT_COPIES: dict[str, str] = {
     "regma": "pokemon-showdown",
     "regmb": "pokemon-showdown",
     "regmc": "pokemon-showdown-mc",
+    "regmd": "pokemon-showdown-md",
 }
 
 

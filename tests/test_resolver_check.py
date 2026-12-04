@@ -541,11 +541,11 @@ def test_the_logs_can_come_from_more_than_one_folder(tmp_path):
 
 def test_without_win_models_the_check_still_gets_every_format():
     """The check needs no win model (a constant stands in): every format,
-    Reg M-C too, before its models exist."""
+    Reg M-C and M-D too, before their models exist."""
     from wpa import attribution as A
 
     got = A.wp_models(None, "ABCDEFGHIJ", model=lambda m, f, g: f)
-    assert got == {"regma": "regma", "regmb": "regmb", "regmc": "regmc"}
+    assert got == {f: f for f in ("regma", "regmb", "regmc", "regmd")}
 
 
 def test_a_turn_says_whether_the_cap_coarsened_its_boards():

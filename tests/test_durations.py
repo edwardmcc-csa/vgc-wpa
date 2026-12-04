@@ -23,15 +23,15 @@ from wpa import durations as D
 
 ROOT = Path(__file__).resolve().parent.parent
 SHOWDOWN = ROOT / "pokemon-showdown"
-FORMATS = ("regma", "regmb", "regmc")  # Reg M-C: revision 12, Week 14
+FORMATS = ("regma", "regmb", "regmc", "regmd")  # M-C: rev 12; M-D: rev 16
 
 needs_showdown = pytest.mark.skipif(
     shutil.which("node") is None
     or not all(
         (ROOT / copy / "dist" / "sim" / "dex.js").exists()
-        for copy in ("pokemon-showdown", "pokemon-showdown-mc")
+        for copy in ("pokemon-showdown", "pokemon-showdown-mc", "pokemon-showdown-md")
     ),
-    reason="needs Node and both built copies of Showdown's code",
+    reason="needs Node and every built copy of Showdown's code",
 )
 
 
@@ -51,6 +51,7 @@ def test_format_to_mod_mapping_matches_showdown_config():
         ("regma", "Reg M-A"),
         ("regmb", "Reg M-B"),
         ("regmc", "Reg M-C"),
+        ("regmd", "Reg M-D"),
     ):
         copy = D.showdown_for(fmt, SHOWDOWN)
         text = (copy / "config" / "formats.ts").read_text(encoding="utf-8")
@@ -367,9 +368,13 @@ def test_each_format_reads_its_own_copy_of_showdowns_code():
     assert D.showdown_for("regmb", SHOWDOWN) == SHOWDOWN
     assert D.showdown_for("regmc", SHOWDOWN) == ROOT / "pokemon-showdown-mc"
     assert D.FORMAT_MODS["regmc"] == "champions"
+    # revision 16: M-D from the December copy, beside the other two
+    assert D.showdown_for("regmd", SHOWDOWN) == ROOT / "pokemon-showdown-md"
+    assert D.FORMAT_MODS["regmd"] == "champions"
 
 
 @needs_showdown
 def test_the_reg_m_c_table_comes_from_the_november_copy(data):
     assert data["regmc"].copy == "pokemon-showdown-mc"
+    assert data["regmd"].copy == "pokemon-showdown-md"
     assert {data[f].copy for f in ("regma", "regmb")} == {"pokemon-showdown"}

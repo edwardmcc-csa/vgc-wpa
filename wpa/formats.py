@@ -29,6 +29,7 @@ from pathlib import Path
 FORMAT_MA = "regma"
 FORMAT_MB = "regmb"
 FORMAT_MC = "regmc"
+FORMAT_MD = "regmd"  # DEFINITIONS revision 16 (PO, 3 Dec 2026)
 KIND_SINGLE = "single"
 KIND_BO3 = "bo3"
 
@@ -41,6 +42,8 @@ LOG_NAMES: dict[str, tuple[str, str]] = {
     "gen9championsvgc2026regmbbo3": (FORMAT_MB, KIND_BO3),
     "gen9championsvgc2026regmc": (FORMAT_MC, KIND_SINGLE),
     "gen9championsvgc2026regmcbo3": (FORMAT_MC, KIND_BO3),
+    "gen9championsvgc2026regmd": (FORMAT_MD, KIND_SINGLE),
+    "gen9championsvgc2026regmdbo3": (FORMAT_MD, KIND_BO3),
 }
 
 
@@ -63,7 +66,8 @@ def _lookup(tag: str) -> tuple[str, str]:
 
 
 def format_of(tag: str) -> str:
-    """The format ('regma', 'regmb' or 'regmc') a battle tag or set id belongs to."""
+    """The format ('regma', 'regmb', 'regmc' or 'regmd') a battle tag or set id
+    belongs to."""
     return _lookup(tag)[0]
 
 
