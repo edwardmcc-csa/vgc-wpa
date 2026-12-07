@@ -538,3 +538,17 @@ def test_the_pick_advice_shows_your_nicknames():
     text = AD.advice_text(adv, log)
     assert "pick Nite and Gholdengo (they lead)" in text  # Nite is the Dragonite
     assert "the numbers for it are rough" in text
+
+
+def test_every_regulation_played_has_a_team_preview_tier():
+    # Week 20: Reg M-D's team preview failed in every game of the team choice
+    # (KeyError 'regmd'), so both sides brought their first four as listed
+    from wpa.durations import FORMAT_COPIES
+
+    assert set(FORMAT_COPIES) <= set(AD.TIERS)
+
+
+def test_team_preview_on_reg_md():
+    tag, log = AD.preview_log(TEAM, THEIRS, "regmd", now=1781792080)
+    assert "|tier|[Gen 9 Champions] VGC 2026 Reg M-D" in log.split("\n")
+    assert RP.format_for(tag, log) == "regmd"

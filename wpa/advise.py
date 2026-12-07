@@ -1819,6 +1819,7 @@ TIERS = {
     "regma": "[Gen 9 Champions] VGC 2026 Reg M-A",
     "regmb": "[Gen 9 Champions] VGC 2026 Reg M-B",
     "regmc": "[Gen 9 Champions] VGC 2026 Reg M-C",
+    "regmd": "[Gen 9 Champions] VGC 2026 Reg M-D",
 }
 
 
