@@ -204,7 +204,10 @@ function answer(req) {
   const defender = mon(req.defender, false);
   const moveName = named(gen.moves, req.move, 'move');
   const moveId = toID(moveName);
-  if (FIXED[moveId] || RETURNED.has(moveId)) {
+  // Week 20: Beat Up with its hits' power worked out by the caller (the
+  // engine's `_beat_up_power`): one hit of that power
+  const beatUp = moveId === 'beatup' && req.bp > 0;
+  if (FIXED[moveId] || (RETURNED.has(moveId) && !beatUp)) {
     const m = new Move(gen, moveName);
     const known = !RETURNED.has(moveId);
     const d = !known || immune(m, attacker, defender) ? 0 : FIXED[moveId](attacker, defender);
@@ -231,7 +234,22 @@ function answer(req) {
   // Week 20: M-D's calculator reads Flash Fire's boost from the field, the
   // release from the attacker (`ability_on`); both are given
   if (attacker.abilityOn && attacker.hasAbility('Flash Fire')) f.attackerSide.isFireBoost = true;
-  const result = calculate(gen, attacker, defender, move, f);
+  let result = calculate(gen, attacker, defender, move, f);
+  // Week 20: Payback's power comes from the engine, by the turn's real order
+  // (`Resolver._turn_order`); the calculator doubles a power it is given when
+  // its own guess from Speed says the user moves last, so it is asked again
+  // with half
+  if (moveId === 'payback' && req.bp && result.rawDesc.moveBP > req.bp) {
+    const given = options.overrides.basePower;
+    const half = {...options, overrides: {...options.overrides, basePower: given / 2}};
+    result = calculate(
+      gen,
+      mon(req.attacker, true),
+      mon(req.defender, false),
+      new Move(gen, moveName, half),
+      field(req.field),
+    );
+  }
   const several = Array.isArray(result.damage) && Array.isArray(result.damage[0]);
   return {
     rolls: totals(result.damage).map(after),

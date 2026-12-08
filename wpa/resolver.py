@@ -651,6 +651,8 @@ class _World:
                 m.get("commanded", -1),
                 m.get("slowstart", 0),
                 m.get("bonded", 0),
+                m.get("rest_sleep", 0),
+                m.get("healingwish", 0),
             )
             for r in ROLES
             for m in self.sides[r]
@@ -845,6 +847,9 @@ class Resolver:
         self._hits: dict = {}  # hit distributions by what changes them
         self._spe: dict = {}
         self.dropped = 0.0  # chance dropped by `prune` in the last resolve
+        # Week 20: within `resolve`, the turn's moves (who still has to move)
+        self._pending: dict[tuple[str, int], str] = {}
+        self._in_turn = False
 
     # ------------------------------------------------------------------ facts
 
@@ -950,6 +955,19 @@ class Resolver:
         """Every board the turn can end on, with its chance. `stop` (Week 18):
         looked at as the boards are worked out; once it says so, `Stopped` is
         raised and nothing is returned (one pair can take many seconds)."""
+        self._in_turn = True  # Week 20: the turn's real order is known
+        try:
+            return self._resolve(sides, fld, actions, stop)
+        finally:
+            self._in_turn = False
+
+    def _resolve(
+        self,
+        sides: Mapping[str, Sequence[Mapping]],
+        fld: Field,
+        actions: Mapping[str, Sequence[Action]],
+        stop: Callable[[], bool] | None = None,
+    ) -> list[Outcome]:
         self.coarsest = self.resolution or 0.0
         self._pending = {
             (r, a.user): a.move
@@ -1272,6 +1290,12 @@ class Resolver:
         n.pop("sub", None)
         if "slot" in o:  # it comes in where the other was (Week 13)
             n["slot"] = o.pop("slot")
+        if o.pop("healingwish", None) and n["hp_fraction"] > 0:
+            # Week 20: the one that comes in where Healing Wish was used: full
+            # hit points and no status (one not yet seen comes in full anyway)
+            n.update(hp_fraction=1.0, status="")
+            for k in ("slp_n", "frz_n", "tox_n", "rest_sleep"):
+                n.pop(k, None)
         if n["hp_fraction"] <= 0:
             n["hp_fraction"] = 1.0  # first time in
         n.update(active=True, boosts={}, moved=False, last_move="", protect_streak=0)
@@ -1732,6 +1756,8 @@ class Resolver:
             if self.ability(role, a.user, st) == "earlybird":
                 n = 2 * n
             free = SLEEP_WAKE.get(n, 1.0)
+            if st.get("rest_sleep"):  # Week 20: Rest's sleep is three tries
+                free = 1.0 if n >= 3 else 0.0
             if self.move(a.move).get("sleepUsable"):
                 w.partial.add("sleep talk")
         else:
@@ -1749,6 +1775,7 @@ class Resolver:
             x = go.sides[role][a.user]
             x["status"] = ""
             x.pop(status + "_n", None)
+            x.pop("rest_sleep", None)
             if (role, a.user) in go.flinched:
                 self._stopped(go, role, a.user)
                 out.append(go)
@@ -2055,6 +2082,8 @@ class Resolver:
             return [who]
         if tgt["fainted"] or not tgt["active"] or tgt.get("commanding"):
             return []
+        if who == (role, a.user) and kind in ("adjacentAlly", "any", "normal"):
+            return []  # aimed at its own place (after Ally Switch): it fails
         return [who]
 
     def _redirectable(self, w: _World, role: str, a: Action, red) -> bool:
@@ -2317,6 +2346,12 @@ class Resolver:
             return [w]
         if mv == "revivalblessing":
             return self._revive(w, role)
+        if mv == "acupressure":
+            return self._acupressure(w, role, a)
+        if mv == "rest":
+            return self._rest(w, role, a.user)
+        if mv == "healingwish":
+            return self._healing_wish(w, role, a.user)
         if mv == "courtchange":  # the two sides' conditions trade places
             w.fld.sides = {"p1": w.fld.sides["p2"], "p2": w.fld.sides["p1"]}
             return [w]
@@ -2351,6 +2386,7 @@ class Resolver:
             or mv in ABILITY_MOVES
             or mv in ("powerswap", "curse")
             or vol == "healblock"
+            or mv in ("painsplit", "doodle", "defog")  # Week 20
         )
         if not handled:
             w.partial.add(f"move:{mv}")
@@ -2431,6 +2467,12 @@ class Resolver:
                     self._power_swap(hit, (role, a.user), tgt)
                 if mv == "curse":
                     self._curse(hit, role, a, tgt)
+                if mv == "painsplit":
+                    self._pain_split(hit, (role, a.user), tgt)
+                if mv == "doodle":
+                    self._doodle(hit, role, tgt)
+                if mv == "defog":
+                    self._defog(hit, role, tgt)
                 if vol == "healblock":
                     hit.sides[tgt[0]][tgt[1]]["healblock"] = 1
                 if drops and not self._drop(hit, tgt, drops):
@@ -2460,6 +2502,108 @@ class Resolver:
                 for x in (self._drag(b, targets[0], mold) if targets else [b])
             ]
         return out
+
+    def _acupressure(self, w: _World, role: str, a: Action) -> list[_World]:
+        """Acupressure (Week 20): +2 to one stat at random of those below +6,
+        on the user or its ally; it fails if none is."""
+        j = a.target[1] if a.target and a.target[0] == "ally" else a.user
+        x = w.sides[role][j]
+        if x["fainted"] or not x["active"]:
+            return [w]
+        stats = [
+            k
+            for k in ("atk", "def", "spa", "spd", "spe", "accuracy", "evasion")
+            if (x.get("boosts") or {}).get(k, 0) < 6
+        ]
+        if not stats:
+            return [w]
+        out = []
+        for n, k in enumerate(stats):
+            b = w if n == len(stats) - 1 else w.clone(w.p / len(stats))
+            self._boost(b.sides[role][j], {k: 2})
+            out.append(b)
+        w.p /= len(stats)
+        return out
+
+    def _rest(self, w: _World, role: str, idx: int) -> list[_World]:
+        """Rest (Week 20): full hit points and asleep for two tries, waking on
+        the third (Showdown's time 3), its old status gone; it fails asleep
+        already, at full hit points, or where sleep cannot be had."""
+        st = w.sides[role][idx]
+        ab = self.ability(role, idx, st)
+        if (
+            st["status"] == "slp"
+            or st["hp_fraction"] >= 1.0
+            or ab in NO_STATUS
+            or ab in STATUS_ABILITY_IMMUNE.get("slp", set())
+            or (ab == "leafguard" and w.fld.weather in ("sunnyday", "desolateland"))
+            or self._ally_has(w, role, idx, {"sweetveil"})
+            or w.fld.terrain in ("electricterrain", "mistyterrain")
+        ):
+            return [w]
+        st.update(status="slp", hp_fraction=1.0, rest_sleep=1)
+        for k in ("slp_n", "frz_n", "tox_n", "drowsy"):
+            st.pop(k, None)
+        return [w]
+
+    def _healing_wish(self, w: _World, role: str, idx: int) -> list[_World]:
+        """Healing Wish (Week 20): the user faints, and the one that comes in
+        where it was has its hit points and status back (`_switch`); it fails
+        with no Pokemon left to come in."""
+        if not any(not x["active"] and not x["fainted"] for x in w.sides[role]):
+            return [w]
+        w.sides[role][idx]["healingwish"] = 1
+        self._faint(w, (role, idx))
+        return [w]
+
+    def _pain_split(self, w: _World, user, tgt) -> None:
+        """Pain Split (Week 20): both to the average of their hit points (each
+        no more than its own most)."""
+        me, you = w.sides[user[0]][user[1]], w.sides[tgt[0]][tgt[1]]
+        if you["fainted"]:
+            return
+        m1, m2 = self.max_hp(*user), self.max_hp(*tgt)
+        h1, h2 = round(me["hp_fraction"] * m1), round(you["hp_fraction"] * m2)
+        avg = (h1 + h2) // 2 or 1
+        me["hp_fraction"] = min(avg, m1) / m1
+        you["hp_fraction"] = min(avg, m2) / m2
+
+    def _doodle(self, w: _World, role: str, tgt) -> None:
+        """Doodle (Week 20): the user and its ally take the target's ability
+        (not one Role Play cannot copy; not where theirs cannot be changed)."""
+        x = w.sides[tgt[0]][tgt[1]]
+        if x["fainted"]:
+            return
+        theirs = self.ability(tgt[0], tgt[1], x)
+
+        def flags(ab: str) -> dict:
+            return (self.dex.abilities.get(ab) or {}).get("flags") or {}
+
+        if flags(theirs).get("failroleplay"):
+            return
+        for j, me in enumerate(w.sides[role]):
+            if not me["active"] or me["fainted"]:
+                continue
+            mine = self.ability(role, j, me)
+            if mine == theirs or flags(mine).get("cantsuppress"):
+                continue
+            me["ability"] = theirs
+            self._on_entry(w, role, j)
+
+    def _defog(self, w: _World, role: str, tgt) -> None:
+        """Defog (Week 20): the target's evasion -1 (not through a substitute);
+        the target's side loses its screens, Safeguard, Mist and hazards, the
+        user's side its hazards; and the terrain ends."""
+        x = w.sides[tgt[0]][tgt[1]]
+        if not x.get("sub") and not x["fainted"]:
+            self._drop(w, tgt, {"evasion": -1})
+        theirs, mine = w.fld.sides[tgt[0]], w.fld.sides[role]
+        for k in ("reflect", "lightscreen", "auroraveil", "safeguard", "mist"):
+            theirs.pop(k, None)
+        for k in HAZARDS:
+            theirs.pop(k, None)
+            mine.pop(k, None)
+        w.fld.terrain, w.fld.terrain_left = "", 0
 
     def _revive(self, w: _World, role: str) -> list[_World]:
         """Revival Blessing (Week 14): a fainted Pokemon of the user's back with
@@ -2696,7 +2840,9 @@ class Resolver:
                 if who[1] in pair:
                     act = dataclasses.replace(act, target=("foe", pair[who[1]]))
             elif t is not None and r == role and t[0] == "ally" and t[1] in pair:
-                w.partial.add("ally switch: the ally's move aimed at it")
+                # Week 20: aimed at a place that is now the mover's own
+                # (`_targets_all`: it hits itself if the move can, else fails)
+                act = dataclasses.replace(act, target=("ally", act.user))
             out.append((r, act))
         return tuple(out)
 
@@ -2900,7 +3046,7 @@ class Resolver:
         if "safeguard" in w.fld.sides[tgt[0]]:
             return
         t["status"] = status
-        for k in ("slp_n", "frz_n", "tox_n", "drowsy"):
+        for k in ("slp_n", "frz_n", "tox_n", "drowsy", "rest_sleep"):
             t.pop(k, None)  # a new status: its counts start, and Yawn ends
 
     def _drop(self, w: _World, tgt, boosts: Mapping[str, int]) -> bool:
@@ -3135,16 +3281,15 @@ class Resolver:
         # Special Attack itself (calc's champions.ts). When the board has it
         # already (the action that charged it, or the turn after), it comes off
         # the request; before the move (a turn's start, in rain) it does not.
-        raised = a.move in CHARGE_RAISE and a.move in (
-            st.get("charging"),
-            st.get("charge_raised"),
-        )
+        raised, order, beat = self._by_turn(w, role, a, tgt)
         key = (
             role,
             a.user,
             tgt,
             a.move,
             raised,
+            tuple(sorted(order.items())),
+            beat,
             spread,
             crit,
             tuple(sorted(f.items())),
@@ -3177,6 +3322,14 @@ class Resolver:
             b["spa"] = max(-6, min(6, b.get("spa", 0) + back))
         if f.get("ability_on"):
             req["attacker"]["ability_on"] = True  # Flash Fire, Stakeout (Week 14)
+        if order.get("analytic") is True:
+            req["attacker"]["ability_on"] = True
+        elif order.get("analytic") is False:
+            req["attacker"]["ability"] = "runaway"  # no Analytic this time
+        if "payback" in order:
+            req["bp"] = order["payback"]
+        if beat:
+            req["bp"] = beat
         # Week 12: the types each has now, when changed (and always for a
         # Protean or Libero user: the calculator gives those STAB on any move)
         for side, s, who in (("attacker", st, (role, a.user)), ("defender", t, tgt)):
@@ -3190,6 +3343,69 @@ class Resolver:
                 req[side]["types"] = self.types(who[0], who[1], s)
         self._dmg[key] = self.calc.run([req])[0]
         return self._dmg[key]
+
+    def _by_turn(self, w: _World, role: str, a: Action, tgt) -> tuple:
+        """What a hit's damage depends on beyond the two Pokemon and the field
+        (Week 20): the charge's +1 on the board (Electro Shot, Meteor Beam), the
+        turn's order (`_turn_order`), Beat Up's power."""
+        st = w.sides[role][a.user]
+        raised = a.move in CHARGE_RAISE and a.move in (
+            st.get("charging"),
+            st.get("charge_raised"),
+        )
+        order = self._turn_order(w, role, a, tgt) if self._in_turn else {}
+        beat = self._beat_up_power(w, role, a.user) if a.move == "beatup" else 0
+        return raised, order, beat
+
+    def _turn_order(self, w: _World, role: str, a: Action, tgt) -> dict:
+        """Week 20: what the turn's real order decides, where the calculator
+        guesses from Speed alone (calc's turnOrder): Analytic (1.3 times when
+        no other Pokemon on the field has yet to move this turn) and Payback
+        (100 power when its target has moved and did not just come in, else
+        50), as Showdown's `queue.willMove`."""
+        pending = set()
+        for k in self._pending:
+            x = w.sides[k[0]][k[1]]
+            if k not in w.acted and x["active"] and not x["fainted"]:
+                pending.add(k)
+        out: dict = {}
+        st = w.sides[role][a.user]
+        if self.ability(role, a.user, st) == "analytic":
+            out["analytic"] = not (pending - {(role, a.user)})
+        if a.move == "payback":
+            newly = tgt in set(w.replaced.values())
+            out["payback"] = 50 if newly or tgt in pending else 100
+        return out
+
+    def _beat_up_power(self, w: _World, role: str, user: int) -> int:
+        """Beat Up (Week 20): a hit for the user and for each Pokemon of its side
+        in the game that has not fainted and has no status, each of 5 + its
+        species' base Attack / 10 power (Showdown's basePowerCallback). The
+        calculator is asked for one hit of their power together. Pokemon not
+        yet seen: as many as make four, at their average power."""
+        side = w.sides[role]
+
+        def power(j: int) -> int:
+            sp = self.dex.species.get(self.sheets[role][j].species) or {}
+            return 5 + int((sp.get("baseStats") or {}).get("atk", 0)) // 10
+
+        seen = [
+            j
+            for j, x in enumerate(side)
+            if x["active"] or x["fainted"] or x["hp_fraction"] > 0
+        ]
+        total = float(
+            sum(
+                power(j)
+                for j in seen
+                if j == user or (not side[j]["fainted"] and not side[j]["status"])
+            )
+        )
+        unseen = [j for j in range(len(side)) if j not in seen]
+        left = max(0, min(len(unseen), 4 - len(seen)))
+        if left:
+            total += left * sum(power(j) for j in unseen) / len(unseen)
+        return max(1, round(total))
 
     def _sheet_now(self, role: str, idx: int, st: Mapping) -> SheetMon:
         """Its sheet, with an ability changed in the game (Week 13); when
@@ -3241,11 +3457,15 @@ class Resolver:
         f, down = self._damage_field(w, role, a, tgt)
         st = w.sides[role][a.user]
         t = w.sides[tgt[0]][tgt[1]]
+        raised, order, beat = self._by_turn(w, role, a, tgt)
         return (
             role,
             a.user,
             tgt,
             a.move,
+            raised,
+            tuple(sorted(order.items())),
+            beat,
             spread,
             tuple(sorted(f.items())),
             _mon_key(st),

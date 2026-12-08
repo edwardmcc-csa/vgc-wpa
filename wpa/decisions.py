@@ -177,6 +177,10 @@ TRACKED = (
     # Week 20 (Reg M-D): Slow Start running; Battle Bond gone off (once a game)
     "slowstart",
     "bonded",
+    # Week 20: Rest's sleep (three tries); a Healing Wish waiting for the one
+    # that comes in where its user was
+    "rest_sleep",
+    "healingwish",
 )
 # the moves that bind (an eighth at each end of turn, for 4 or 5 turns)
 BINDING = {
@@ -470,6 +474,9 @@ class _Board:
             m.pop("frz_n", None)
             m.pop("tox_n", None)
             m.pop("drowsy", None)
+            m.pop("rest_sleep", None)
+            if t == "-status" and what == "slp" and "[from] move: Rest" in p[4:]:
+                m["rest_sleep"] = 1  # Week 20: two tries asleep, then awake
         elif t == "cant" and what in ("slp", "frz"):
             m[what + "_n"] = m.get(what + "_n", 0) + 1
         elif t == "-start" and what == "confusion":
@@ -636,6 +643,8 @@ class _Board:
             self.counts["choice_locked_used_its_move"] += 1
         m["moved"] = True
         m["last_move"] = move
+        if move == "healingwish" and not called:
+            m["healingwish"] = 1  # Week 20: for the one that comes in after
         if not called:
             m["rev_moves"].add(move)
         # its PP (Week 17): one for each use, a failed one too; none for a
@@ -689,6 +698,13 @@ class _Board:
             self._reveal(p)
         if len(p) > 2 and p[1] == "move":
             self._acted(p)
+        if len(p) > 2 and p[1] == "-fail":
+            hw = self._mon(p[2])
+            if hw is not None:
+                hw.pop("healingwish", None)  # Healing Wish failed: no faint
+        if len(p) > 3 and p[1] == "-heal" and "[from] move: Healing Wish" in p[4:]:
+            for x in self.mons.get(p[2][:2], []):
+                x.pop("healingwish", None)  # it has done its work
         if len(p) > 2 and p[1] == "-fail" and self._fakeout is not None:
             m, key = self._fakeout
             if self._mon(p[2]) is m:
@@ -798,8 +814,11 @@ class _Board:
                 m.update(moved=False, last_move="", protect_streak=0)
                 m.pop("perish", None)
                 m.pop("sub_up", None)
+                wish = m.get("healingwish")
                 for k in (*LEAVING, *TRACKED):
                     m.pop(k, None)
+                if wish:
+                    m["healingwish"] = wish  # it waits for the one that comes in
                 for s, v in self.slots[role].items():
                     if v == idx:
                         self.slots[role][s] = None
