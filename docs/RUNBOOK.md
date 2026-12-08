@@ -2156,9 +2156,10 @@ python -m wpa.features --split-logs logs_md --logs battle_logs_md --shards 16
 python -m wpa.resolver_check --add-sample regmd 300 --logs logs_md
 python -m wpa.resolver_check --report
 ```
-M-D's monthly usage statistics come out in January. Until then, the spreads
-of the opponents' Pokemon in M-D's games are the engine's default for each
-Pokemon's base stats.
+M-D's monthly usage statistics come out in January. Until then, M-D's games
+start from Reg M-C's latest month on file (October 2026), and Pokemon new in
+M-D from the default for their base stats (your decision of 4 Dec;
+`docs\SPREADS.md`).
 
 **M-D's own models** (section 28's runs with M-D's names; about 12 hours,
 `build\w20\w20_fits.cmd` does them all, into `build\w20\fits.log`):
@@ -2178,6 +2179,55 @@ python -m wpa.corpus_checks --raw battle_logs_md\logs_gen9championsvgc2026regmdb
 python -m wpa.attribution --fit-strength --spread-hits --models models_v4_avg --moves-dir build --workers 6 --logs logs_md --formats regmd --rating-bands 150 --strength-samples reports\strength_samples_md_rating.jsonl --strength-out models_v4\regmd\strength_by_rating.json
 ```
 The test split stays closed (`wpa.final_test` only with your approval).
+
+## 41. Week 20: the bot's team on Reg M-D, and the pilot there
+
+**The pool** (Task 3): the commonest teams of players rated 1300 or more in
+M-D's training games (your choice of 6 Dec: at 1500 or more there were only
+19 sides, as the ladder is young), each with the stat points players most
+often run:
+```
+python -m wpa.team_pool --logs logs_md --min-rating 1300 --top 40 --out build\w20\team_pool_raw_md.json
+python -m wpa.matches --format regmd --make-pool build\w20\team_pool_raw_md.json --pool reports\bot\pool_regmd.json
+```
+`wpa.team_pool` also prints how many training sides each rating cutoff gives.
+
+**The team choice** (section 31's tool on M-D, the M-D server on port 8000):
+round one plays each of the pool's 8 commonest teams 80 games against the
+engine with the pool's teams; round two plays round one's best four 200
+games each. For one team:
+```
+python -m wpa.matches --format regmd --pool reports\bot\pool_regmd.json --vs engine --team 1 --games 80 --workers 2 --cores 3 --mega-four --lead-turns --out reports\team_w20_md_r1 --logs battle_logs_bot\w20_md_r1
+```
+and the table, best first:
+```
+python -m wpa.matches --format regmd --pool reports\bot\pool_regmd.json --vs engine --table --out reports\team_w20_md_r1
+```
+`build\w20\w20_teams2.cmd` does both rounds (about two days), picking round
+two's four with `build\w20\top_teams.py`. The first try
+(`reports\team_w20_md`) is not used: Reg M-D was missing from team preview's
+list of formats, so every game's preview failed and both sides brought their
+first four as listed. The table now also finds run folders named with the
+bot's settings (`engine-team3-mega-leads-cores3`); before, it said "No
+candidate's games yet".
+
+**The pilot on M-D** (Task 4), as in section 32 with M-D's names:
+```
+python -m wpa.ladder --server showdown --name chasemunk --format regmd --team N --games 50 --mega-four --cores 6
+```
+Its folder is `reports\pilot_regmd`, and its opponent book
+`reports\opponent_book_regmd.json` starts empty. `build\w20\w20_pilot.cmd`
+waits for the team choice, adds the Fake Out fix below, takes round two's
+best team, plays 3 games on your own M-D ladder through the same code, then
+50 on Showdown's.
+
+**Fake Out after a flinch** (found in round one): a Pokemon that flinched,
+slept or was otherwise stopped from moving has had its first turn, as
+Showdown counts the try, so the Champions rules take Fake Out and First
+Impression off its choices. The engine now reads it so. If the engine's best
+play still has an action Showdown does not offer, the bot sends the engine's
+next best play that Showdown does, instead of a random choice for that
+place.
 
 ---
 
