@@ -27,6 +27,7 @@ import argparse
 import json
 import math
 import random
+import re
 import sys
 import time
 from collections import Counter
@@ -368,12 +369,14 @@ def round_robin(folder: Path, pool: Sequence[Mapping], vs: str) -> str:
     """The candidates' table (Week 18, Task 5): from each `<vs>-team<N>` run in
     `folder`, the bot's wins with team N, its 95% interval, best first. As in
     the summary, a game whose opponent's side stopped, or that crashed, is
-    left out."""
+    left out. A folder's name may carry the run's settings after the team's
+    number (`run_name`: engine-team3-mega-leads-cores3, Week 20)."""
     lines = []
     for run in sorted(Path(folder).glob(f"{vs}-team*")):
-        number = run.name[len(f"{vs}-team") :]
-        if not number.isdigit():
+        m = re.match(r"(\d+)(-|$)", run.name[len(f"{vs}-team") :])
+        if not m:
             continue
+        number = m.group(1)
         rows = [
             r
             for r in rows_of(run)

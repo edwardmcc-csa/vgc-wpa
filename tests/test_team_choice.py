@@ -89,6 +89,18 @@ def test_the_round_robin_table_ranks_the_candidates(tmp_path):
     assert "Mon4a" not in text
 
 
+def test_runs_named_with_their_settings_are_in_the_table(tmp_path):
+    # Week 20: the M-D rounds' folders carry the bot's settings
+    # (engine-team3-mega-leads-cores3), and the table found none of them
+    pool = [{"species": [f"Mon{i}a"], "count": 1} for i in range(40)]
+    _rows(tmp_path / "engine-team3-mega-leads-cores3", 3, [True] * 5 + [False] * 5)
+    _rows(tmp_path / "engine-teamx", 1, [True])  # not a team number: not here
+    text = M.round_robin(tmp_path, pool, "engine")
+    assert "Team 3: 5 of 10 (50%" in text
+    assert "Mon2a" in text
+    assert "Mon0a" not in text
+
+
 def test_a_game_whose_opponent_stopped_is_left_out_of_the_table(tmp_path):
     pool = [{"species": ["A"], "count": 1}] * 40
     _rows(tmp_path / "engine-team1", 1, [True, False])
