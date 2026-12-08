@@ -454,6 +454,10 @@ class _Board:
             return
         if t == "cant":
             m.pop("glaiverush", None)  # it tried to move: Glaive Rush is over
+            # Week 20: Showdown counts the try before flinch, sleep, paralysis
+            # and the rest stop it (`runMove`'s activeMoveActions), so its
+            # first turn is over: Champions then disables Fake Out
+            m["moved"] = True
             if what == "recharge":
                 m.pop("recharge", None)
         if t == "-damage":

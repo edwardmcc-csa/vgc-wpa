@@ -696,3 +696,17 @@ def test_a_substitute_already_up_holds_a_quarter_and_a_hit_one_some_of_it(
     left = {o.sides["p2"][0]["sub"]: o.prob for o in outs}
     assert set(left) == {round(full * f) for f in (0.25, 0.5, 0.75)}
     assert all(p == pytest.approx(1 / 3) for p in left.values())
+
+
+def test_a_pokemon_stopped_by_a_flinch_has_had_its_first_turn(dex, moves, calc):
+    # Week 20: Showdown counts the try before a flinch stops it (runMove's
+    # activeMoveActions), so the next turn its Fake Out is gone
+    acts = {
+        "p1": (Action(0, "move", move="earthquake"), Action(1, "move", move="protect")),
+        "p2": (
+            Action(0, "move", move="fakeout", target=("foe", 0)),
+            Action(1, "move", move="protect"),
+        ),
+    }
+    outs = resolver(dex, moves, calc).resolve(board(), R.Field(), acts)
+    assert outs and all(o.sides["p1"][0]["moved"] for o in outs)

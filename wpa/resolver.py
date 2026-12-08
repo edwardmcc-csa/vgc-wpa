@@ -1635,7 +1635,7 @@ class Resolver:
             return [w]
         st.pop("glaiverush", None)  # it ends as the Pokemon tries to move again
         if st.pop("recharge", None):  # Meteor Assault and the like (Week 14)
-            w.acted.add((role, a.user))
+            self._stopped(w, role, a.user)
             return [w]
         enc = st.get("encore")
         if enc and a.kind == "move" and a.move != enc:
@@ -1652,9 +1652,17 @@ class Resolver:
         if st["status"] in ("slp", "frz"):
             return self._asleep_or_frozen(w, role, a)
         if (role, a.user) in w.flinched:
-            w.acted.add((role, a.user))
+            self._stopped(w, role, a.user)
             return [w]
         return self._confused_then(w, role, a)
+
+    def _stopped(self, w: _World, role: str, idx: int) -> None:
+        """It tried to move and could not (recharging, asleep, frozen,
+        flinched, infatuated, paralysed, or hit itself in confusion). Showdown
+        counts the try (`runMove`'s activeMoveActions) before these stop it, so
+        its first turn is over: no Fake Out or First Impression after (Week 20)."""
+        w.acted.add((role, idx))
+        w.sides[role][idx]["moved"] = True
 
     def _requeued(self, w: _World, tail: tuple) -> tuple:
         """Encore in Champions (`data/mods/champions/moves.ts`) changes the
@@ -1728,7 +1736,7 @@ class Resolver:
         if free < 1:
             stay = w.clone(w.p * (1 - free)) if free > 0 else w
             stay.sides[role][a.user][status + "_n"] = n
-            stay.acted.add((role, a.user))
+            self._stopped(stay, role, a.user)
             out.append(stay)
         if free > 0:
             go = w
@@ -1737,7 +1745,7 @@ class Resolver:
             x["status"] = ""
             x.pop(status + "_n", None)
             if (role, a.user) in go.flinched:
-                go.acted.add((role, a.user))
+                self._stopped(go, role, a.user)
                 out.append(go)
             else:
                 out += self._confused_then(go, role, a)
@@ -1781,7 +1789,7 @@ class Resolver:
             return self._paralysed_then(w, role, a)
         stuck = w.clone(w.p / 2)
         w.p /= 2
-        stuck.acted.add((role, a.user))
+        self._stopped(stuck, role, a.user)
         return [stuck, *self._paralysed_then(w, role, a)]
 
     def _charm(self, w: _World, holder: tuple[str, int], other: tuple[str, int]):
@@ -1809,7 +1817,7 @@ class Resolver:
         if w.sides[role][a.user]["status"] == "par":
             stuck, go = w.clone(w.p * PARALYSED), w
             go.p *= 1 - PARALYSED
-            stuck.acted.add((role, a.user))
+            self._stopped(stuck, role, a.user)
             return [stuck, *self._use(go, role, a)]
         return self._use(w, role, a)
 
@@ -1818,7 +1826,7 @@ class Resolver:
         typeless physical hit with its own Attack and Defense and their stages,
         16 rolls; Focus Sash and Sturdy hold at full hit points."""
         st = w.sides[role][idx]
-        w.acted.add((role, idx))
+        self._stopped(w, role, idx)
         b = st.get("boosts") or {}
         key = ("confused", role, idx, b.get("atk", 0), b.get("def", 0))
         if key not in self._dmg:

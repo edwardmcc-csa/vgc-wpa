@@ -231,6 +231,46 @@ def test_a_choice_showdown_does_not_offer_is_never_sent():
     assert order.message in valid and "hypnosis" in why
 
 
+def test_a_best_play_showdown_does_not_offer_gives_way_to_the_next_best():
+    """Week 20: a Fake Out gone after a flinch was the engine's best play 10
+    times in the M-D team choice; its place got a random legal choice. Now
+    the engine's next best play that Showdown allows is sent."""
+    from wpa.durations import load_all
+
+    b, lines = _battle_until(4)
+    foes = B.foe_targets(_log(lines), "p1", load_all(Path("pokemon-showdown"))["regmc"])
+    bad = (
+        Action(1, "move", move="hypnosis", target=("foe", 4)),  # not its move
+        Action(0, "move", move="headsmash", target=("foe", 3)),
+    )
+    good = (
+        Action(0, "move", move="headsmash", target=("foe", 3)),
+        Action(1, "move", move="makeitrain"),
+    )
+    order, why, joint = B.order_from(
+        [(bad, 0.6, 0.2), (good, 0.5, 0.1)], b, IDENTS, foes
+    )
+    assert order is not None
+    assert order.message == "/choose move makeitrain, move headsmash 2"
+    assert joint == good
+    assert "hypnosis" in why and "next best" in why
+    # none Showdown allows: the best, its place filled at random, as before
+    valid = {o.message for o in B.legal_orders(b)}
+    order, why, joint = B.order_from([(bad, 0.6, 0.2)], b, IDENTS, foes)
+    assert order is not None
+    assert order.message in valid and joint == bad and "hypnosis" in why
+    # the best allowed: as order_for
+    order, why, joint = B.order_from(
+        [(good, 0.5, 0.1), (bad, 0.4, 0.1)], b, IDENTS, foes
+    )
+    assert order is not None
+    assert (order.message, why, joint) == (
+        "/choose move makeitrain, move headsmash 2",
+        "",
+        good,
+    )
+
+
 def test_a_forced_switch_sends_the_newcomer_and_passes_the_other_place():
     b, _ = _battle_until(3)  # Rillaboom fell in place a on turn 1
     pick = (Action(4, "switch", switch_to=1),)

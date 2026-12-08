@@ -49,7 +49,10 @@ def test_a_lead_has_not_moved_and_a_move_is_remembered_until_it_switches():
     s2 = at_turn_start(log(T1), 2)
     inci = mon(s2, "their", 0)
     assert inci["moved"] is True and inci["last_move"] == "fakeout"
-    assert mon(s2, "our", 0)["moved"] is False  # flinched: no move used
+    # flinched: it tried to move, and Showdown counts the try (`runMove`
+    # counts activeMoveActions before flinch, sleep and paralysis stop it), so
+    # Fake Out is gone (Champions disables it: Week 20, the M-D team choice)
+    assert mon(s2, "our", 0)["moved"] is True
     back = "|t:|2\n|switch|p2a: Rime|Rime, L50|100/100\n|move|p1b: Rock|Rock Slide|p2b: Fini"
     s3 = at_turn_start(log(T1, back), 3)
     assert (
@@ -96,3 +99,12 @@ def test_a_choice_item_received_by_trick_locks_from_the_next_move():
         mon(s, "our", 1)["item"] == "choicescarf"
         and mon(s, "our", 1)["last_move"] == ""
     )
+
+
+def test_a_pokemon_asleep_has_had_its_first_turn():
+    # Week 20: Rillaboom put to sleep as it came in, "cant slp" the next turn,
+    # then Fake Out was not among Showdown's choices
+    slept = "|t:|1\n|move|p1b: Rock|Rock Slide|p2a: Inci\n|cant|p2b: Fini|slp"
+    s2 = at_turn_start(log(slept), 2)
+    assert mon(s2, "their", 1)["moved"] is True
+    assert mon(s2, "their", 0)["moved"] is False  # Inci did nothing

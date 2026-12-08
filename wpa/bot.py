@@ -238,6 +238,32 @@ def _single(a, place: int, options: Sequence, foes, places, idents):
     return None
 
 
+MISMATCHED = ("is not among Showdown's choices", "its two choices do not go together")
+
+
+def order_from(choices: Sequence, battle, idents: Sequence[str], foes, tries: int = 12):
+    """The engine's best play that Showdown's request allows: its plays
+    (`Advice.choices`, best first) in order, the first whose actions are all
+    among Showdown's choices; with none in the first `tries`, the best play
+    with a place filled at random, as `order_for` does. Its order, why it is
+    not exactly the engine's best ("" when it is), and the play sent (Week 20:
+    a Fake Out gone after a flinch was the engine's best play 10 times in the
+    M-D team choice, and its place got a random choice)."""
+    first = None
+    for n, c in enumerate(list(choices)[:tries]):
+        order, why = order_for(c[0], battle, idents, foes)
+        if first is None:
+            first = (order, why, c[0])
+        if not any(x in why for x in MISMATCHED):
+            if n == 0:
+                return order, why, c[0]
+            note = f"the engine's next best play Showdown allows (its number {n + 1})"
+            return order, "; ".join(x for x in (first[1], note, why) if x), c[0]
+    if first is None:
+        return None, "", None
+    return first
+
+
 def _fill(chosen: list, valid: Sequence[Sequence]) -> Any:
     """The order with each place left empty filled by a legal choice at
     random that goes with the other; None when none does."""
@@ -714,8 +740,9 @@ class EngineBot(_player_base()):  # type: ignore[misc]  # pragma: no cover
                 if kind == "turn"
                 else {}
             )
-            order, w = order_for(joint, battle, idents, foes)
-            if kind == "turn" and self._live(tag, token, battle):
+            choices = adv.choices if adv is not None else [(joint,)]
+            order, w, joint = order_from(choices, battle, idents, foes)
+            if joint and kind == "turn" and self._live(tag, token, battle):
                 places = own_places(battle.last_request, idents)
                 self.plan[tag] = {
                     places[a.user]: a.switch_to
