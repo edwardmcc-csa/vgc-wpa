@@ -710,3 +710,87 @@ def test_a_pokemon_stopped_by_a_flinch_has_had_its_first_turn(dex, moves, calc):
     }
     outs = resolver(dex, moves, calc).resolve(board(), R.Field(), acts)
     assert outs and all(o.sides["p1"][0]["moved"] for o in outs)
+
+
+ARCHALUDON = SheetMon(
+    1, "archaludon", "leftovers", "stamina", ("electroshot", "protect"), ""
+)
+
+
+def _electro_shot(dex, moves, calc, fld, user):
+    sheets = {"p1": (ARCHALUDON, SHEETS["p1"][1]), "p2": SHEETS["p2"]}
+    rv = R.Resolver(dex, moves, calc, sheets, SPREADS)
+    sides = board()
+    sides["p1"][0] = {**mon("archaludon"), **user}
+    acts = {
+        "p1": (
+            Action(0, "move", move="electroshot", target=("foe", 0)),
+            Action(1, "move", move="protect"),
+        ),
+        "p2": (
+            Action(0, "move", move="swordsdance"),
+            Action(1, "move", move="protect"),
+        ),
+    }
+    outs = rv.resolve(sides, fld, acts)
+    lost = sorted(1.0 - o.sides["p2"][0]["hp_fraction"] for o in outs)
+    return outs, lost
+
+
+def _lowest_roll(dex, calc, weather=None):
+    """Electro Shot's lowest roll from Archaludon at +0 into Incineroar, which
+    the calculator takes as the +1 the charge gives."""
+    req = damage_request(
+        ARCHALUDON,
+        _board_state(mon("archaludon")),
+        FULL,
+        SHEETS["p2"][0],
+        _board_state(mon("incineroar")),
+        BULK,
+        "electroshot",
+        dex,
+        field={"weather": weather},
+    )
+    ans = calc.run([req])[0]
+    return min(ans["rolls"]) / ans["max_hp"]
+
+
+def test_electro_shot_in_rain_counts_its_raise_once(dex, moves, calc):
+    # Week 20: the calculator adds Electro Shot's and Meteor Beam's +1 Special
+    # Attack itself (calc's champions.ts); the engine added it too, so in rain
+    # its hit came out as +2 (Archaludon into Kingambit: 66-77% where
+    # Showdown did 50%)
+    outs, lost = _electro_shot(
+        dex, moves, calc, R.Field(weather="raindance", weather_left=5), {}
+    )
+    assert abs(lost[0] - _lowest_roll(dex, calc, "raindance")) < 0.01
+    assert all(o.sides["p1"][0]["boosts"].get("spa") == 1 for o in outs)
+
+
+def test_electro_shot_released_after_its_charge_counts_its_raise_once(dex, moves, calc):
+    # the turn after it charged (no rain): the +1 is already on the board
+    charged = {"charging": "electroshot", "boosts": {"spa": 1}}
+    outs, lost = _electro_shot(dex, moves, calc, R.Field(), charged)
+    assert abs(lost[0] - _lowest_roll(dex, calc)) < 0.01
+    assert all(o.sides["p1"][0]["boosts"].get("spa") == 1 for o in outs)
+
+
+def test_electro_shot_at_a_turns_start_in_rain_keeps_the_calculators_raise(
+    dex, moves, calc
+):
+    # the damage the bot's quick checks read before the turn (KO first): the
+    # +1 is not on the board yet, and the calculator's own +1 is the one
+    sheets = {"p1": (ARCHALUDON, SHEETS["p1"][1]), "p2": SHEETS["p2"]}
+    rv = R.Resolver(dex, moves, calc, sheets, SPREADS)
+    sides = board()
+    sides["p1"][0] = mon("archaludon")
+    w = R._World(
+        1.0,
+        {r: [dict(m) for m in sides[r]] for r in ("p1", "p2")},
+        R.Field(weather="raindance", weather_left=5),
+        set(),
+    )
+    a = Action(0, "move", move="electroshot", target=("foe", 0))
+    rolls = rv._rolls(w, "p1", a, rv.move("electroshot"), ("p2", 0), False)
+    least = min(d for _p, d in rolls) / rv.max_hp("p2", 0)
+    assert abs(least - _lowest_roll(dex, calc, "raindance")) < 0.01

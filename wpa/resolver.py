@@ -446,6 +446,11 @@ def load_moves_file(path: Path | str) -> dict:
     return json.loads(Path(path).read_text(encoding="utf-8"))["moves"]
 
 
+# moves whose charge raises Special Attack before they hit; the calculator
+# adds that +1 itself (Week 20)
+CHARGE_RAISE = frozenset({"electroshot", "meteorbeam"})
+
+
 @dataclass
 class Field:
     """Weather, terrain, Trick Room and side conditions, with turns left. A turn
@@ -1918,15 +1923,17 @@ class Resolver:
             return self._protect(w, role, a)
         if mv == "allyswitch":
             return self._ally_switch(w, role, a, again)
+        raised = False  # the charge's +1 Special Attack is on the board
         if "charge" in (m.get("flags") or []):
             if st.get("charging") == mv:
                 st.pop("charging")  # the turn after charging: it goes off
+                raised = mv in CHARGE_RAISE
             else:
                 sunny = (
                     mv in {"solarbeam", "solarblade"} and w.fld.weather == "sunnyday"
                 )
                 rainy = mv == "electroshot" and w.fld.weather == "raindance"
-                if mv in {"electroshot", "meteorbeam"}:
+                if mv in CHARGE_RAISE:
                     self._boost(st, {"spa": 1})
                 elif mv == "skullbash":
                     self._boost(st, {"def": 1})
@@ -1937,6 +1944,7 @@ class Resolver:
                     return [w]
                 if st.get("item") == "powerherb" and not (sunny or rainy):
                     st["item"] = ""
+                raised = mv in CHARGE_RAISE
         if mv in {"fakeout", "firstimpression"} and not first_turn:
             return [w]  # it works only on the Pokemon's first turn in
         if self._queenly(w, role, a, m):
@@ -1946,7 +1954,13 @@ class Resolver:
         self._protean(w, role, a.user, m)
         if m.get("category") == "Status":
             return self._status(w, role, a, m)
-        return self._attack(w, role, a, m)
+        if not raised:
+            return self._attack(w, role, a, m)
+        st["charge_raised"] = mv  # for `_damage`, this hit only
+        outs = self._attack(w, role, a, m)
+        for o in outs:
+            o.sides[role][a.user].pop("charge_raised", None)
+        return outs
 
     def _protect(self, w: _World, role: str, a: Action) -> list[_World]:
         st = w.sides[role][a.user]
@@ -3117,11 +3131,20 @@ class Resolver:
         sp_a = spreads[0] or self.spread(*self._as(role, a.user, st))
         sp_d = spreads[1] or self.spread(*self._as(tgt[0], tgt[1], t))
         f, down = self._damage_field(w, role, a, tgt)
+        # Week 20: the calculator adds Electro Shot's and Meteor Beam's +1
+        # Special Attack itself (calc's champions.ts). When the board has it
+        # already (the action that charged it, or the turn after), it comes off
+        # the request; before the move (a turn's start, in rain) it does not.
+        raised = a.move in CHARGE_RAISE and a.move in (
+            st.get("charging"),
+            st.get("charge_raised"),
+        )
         key = (
             role,
             a.user,
             tgt,
             a.move,
+            raised,
             spread,
             crit,
             tuple(sorted(f.items())),
@@ -3148,6 +3171,10 @@ class Resolver:
             crit=crit,
             field=f,
         )
+        if raised:
+            b = req["attacker"].setdefault("boosts", {})
+            back = 1 if req["attacker"].get("ability") == "contrary" else -1
+            b["spa"] = max(-6, min(6, b.get("spa", 0) + back))
         if f.get("ability_on"):
             req["attacker"]["ability_on"] = True  # Flash Fire, Stakeout (Week 14)
         # Week 12: the types each has now, when changed (and always for a
