@@ -145,3 +145,17 @@ def test_tools_with_a_folders_choice_model_and_strength(tmp_path):
     assert old.by_format["regmc"]["bring"] == "b"
     assert tools.by_format["regmc"]["strength"] == 10.0  # the bot's, untouched
     assert tools.by_format["regmc"]["policy"] is now
+
+
+def test_a_candidate_can_play_one_fixed_opponent_team():
+    """Week 20 (PO, 10 Dec): the bot's team against SilverGale24's Perish
+    Trap team every game (`--against`), to measure the Perish fixes."""
+    games = M.team_games(0, 2, 10, seed=18, against=1)
+    assert games == [(0, 1)] * 10
+
+
+def test_the_fixed_opponent_and_the_old_timers_have_their_own_folders():
+    a = argparse.Namespace(
+        vs="engine", untimed=False, team=1, against=2, old_timers=True
+    )
+    assert M.run_name(a) == "engine-team1-vs2-oldtimers"

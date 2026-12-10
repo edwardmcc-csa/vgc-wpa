@@ -123,11 +123,16 @@ def pairings(n_teams: int, games: int, seed: int = 16) -> list[tuple[int, int]]:
     return out[:games]
 
 
-def team_games(team: int, n_teams: int, games: int, seed: int = 18):
+def team_games(
+    team: int, n_teams: int, games: int, seed: int = 18, against: int | None = None
+):
     """The games of one candidate (Week 18, Task 5): the bot always plays the
     pool's team `team` (from 0); its opponent plays each of the pool's teams
     once, in a shuffled order, then each once more, and so on (the same every
-    run), so a run stopped part way still has the whole field."""
+    run), so a run stopped part way still has the whole field. `against`
+    (Week 20): the opponent plays that team (from 0) every game instead."""
+    if against is not None:
+        return [(team, against)] * games
     rng = random.Random(seed)
     out: list[tuple[int, int]] = []
     while len(out) < games:
@@ -514,6 +519,10 @@ def run_name(a) -> str:
     name = a.vs + ("-untimed" if getattr(a, "untimed", False) else "")
     if getattr(a, "team", None):
         name += f"-team{a.team}"
+    if getattr(a, "against", None):
+        name += f"-vs{a.against}"
+    if getattr(a, "old_timers", False):
+        name += "-oldtimers"
     if getattr(a, "ahead", 0):
         name += f"-ahead{a.ahead}"
     if getattr(a, "mega_four", False):
@@ -691,8 +700,17 @@ def _worker(a, w: int, side: str) -> None:  # pragma: no cover
     import asyncio
 
     pool = json.loads(Path(a.pool).read_text(encoding="utf-8"))
+    if side == "bot" and getattr(a, "old_timers", False):
+        # the bot's search with the timers as before 10 Dec, for measuring the
+        # change; read where the boards are valued, by its worker processes too
+        import os
+
+        os.environ["WPA_OLD_TIMERS"] = "1"
     if a.team:  # one candidate's run (Week 18, Task 5)
-        every = list(enumerate(team_games(a.team - 1, len(pool), a.games)))
+        against = a.against - 1 if getattr(a, "against", None) else None
+        every = list(
+            enumerate(team_games(a.team - 1, len(pool), a.games, against=against))
+        )
     else:
         every = list(enumerate(pairings(len(pool), a.games, a.seed)))
     mine = [g for g in every if g[0] % a.workers == w]
@@ -803,6 +821,18 @@ def parser() -> argparse.ArgumentParser:
         default=None,
         help="make the pool from the popular teams (build/w15/team_pool_raw.json)",
     )
+    p.add_argument(
+        "--against",
+        type=int,
+        default=None,
+        help="with --team: the opponent plays the pool's team N every game (Week 20)",
+    )
+    p.add_argument(
+        "--old-timers",
+        action="store_true",
+        help="the bot's search with the timers as before 10 Dec (Week 20: to "
+        "measure the Perish Song fix)",
+    )
     p.add_argument("--run", default=None, help=argparse.SUPPRESS)
     p.add_argument("--side", choices=("bot", "opponent"), help=argparse.SUPPRESS)
     p.add_argument("--worker", type=int, help=argparse.SUPPRESS)
@@ -838,6 +868,8 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
         n = len(json.loads(Path(a.pool).read_text(encoding="utf-8")))
         if not 1 <= a.team <= n:
             raise SystemExit(f"--team must be 1 to {n}")
+        if a.against is not None and not 1 <= a.against <= n:
+            raise SystemExit(f"--against must be 1 to {n}")
     if a.summary:
         folder = Path(a.out) / run_name(a)
         print(summary(rows_of(folder)) or "No games played yet.")
