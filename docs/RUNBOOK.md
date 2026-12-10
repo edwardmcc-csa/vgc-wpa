@@ -2260,6 +2260,51 @@ play still has an action Showdown does not offer, the bot sends the engine's
 next best play that Showdown does, instead of a random choice for that
 place.
 
+## 42. Week 20: Perish Trap (the M-D pilot's losses)
+
+One player, SilverGale24, won 7 of the pilot's 19 losses with Perish Trap:
+Mega Gengar (Shadow Tag: ours cannot switch while it is on the field) and
+Politoed, both with Perish Song (everything that hears it faints three turns
+later unless it switches out). The bot led Rillaboom and Sneasler all 8
+times; neither can touch Gengar, a Ghost. `claude/PERISH-TRAP-LESSONS.md` in
+the project has how the strategy is played and beaten. Two changes (your yes,
+10 Dec):
+
+**The search's timers from the turn as played.** When the bot values the
+boards a turn can end on, the timers on each Pokemon came from the turn's
+start, counted down: a Pokemon that switched out still carried its Perish
+Song count, and a song sung that turn did not count. Now a Pokemon's own
+timers (Perish Song, Taunt, Encore, Disable, Yawn, Heal Block, binding
+moves) leave with it, and the Perish Song counts are the turn's own. Wish
+and Future Sight stay on their place. The models are not retrained.
+
+**Not a lead that lost twice to the same player.** The opponent book now
+keeps, for each player, each lead of ours against them and how many of
+those games we won. In team preview against a player in the book, a lead
+that has lost to them at least twice, and won fewer games than it lost, is
+left out while another lead is there to choose. The decision record's note
+says so. A book saved before 10 Dec has no record; build it again from the
+pilot's games (about a minute):
+```
+python -m wpa.book build --format regmd --logs reports\pilot_regmd\logs --book build\w20\book_md_new.json
+move /y build\w20\book_md_new.json reports\opponent_book_regmd.json
+python -m wpa.book show SilverGale24 --format regmd
+```
+
+**Measuring it** against SilverGale24's team (its sets as the games showed
+them; the stat points players most often run) in
+`reports\bot\pool_regmd_perish.json`: team 1 is our team 5, team 2 is
+theirs, played by the engine with the new timers. `--against 2` makes the
+opponent play team 2 every game; `--old-timers` gives the bot the timers as
+before, for the "before" run:
+```
+python -m wpa.matches --format regmd --pool reports\bot\pool_regmd_perish.json --vs engine --team 1 --against 2 --games 200 --workers 2 --cores 3 --mega-four --lead-turns --old-timers --out reports\perish_w20 --logs battle_logs_bot\perish_w20
+python -m wpa.matches --format regmd --pool reports\bot\pool_regmd_perish.json --vs engine --team 1 --against 2 --games 200 --workers 2 --cores 3 --mega-four --lead-turns --out reports\perish_w20 --logs battle_logs_bot\perish_w20
+```
+Each run's summary: the same line with `--summary`. `build\w20\w20_perish.cmd`
+does it all (about 14 hours). The lead rule needs the book, so it shows on
+the ladder, not in these local games.
+
 ---
 
 ## If something goes wrong
