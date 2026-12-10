@@ -2147,6 +2147,27 @@ now follows it from the log and in its model of a turn:
   Stretchy, Speed);
 - when Dondozo faints, Tatsugiri comes out at once.
 
+**What the calculator does by itself** (8 Dec). Two of the engine's damage
+errors were things the calculator already does, done a second time by the
+engine. Both calculators add Electro Shot's and Meteor Beam's +1 Special
+Attack themselves; the engine now leaves it to them (it had expected a third
+more damage than Showdown dealt). And the calculator guesses the turn's order
+from Speed and doubles Payback's power when the user moves last; the engine
+now gives Payback its power from the turn's real order and asks again at half
+when the calculator doubles it. With both teams' sheets known (the bot's own
+games), all 345 clean hits in round one's games then fell inside the engine's
+range of rolls.
+
+**Rules modelled since** (8 Dec; before, the engine knew only part of them):
+Analytic and Payback from the turn's real order (who has still to move), Beat
+Up (one hit for each able Pokemon on the user's side, its power from each
+one's Attack), Acupressure, Pain Split, Healing Wish, Rest (asleep for two
+turns, awake on the third), Doodle, Defog, and a move aimed at a Pokemon that
+used Ally Switch. On 101 games where these came up, the board that happened
+was found in 88.8% of turns (82.6% before). Still partly modelled, a turn or
+two each in that sample: Mean Look, Endure, Spite, Dragon Cheer, Wish, Power
+Trick, Sparkling Aria, and Instruct when it repeats last turn's move.
+
 **M-D's games through the engine** (runbook section 27, steps 3 and 4, with
 M-D's names; about 2 hours):
 ```
@@ -2217,9 +2238,19 @@ python -m wpa.ladder --server showdown --name chasemunk --format regmd --team N 
 ```
 Its folder is `reports\pilot_regmd`, and its opponent book
 `reports\opponent_book_regmd.json` starts empty. `build\w20\w20_pilot.cmd`
-waits for the team choice, adds the Fake Out fix below, takes round two's
-best team, plays 3 games on your own M-D ladder through the same code, then
-50 on Showdown's.
+waits for the team choice, adds the fixes since (patches 0016 to 0019: the
+Fake Out fix below, this section, and section 40's damage and rules), runs
+the tests, takes round two's best team, plays 3 games on your own M-D ladder
+through the same code, then 50 on Showdown's. Round two's best was team 5
+(Froslass, Heatran, Primarina, Rillaboom, Salamence, Sneasler: 142 of 200);
+its first 50 games on Showdown's ladder won 31 (9 Dec).
+
+**A loss through the replay report** (section 21), from the game's kept log:
+```
+python -m wpa.replay reports\pilot_regmd\logs\GAME.log --player chasemunk
+```
+where `GAME.log` is the file named with the game's number in
+`reports\pilot_regmd\logs`.
 
 **Fake Out after a flinch** (found in round one): a Pokemon that flinched,
 slept or was otherwise stopped from moving has had its first turn, as
