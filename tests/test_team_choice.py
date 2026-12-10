@@ -159,3 +159,12 @@ def test_the_fixed_opponent_and_the_old_timers_have_their_own_folders():
         vs="engine", untimed=False, team=1, against=2, old_timers=True
     )
     assert M.run_name(a) == "engine-team1-vs2-oldtimers"
+
+
+def test_a_run_with_a_fixed_team_preview_has_its_own_folder():
+    """Week 20 (PO, 10 Dec: "bring a better anti-perish lead"): the bot's
+    four and leads fixed for a run (`--fixed-preview 1346`)."""
+    a = argparse.Namespace(
+        vs="engine", untimed=False, team=1, against=2, fixed_preview="1346"
+    )
+    assert M.run_name(a) == "engine-team1-vs2-preview1346"

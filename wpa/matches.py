@@ -523,6 +523,8 @@ def run_name(a) -> str:
         name += f"-vs{a.against}"
     if getattr(a, "old_timers", False):
         name += "-oldtimers"
+    if getattr(a, "fixed_preview", None):
+        name += f"-preview{a.fixed_preview}"
     if getattr(a, "ahead", 0):
         name += f"-ahead{a.ahead}"
     if getattr(a, "mega_four", False):
@@ -650,6 +652,7 @@ async def _play_bot(
                 mix_leads=getattr(a, "mix_leads", False),
                 lead_turns=getattr(a, "lead_turns", False),
                 two_turns=getattr(a, "two_turns", False),
+                fixed_preview=getattr(a, "fixed_preview", None),
                 log_level=40,
             )
         else:
@@ -833,6 +836,12 @@ def parser() -> argparse.ArgumentParser:
         help="the bot's search with the timers as before 10 Dec (Week 20: to "
         "measure the Perish Song fix)",
     )
+    p.add_argument(
+        "--fixed-preview",
+        default=None,
+        help="the bot's four and leads every game, in Showdown's team order "
+        "(Week 20: 1346, the 1st and 3rd lead, the 4th and 6th behind)",
+    )
     p.add_argument("--run", default=None, help=argparse.SUPPRESS)
     p.add_argument("--side", choices=("bot", "opponent"), help=argparse.SUPPRESS)
     p.add_argument("--worker", type=int, help=argparse.SUPPRESS)
@@ -870,6 +879,13 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
             raise SystemExit(f"--team must be 1 to {n}")
         if a.against is not None and not 1 <= a.against <= n:
             raise SystemExit(f"--against must be 1 to {n}")
+    if a.fixed_preview:
+        from wpa.bot import fixed_pick
+
+        try:
+            fixed_pick(a.fixed_preview)
+        except ValueError as e:
+            raise SystemExit(f"--fixed-preview: {e}") from None
     if a.summary:
         folder = Path(a.out) / run_name(a)
         print(summary(rows_of(folder)) or "No games played yet.")

@@ -2296,13 +2296,19 @@ them; the stat points players most often run) in
 `reports\bot\pool_regmd_perish.json`: team 1 is our team 5, team 2 is
 theirs, played by the engine with the new timers. `--against 2` makes the
 opponent play team 2 every game; `--old-timers` gives the bot the timers as
-before, for the "before" run:
+before, for the "before" run. The "after" run also brings an anti-Perish lead
+(your call, 10 Dec): `--fixed-preview 1346` fixes the bot's team preview in
+Showdown's team order, Froslass (a Ghost: it cannot be trapped) and Heatran
+(Steel: Gengar's Sludge Bomb does nothing to it) in front, Rillaboom and
+Sneasler behind, the same four the bot chose itself. So "after" measures the
+new timers and the lead together:
 ```
 python -m wpa.matches --format regmd --pool reports\bot\pool_regmd_perish.json --vs engine --team 1 --against 2 --games 200 --workers 2 --cores 3 --mega-four --lead-turns --old-timers --out reports\perish_w20 --logs battle_logs_bot\perish_w20
-python -m wpa.matches --format regmd --pool reports\bot\pool_regmd_perish.json --vs engine --team 1 --against 2 --games 200 --workers 2 --cores 3 --mega-four --lead-turns --out reports\perish_w20 --logs battle_logs_bot\perish_w20
+python -m wpa.matches --format regmd --pool reports\bot\pool_regmd_perish.json --vs engine --team 1 --against 2 --games 200 --workers 2 --cores 3 --mega-four --lead-turns --fixed-preview 1346 --out reports\perish_w20 --logs battle_logs_bot\perish_w20
 ```
-Each run's summary: the same line with `--summary`. `build\w20\w20_perish.cmd`
-does it all (about 14 hours). The lead rule needs the book, so it shows on
+Each run's summary: the same line with `--summary`. `build\w20\w20_perish2.cmd`
+does it all (about 14 hours; it replaces `w20_perish.cmd`, whose "before" run
+it carries on). The lead rule needs the book, so it shows on
 the ladder, not in these local games.
 
 ---

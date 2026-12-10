@@ -141,3 +141,46 @@ def test_the_bot_leads_with_the_next_choice_against_a_player_who_beat_its_lead(
     assert rec["why"] == "" and "lost to them twice" in rec["note"]
     battle.opponent_username = "someone else"
     assert bot._preview(battle) == "/team 4612"  # the best, as valued
+
+
+def test_a_fixed_team_preview_is_sent_without_asking_the_advice(monkeypatch):
+    """Week 20 (PO, 10 Dec): the Perish test's "after" run brings Froslass and
+    Heatran in front, Rillaboom and Sneasler behind, every game."""
+    from types import SimpleNamespace as NS
+
+    from wpa import advise as AD
+    from wpa import bot as BT
+
+    def no_advice(*a, **k):
+        raise AssertionError("the advice was asked")
+
+    monkeypatch.setattr(AD, "played_preview", no_advice)
+    monkeypatch.setattr(AD, "advise_bring", no_advice)
+    bot = object.__new__(BT.EngineBot)
+    bot.records, bot.idents, bot.clocks, bot.lines, bot.four = [], {}, {}, {}, {}
+    bot.lead_turns, bot.timed, bot.mix_leads, bot.mega_four = True, False, False, False
+    bot.paste, bot.fmt, bot.tools = "", "regmd", None
+    bot.fixed_preview = "1346"
+    mons = [{"ident": f"p1: {n}", "details": f"{n}, L50"} for n in SIX]
+    battle = NS(
+        battle_tag="battle-1",
+        player_role="p1",
+        last_request={"side": {"pokemon": mons}},
+        opponent_username="SilverGale24",
+        team={n: NS() for n in SIX},
+        turn=0,
+    )
+    assert bot._preview(battle) == "/team 1346"
+    (rec,) = bot.records
+    assert rec["why"] == "" and "fixed" in rec["note"]
+
+
+def test_a_fixed_team_preview_is_four_different_places():
+    import pytest
+
+    from wpa.bot import fixed_pick
+
+    assert fixed_pick("1346") == Pick((0, 2), (3, 5))
+    for bad in ("134", "1134", "1347", "abcd"):
+        with pytest.raises(ValueError):
+            fixed_pick(bad)

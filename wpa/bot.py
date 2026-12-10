@@ -136,6 +136,15 @@ def sheet_idents(request: Mapping) -> list[str]:
     return [p["ident"] for p in request["side"]["pokemon"]]
 
 
+def fixed_pick(order: str) -> Pick:
+    """A team preview given in Showdown's team order ("1346": the 1st and
+    3rd of the sheet lead, the 4th and 6th behind)."""
+    n = [int(c) - 1 for c in order]
+    if len(n) != 4 or len(set(n)) != 4 or not all(0 <= i < 6 for i in n):
+        raise ValueError(f"a team preview is four different places, 1 to 6: {order}")
+    return Pick((n[0], n[1]), (n[2], n[3]))
+
+
 def own_species(request: Mapping) -> list[str]:
     """The player's six species in sheet order, from team preview's request
     ("Froslass, L50, F" -> "Froslass")."""
@@ -579,6 +588,7 @@ class EngineBot(_player_base()):  # type: ignore[misc]  # pragma: no cover
         mix_leads: bool = False,
         lead_turns: bool = False,
         two_turns: bool = False,
+        fixed_preview: str | None = None,
         **kw,
     ):
         kw.setdefault("battle_format", f"gen9championsvgc2026{fmt}")
@@ -594,6 +604,10 @@ class EngineBot(_player_base()):  # type: ignore[misc]  # pragma: no cover
         self.mega_four, self.mix_leads = mega_four, mix_leads
         self.lead_turns = lead_turns  # leads valued by playing turn 1
         self.two_turns = two_turns  # the best plays valued over two turns
+        # Week 20 (PO, 10 Dec): the four and the leads fixed for a run, as
+        # Showdown's team order ("1346": the 1st and 3rd lead, the 4th and
+        # 6th behind); none: the advice chooses
+        self.fixed_preview = fixed_preview
         self.rng = random.Random()
         self.records: list[dict] = records if records is not None else []
         self.lines: dict[str, list[str]] = {}
@@ -621,57 +635,17 @@ class EngineBot(_player_base()):  # type: ignore[misc]  # pragma: no cover
         return asyncio.to_thread(self._preview, battle)
 
     def _preview(self, battle) -> str:
-        from wpa.advise import (
-            advise_bring,
-            avoid_lost_leads,
-            pick_near,
-            played_preview,
-            preview_log,
-        )
-        from wpa.book import record_against
-
         tag, role = battle.battle_tag, battle.player_role or "p1"
         self.idents[tag] = sheet_idents(battle.last_request)
         start, why, compared, note = time.monotonic(), "", 0, ""
         clock = self.clocks.setdefault(tag, Clock())
         left = clock.left(self.lines.get(tag, []))
+        fixed = getattr(self, "fixed_preview", None)
         try:
-            species = their_species(self.lines.get(tag, []), role)
-            name = battle.opponent_username or "Opponent"
-            if self.lead_turns:
-                budget = think_time(left, preview=True) if self.timed else 300.0
-                adv = played_preview(
-                    self.paste,
-                    species,
-                    self.fmt,
-                    self.tools,
-                    budget,
-                    opponent=name,
-                    mega=self.mega_four,
-                )
+            if fixed:  # the run's own (Week 20, PO 10 Dec): no advice asked
+                pick, note = fixed_pick(fixed), f"the run's fixed team preview, {fixed}"
             else:
-                ptag, plog = preview_log(self.paste, species, self.fmt, opponent=name)
-                adv = advise_bring(
-                    ptag, plog, self.fmt, self.tools, "p1", mega=self.mega_four
-                )
-            # Week 20 (PO, 10 Dec): not a lead that has lost to this player
-            # twice (the opponent book's record of our leads against them);
-            # the advice stands if the record cannot be read
-            try:
-                record = record_against(self.tools, name)
-                choices = avoid_lost_leads(
-                    adv.choices, own_species(battle.last_request), record
-                )
-            except Exception:
-                choices = list(adv.choices)
-            pick, compared = choices[0][0], len(adv.choices)
-            note = getattr(adv, "note", "")  # the lead values played out (29 Nov)
-            if len(choices) < len(adv.choices):
-                note = (
-                    note + "; " if note else ""
-                ) + "leads that lost to them twice left out"
-            if self.mix_leads:
-                pick = pick_near(choices, self.rng)
+                pick, compared, note = self._advised_pick(battle, role, left)
         except Exception as e:  # never stall: the first four, as listed
             pick, why = Pick((0, 1), (2, 3)), f"the advice failed: {e!r}"
         self.four[tag] = {*pick.leads, *pick.back}
@@ -685,6 +659,56 @@ class EngineBot(_player_base()):  # type: ignore[misc]  # pragma: no cover
         )
         clock.spend(time.monotonic() - start)
         return msg
+
+    def _advised_pick(self, battle, role: str, left) -> tuple[Pick, int, str]:
+        """Team preview's advice: the pick, how many were compared, the note."""
+        from wpa.advise import (
+            advise_bring,
+            avoid_lost_leads,
+            pick_near,
+            played_preview,
+            preview_log,
+        )
+        from wpa.book import record_against
+
+        tag = battle.battle_tag
+        species = their_species(self.lines.get(tag, []), role)
+        name = battle.opponent_username or "Opponent"
+        if self.lead_turns:
+            budget = think_time(left, preview=True) if self.timed else 300.0
+            adv = played_preview(
+                self.paste,
+                species,
+                self.fmt,
+                self.tools,
+                budget,
+                opponent=name,
+                mega=self.mega_four,
+            )
+        else:
+            ptag, plog = preview_log(self.paste, species, self.fmt, opponent=name)
+            adv = advise_bring(
+                ptag, plog, self.fmt, self.tools, "p1", mega=self.mega_four
+            )
+        # Week 20 (PO, 10 Dec): not a lead that has lost to this player twice
+        # (the opponent book's record of our leads against them); the advice
+        # stands if the record cannot be read
+        try:
+            record = record_against(self.tools, name)
+            choices = avoid_lost_leads(
+                adv.choices, own_species(battle.last_request), record
+            )
+        except Exception:
+            choices = list(adv.choices)
+        pick = choices[0][0]
+        note = getattr(adv, "note", "")  # the lead values played out (29 Nov)
+        if len(choices) < len(adv.choices):
+            note = (
+                note + "; " if note else ""
+            ) + "leads that lost to them twice left out"
+        if self.mix_leads:
+            pick = pick_near(choices, self.rng)
+        return pick, len(adv.choices), note
 
     # turns and switches ---------------------------------------------------
 
