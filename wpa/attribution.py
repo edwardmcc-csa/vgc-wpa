@@ -30,6 +30,7 @@ from __future__ import annotations
 import copy
 import dataclasses
 import json
+import os
 import time
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import asdict, dataclass, field
@@ -1145,6 +1146,23 @@ class BoardWP:
         self.fell0 = sum(m["fainted"] for m in s0["our_pokemon"] + s0["opp_pokemon"])
         self._cache: dict[str, float] = {}
 
+    def _stayed(self, ours, theirs):
+        """Whether the Pokemon a timer names ("p1a: Sneasler": its side and
+        place at the decision) is still on the field after the turn."""
+        before = {self.role: self.s0["our_pokemon"]}
+        before["p2" if self.role == "p1" else "p1"] = self.s0["opp_pokemon"]
+        after = {self.role: ours}
+        after["p2" if self.role == "p1" else "p1"] = theirs
+
+        def stayed(target: str) -> bool:
+            side, slot = target[:2], {"a": 0, "b": 1}.get(target[2:3])
+            for m0, m1 in zip(before.get(side, ()), after.get(side, ())):
+                if m0.get("active") and m0.get("slot") == slot:
+                    return bool(m1["active"]) and not m1["fainted"]
+            return True  # not found: kept, as before
+
+        return stayed
+
     def _row(self, ours, theirs, fld) -> list[float]:
         from wpa import features as F
         from wpa.resolver import timers_for
@@ -1171,7 +1189,10 @@ class BoardWP:
             rows = [*self.prior, s]
         if self.public:
             rows[-1] = F.blank_state(rows[-1])
-        j = timers_for(fld, self.role, before=self.joined)
+        if os.environ.get("WPA_OLD_TIMERS"):  # as before 10 Dec, to measure
+            j = timers_for(fld, self.role, before=self.joined)
+        else:
+            j = self._turn_timers(ours, theirs, fld)
         f = F.state_features(
             rows,
             len(rows) - 1,
@@ -1184,6 +1205,23 @@ class BoardWP:
             self.ctx,
         )
         return [f[c] for c in F.columns(self.groups)]
+
+    def _turn_timers(self, ours, theirs, fld):
+        """The timers of the board after the turn as it played out (Week 20):
+        a Pokemon's own timers leave with it, and the Perish Song counts are
+        the turn's."""
+        from wpa.resolver import timers_for
+
+        return timers_for(
+            fld,
+            self.role,
+            before=self.joined,
+            stayed=self._stayed(ours, theirs),
+            perish=tuple(
+                [m.get("perish", 0) for m in side if m["active"] and not m["fainted"]]
+                for side in (ours, theirs)
+            ),
+        )
 
     def boards(self, items: Sequence[tuple[Sequence, Sequence, object]]) -> np.ndarray:
         keys = [_board_key(a, b, f) for a, b, f in items]

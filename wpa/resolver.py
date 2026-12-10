@@ -4456,11 +4456,23 @@ def _left(w: _World, role: str) -> bool:
     )
 
 
-def timers_for(f: Field, role: str, before=None):
+def timers_for(f: Field, role: str, before=None, stayed=None, perish=None):
     """The JoinedTimers a board after the turn would carry, for `role`: the
-    field's timers from `f`, and the Pokemon timers of `before` counted down."""
+    field's timers from `f`, and the Pokemon timers of `before` counted down.
+
+    From the turn as it played out (Week 20, after the M-D pilot's Perish Trap
+    losses): `stayed(target)` says whether the Pokemon a timer is on (as the
+    log names it, "p1a: Sneasler") is still on the field; one that switched
+    out or fainted takes its own timers with it (Wish and Future Sight are on
+    the place and stay). `perish`: each side's Perish Song counts on the
+    field after the turn (role's side first), which replace `before`'s, so a
+    song sung this turn counts and a switch out of one ends it."""
+    from wpa.features import _TRAPS
     from wpa.timer_join import JoinedTimers
 
+    leaves = {"perishsong", "encore", "taunt", "disable", "healblock", "yawn"} | set(
+        _TRAPS
+    )
     other = _other(role)
     fld = []
     if f.weather:
@@ -4474,8 +4486,16 @@ def timers_for(f: Field, role: str, before=None):
     if before is not None:
         for spans, out in ((before.ours, ours), (before.theirs, theirs)):
             for eid, target, lo, hi in spans:
-                if target != "side" and lo - 1 > 0:
-                    out.append((eid, target, lo - 1, hi - 1))
+                if target == "side" or lo - 1 <= 0:
+                    continue
+                if perish is not None and eid == "perishsong":
+                    continue  # from the counts below
+                if stayed is not None and eid in leaves and not stayed(target):
+                    continue
+                out.append((eid, target, lo - 1, hi - 1))
+    if perish is not None:
+        for counts, out in zip(perish, (ours, theirs)):
+            out += [("perishsong", "mon", n, n) for n in counts if n > 0]
     return JoinedTimers(
         tuple(ours),
         tuple(theirs),
