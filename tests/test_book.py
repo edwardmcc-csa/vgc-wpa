@@ -207,6 +207,37 @@ def test_the_book_is_kept_in_a_file(dex, table, tmp_path):
     assert B.load(tmp_path / "none.json") == B.Book()
 
 
+def test_our_lead_and_how_it_went_against_a_player_are_kept(dex, table):
+    """Week 20 (PO, 10 Dec, after SilverGale24 beat the same lead 7 times):
+    the book keeps, for each player, each lead of ours against them and how
+    many of those games we won. Pilot games 7 and 51: Kingambit and Sneasler
+    led both, both lost to Bowish44832."""
+    book = B.Book()
+    for n in ("7", "51"):
+        B.add_game(book, n, _log(n), dex, table, OURS)
+    assert book.players["bowish44832"].against == {("kingambit", "sneasler"): [2, 0]}
+    B.add_game(book, "57", _log("57"), dex, table, OURS)
+    assert book.players["garchamp21349bot"].against == {
+        ("kingambit", "sneasler"): [1, 0]
+    }
+
+
+def test_the_record_against_a_player_is_kept_in_the_file(dex, table, tmp_path):
+    import json
+
+    book = B.Book()
+    for n in ("7", "51"):
+        B.add_game(book, n, _log(n), dex, table, OURS)
+    B.save(book, tmp_path / "book.json")
+    assert B.load(tmp_path / "book.json") == book
+    # a book saved before Week 20 has no record: it loads with an empty one
+    data = json.loads((tmp_path / "book.json").read_text())
+    for p in data["players"].values():
+        p.pop("against")
+    (tmp_path / "old.json").write_text(json.dumps(data))
+    assert B.load(tmp_path / "old.json").players["bowish44832"].against == {}
+
+
 def test_the_guesses_are_checked_against_what_the_next_game_showed(dex, table):
     """Games in order; against a player met before, the guess from team
     preview alone, with the book of the games before and without, against what

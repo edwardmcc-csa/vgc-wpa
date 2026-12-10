@@ -1516,6 +1516,31 @@ def pick_near(
     return near[rng.randrange(len(near))]
 
 
+LOST_TWICE = 2  # losses with one lead against one player before it is left out
+
+
+def avoid_lost_leads(
+    choices: Sequence[tuple[Any, float, float]],
+    species: Sequence[str],
+    record: Mapping[tuple[str, ...], Sequence[int]],
+) -> list:
+    """Week 20 (PO, 10 Dec: don't repeat a losing plan against the same
+    player): team preview's choices without the leads that have lost to this
+    player at least `LOST_TWICE` times and won fewer games than they lost
+    (`record`: our lead, as sorted species ids, to [games, won], from the
+    opponent book); all of them when every lead would be left out. `species`:
+    our six in sheet order."""
+    from wpa.team_sheets import to_id
+
+    def lost(pick) -> bool:
+        key = tuple(sorted(to_id(species[int(i)]) for i in pick.leads))
+        games, won = record.get(key, (0, 0))
+        return games - won >= LOST_TWICE and won < games - won
+
+    kept = [c for c in choices if not lost(c[0])]
+    return kept if kept else list(choices)
+
+
 def mega_four(pick: Pick, sheet: Sequence, odds: Sequence[float], dex) -> Pick:
     """Week 19, Task 11 (the PO: "at least one [Mega] should be brought 90+% of
     the time"), the rule until the four is valued: a four with no Pokemon

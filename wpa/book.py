@@ -77,6 +77,8 @@ class Player:
     games: int = 0
     mons: dict[str, Shown] = field(default_factory=dict)
     leads: dict[tuple[str, ...], int] = field(default_factory=dict)
+    # Week 20 (PO, 10 Dec): our leads against them, each [games, games won]
+    against: dict[tuple[str, ...], list[int]] = field(default_factory=dict)
 
 
 @dataclass
@@ -275,6 +277,9 @@ def add_game(
         return False
     game = build_game(log, table)
     facts = turn_facts(log, dex)
+    winner = next(
+        (to_id(x.split("|")[2]) for x in log.split("\n") if x.startswith("|win|")), None
+    )
     for r in theirs:
         other = "p2" if r == "p1" else "p1"
         states = game.states.get(other) or []
@@ -308,6 +313,11 @@ def add_game(
         lead = tuple(sorted(sp for sp, f in facts[r].items() if f.lead))
         if lead:
             pl.leads[lead] = pl.leads.get(lead, 0) + 1
+        ours_led = tuple(sorted(sp for sp, f in facts.get(other, {}).items() if f.lead))
+        if ours_led:
+            rec = pl.against.setdefault(ours_led, [0, 0])
+            rec[0] += 1
+            rec[1] += int(winner is not None and winner == to_id(who.get(other, "")))
     book.games.append(tag)
     return True
 
@@ -430,6 +440,15 @@ def book_leads(
     return [(j, p / z) for j, p in out]
 
 
+def record_against(tools, name: str) -> dict[tuple[str, ...], list[int]]:
+    """Week 20: our leads against the player called `name`, each [games, won],
+    from the opponent book in `tools.hidden` (none when there is no book or
+    they are not in it)."""
+    book = getattr(getattr(tools, "hidden", None), "book", None)
+    pl = book.players.get(to_id(name)) if isinstance(book, Book) else None
+    return dict(pl.against) if pl is not None else {}
+
+
 class BookStore:
     """The hidden sets (`wpa.hidden.SetStore`) with the book: against a player
     in it, their own sets first (`player_sets`); anyone else, the ladder's."""
@@ -467,6 +486,7 @@ def save(book: Book, path: Path | str) -> None:
                 "name": p.name,
                 "games": p.games,
                 "leads": [[list(lead), n] for lead, n in p.leads.items()],
+                "against": [[list(lead), rec] for lead, rec in p.against.items()],
                 "mons": {sp: asdict(sh) for sp, sh in p.mons.items()},
             }
             for k, p in book.players.items()
@@ -488,6 +508,7 @@ def load(path: Path | str) -> Book:
                 p["games"],
                 {sp: Shown(**sh) for sp, sh in p["mons"].items()},
                 {tuple(lead): n for lead, n in p["leads"]},
+                {tuple(lead): list(rec) for lead, rec in p.get("against", [])},
             )
             for k, p in data["players"].items()
         },
@@ -603,6 +624,12 @@ def describe(p: Player, dex: Dex | None = None) -> str:
     if leads:
         lines.append(
             "  leads: " + ", ".join(f"{' + '.join(k)} ({n})" for k, n in leads)
+        )
+    ours = sorted(p.against.items(), key=lambda kv: -kv[1][0])
+    if ours:
+        lines.append(
+            "  our leads against them: "
+            + ", ".join(f"{' + '.join(k)} ({g} games, won {w})" for k, (g, w) in ours)
         )
     for sp, sh in sorted(p.mons.items(), key=lambda kv: -kv[1].games):
         moves = ", ".join(sorted(sh.moves, key=lambda m: -sh.moves[m]))

@@ -136,6 +136,15 @@ def sheet_idents(request: Mapping) -> list[str]:
     return [p["ident"] for p in request["side"]["pokemon"]]
 
 
+def own_species(request: Mapping) -> list[str]:
+    """The player's six species in sheet order, from team preview's request
+    ("Froslass, L50, F" -> "Froslass")."""
+    return [
+        (p.get("details") or p.get("ident", "").split(": ", 1)[-1]).split(",")[0]
+        for p in request["side"]["pokemon"]
+    ]
+
+
 def _name(ident: str) -> str:
     return ident.split(": ", 1)[-1]
 
@@ -612,7 +621,14 @@ class EngineBot(_player_base()):  # type: ignore[misc]  # pragma: no cover
         return asyncio.to_thread(self._preview, battle)
 
     def _preview(self, battle) -> str:
-        from wpa.advise import advise_bring, pick_near, played_preview, preview_log
+        from wpa.advise import (
+            advise_bring,
+            avoid_lost_leads,
+            pick_near,
+            played_preview,
+            preview_log,
+        )
+        from wpa.book import record_against
 
         tag, role = battle.battle_tag, battle.player_role or "p1"
         self.idents[tag] = sheet_idents(battle.last_request)
@@ -638,10 +654,24 @@ class EngineBot(_player_base()):  # type: ignore[misc]  # pragma: no cover
                 adv = advise_bring(
                     ptag, plog, self.fmt, self.tools, "p1", mega=self.mega_four
                 )
-            pick, compared = adv.choices[0][0], len(adv.choices)
+            # Week 20 (PO, 10 Dec): not a lead that has lost to this player
+            # twice (the opponent book's record of our leads against them);
+            # the advice stands if the record cannot be read
+            try:
+                record = record_against(self.tools, name)
+                choices = avoid_lost_leads(
+                    adv.choices, own_species(battle.last_request), record
+                )
+            except Exception:
+                choices = list(adv.choices)
+            pick, compared = choices[0][0], len(adv.choices)
             note = getattr(adv, "note", "")  # the lead values played out (29 Nov)
+            if len(choices) < len(adv.choices):
+                note = (
+                    note + "; " if note else ""
+                ) + "leads that lost to them twice left out"
             if self.mix_leads:
-                pick = pick_near(adv.choices, self.rng)
+                pick = pick_near(choices, self.rng)
         except Exception as e:  # never stall: the first four, as listed
             pick, why = Pick((0, 1), (2, 3)), f"the advice failed: {e!r}"
         self.four[tag] = {*pick.leads, *pick.back}
