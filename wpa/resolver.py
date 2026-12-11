@@ -36,6 +36,7 @@ from dataclasses import dataclass, field
 from functools import lru_cache
 from itertools import permutations, product
 from pathlib import Path
+from typing import Any
 
 from wpa.choices import Action
 from wpa.decisions import PROTECT_MOVES, STATS, to_id
@@ -521,6 +522,84 @@ def _staged(stat: int, stage: int) -> int:
     return int(stat * table[stage]) if stage >= 0 else int(stat / table[-stage])
 
 
+# Week 20 (the PO, 10 Dec, the Charizard review): the details of a Pokemon's
+# fingerprint (`_World.key`) that are often not there, in the fingerprint's
+# order, with what each counts as when not there (`types` and `transform` as
+# tuples). On a slow turn (pilot game 15, turn 1) a third of the resolver's
+# time went on fingerprints, and of these details only the slot was there,
+# on the Pokemon in play: one with none of the others takes them from a
+# ready template, the same tuple the details would make one by one.
+MON_DETAILS: tuple[tuple[str, Any], ...] = (
+    ("perish", 0),
+    ("sub", 0),
+    ("confused", -1),
+    ("charging", ""),
+    ("encore", ""),
+    ("slp_n", 0),
+    ("frz_n", 0),
+    ("tox_n", 0),
+    ("seeded", -2),
+    ("taunt", 0),
+    ("drowsy", -1),
+    ("disabled", ""),
+    ("types", ()),
+    ("typeadd", ""),
+    ("protean", 0),
+    ("roost", 0),
+    ("bound", 0),
+    ("ability", ""),
+    ("cursed", 0),
+    ("stockpile", 0),
+    ("saltcure", 0),
+    ("healblock", 0),
+    ("focusenergy", 0),
+    ("imprison", 0),
+    ("destinybond", 0),
+    ("attract", -1),
+    ("transform", ()),
+    ("slot", ""),
+    ("recharge", 0),
+    ("glaiverush", 0),
+    ("flashfire", 0),
+    ("eaten", ""),
+    ("bound_by", -1),
+    ("commanding", 0),
+    ("commanded", -1),
+    ("slowstart", 0),
+    ("bonded", 0),
+    ("rest_sleep", 0),
+    ("healingwish", 0),
+)
+_AS_TUPLE = frozenset({"types", "transform"})
+_RARE = frozenset(k for k, _d in MON_DETAILS if k != "slot")
+_AT_SLOT = [k for k, _d in MON_DETAILS].index("slot")
+_BEFORE_SLOT = tuple(d for _k, d in MON_DETAILS[:_AT_SLOT])
+_AFTER_SLOT = tuple(d for _k, d in MON_DETAILS[_AT_SLOT + 1 :])
+
+
+def _mon_print(m: Mapping, hp: Callable[[float], Any]) -> tuple:
+    """One Pokemon's part of the board's fingerprint (`_World.key`): its hit
+    points on the grid `hp` gives, the details always there, then
+    `MON_DETAILS`, each as it is or what it counts as when not there."""
+    head = (
+        hp(m["hp_fraction"]),
+        m["fainted"],
+        m["active"],
+        m["status"],
+        tuple(sorted(m["boosts"].items())),
+        m["item"],
+        m["mega"],
+        m["moved"],
+        m["last_move"],
+        m["protect_streak"],
+    )
+    if _RARE.isdisjoint(m):
+        return head + _BEFORE_SLOT + (m.get("slot", ""),) + _AFTER_SLOT
+    return head + tuple(
+        tuple(m.get(k) or ()) if k in _AS_TUPLE else m.get(k, d) for k, d in MON_DETAILS
+    )
+
+
 @dataclass
 class _World:
     p: float
@@ -602,61 +681,7 @@ class _World:
                 return round(x / base) >> coarsen
             return round(x / resolution) * resolution if resolution else round(x, 12)
 
-        mons = tuple(
-            (
-                hp(m["hp_fraction"]),
-                m["fainted"],
-                m["active"],
-                m["status"],
-                tuple(sorted(m["boosts"].items())),
-                m["item"],
-                m["mega"],
-                m["moved"],
-                m["last_move"],
-                m["protect_streak"],
-                m.get("perish", 0),
-                m.get("sub", 0),
-                m.get("confused", -1),
-                m.get("charging", ""),
-                m.get("encore", ""),
-                m.get("slp_n", 0),
-                m.get("frz_n", 0),
-                m.get("tox_n", 0),
-                m.get("seeded", -2),
-                m.get("taunt", 0),
-                m.get("drowsy", -1),
-                m.get("disabled", ""),
-                tuple(m.get("types") or ()),
-                m.get("typeadd", ""),
-                m.get("protean", 0),
-                m.get("roost", 0),
-                m.get("bound", 0),
-                m.get("ability", ""),
-                m.get("cursed", 0),
-                m.get("stockpile", 0),
-                m.get("saltcure", 0),
-                m.get("healblock", 0),
-                m.get("focusenergy", 0),
-                m.get("imprison", 0),
-                m.get("destinybond", 0),
-                m.get("attract", -1),
-                tuple(m.get("transform") or ()),
-                m.get("slot", ""),
-                m.get("recharge", 0),
-                m.get("glaiverush", 0),
-                m.get("flashfire", 0),
-                m.get("eaten", ""),
-                m.get("bound_by", -1),
-                m.get("commanding", 0),
-                m.get("commanded", -1),
-                m.get("slowstart", 0),
-                m.get("bonded", 0),
-                m.get("rest_sleep", 0),
-                m.get("healingwish", 0),
-            )
-            for r in ROLES
-            for m in self.sides[r]
-        )
+        mons = tuple(_mon_print(m, hp) for r in ROLES for m in self.sides[r])
         return (
             mons,
             self.fld.key(),
