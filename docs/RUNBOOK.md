@@ -2311,6 +2311,44 @@ does it all (about 14 hours; it replaces `w20_perish.cmd`, whose "before" run
 it carries on). The lead rule needs the book, so it shows on
 the ladder, not in these local games.
 
+## 43. Week 20: the Charizard losses (turn 1, and M-D's new Pokemon)
+
+The pilot lost 3 of its 9 games against Mega Charizard Y.
+`claude/CHARIZARD-LOSSES.md` in the project has the review. Three changes
+(your yes, 10 Dec):
+
+**M-D's new Pokemon in the statistics.** M-D's games start from M-C's
+October statistics until M-D's own come out (your call, 4 Dec), but 22 of
+M-D's 23 new Pokemon are not in them, so the engine knew none of their moves
+or items until the game showed them. `usage_stats\2026-11-gen9championsvgc2026regmd-1500.json`
+is M-C's October file exactly as it is, with the 44 Pokemon forms it cannot
+answer for added from what M-D's 3,446 training games showed. The test split
+is not read. The added Pokemon have no spreads, so they keep the default
+stat points, and every other Pokemon keeps M-C's. M-D's own statistics,
+when they come (a `2026-12` file or later), take over by themselves. To make
+the file again:
+```
+python -m wpa.gap_sets --format regmd --base usage_stats\2026-10-gen9championsvgc2026regmc-1500.json --logs battle_logs_md\logs_gen9championsvgc2026regmd.jsonl battle_logs_md\logs_gen9championsvgc2026regmdbo3.jsonl --out usage_stats\2026-11-gen9championsvgc2026regmd-1500.json
+```
+It should print `3446 training games; 44 Pokemon added`. To go back to M-C's
+file alone, delete that one file.
+
+**Turn 1's order.** Within its 45 seconds the bot values plays one at a
+time. The plays that might knock a foe out before it moves went first, all
+of them; against Charizard those were about ten times slower to work out
+than a plain play, and the time ran out after two. The likely plays were
+also taken "likeliest first" by their weight in the search's short list,
+where a random draw from the rest weighs more than any real play when the
+chances are spread thin. Now the knock-out tries take turns with the
+likeliest plays by their own chance: a try, the likeliest play, the next
+try, the next likeliest. Showdown allows at most 55 seconds a turn, so the
+time itself stays.
+
+**A quicker board fingerprint.** Merging identical boards takes a
+fingerprint of each one. Most Pokemon have none of the rarer details, so
+their part comes from a ready template. The fingerprint, and so every board
+and chance, is exactly what it was; resolving is 10 to 30% quicker.
+
 ---
 
 ## If something goes wrong
