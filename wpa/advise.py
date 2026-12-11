@@ -136,6 +136,18 @@ def rank_all(
     return got + [(j, first[j], chance[j]) for j in rest], len(order)
 
 
+def take_turns(firsts: Sequence, rest: Sequence) -> list:
+    """Week 20 (the PO, 10 Dec, the Charizard review): the plays that might
+    knock a foe out first (`knockouts_first`) take turns with the others, the
+    likeliest first, so the likeliest play is always among the first two
+    valued: a knock-out try, the likeliest play, the next try, the next
+    likeliest, and so on, then whichever list is longer."""
+    out: list = []
+    for k in range(max(len(firsts), len(rest))):
+        out += [*firsts[k : k + 1], *rest[k : k + 1]]
+    return out
+
+
 @dataclass
 class Search:
     """`rank_within`'s ranking and what it valued."""
@@ -187,7 +199,14 @@ def rank_within(
     # rest, whatever their odds; plays that knock a foe out (`firsts`,
     # `knockouts_first`, Week 19 Task 7) before the rest
     ahead_ = set(firsts)
-    order = sorted(full, key=lambda x: (x[0] in last, x[0] not in ahead_, -x[1]))
+    by_chance = sorted(full, key=lambda x: -x[1])
+    order = [
+        *take_turns(
+            [x for x in by_chance if x[0] in ahead_ and x[0] not in last],
+            [x for x in by_chance if x[0] not in ahead_ and x[0] not in last],
+        ),
+        *(x for x in by_chance if x[0] in last),
+    ]
     chance = dict(order)
     if reorder is not None:
         order = [(j, chance[j]) for j in reorder([j for j, _ in order])]
@@ -632,6 +651,7 @@ def strong_within(
     stop: Callable[[], bool],
     pairs: int = 12,
     firsts: Collection[Joint] = (),
+    chance: Mapping[Joint, float] | None = None,
 ) -> tuple[Mix, list[Joint] | None]:
     """The other side's likely replies weighed by their worth (`strong_mixes`),
     within a time: against the player's likely choices, likeliest first, each
@@ -642,7 +662,10 @@ def strong_within(
     they come. With time to spare, `strong_mixes`'s. Returns
     their weighed replies and the player's likely choices they were weighed
     against, each now valued against every one of them (None at strength 0:
-    nothing to weigh)."""
+    nothing to weigh). `chance` (Week 20): each play's own chance from the
+    choice model, to go by: the likely plays' weights are their own chances
+    only for the likeliest few, and a draw from the rest carries a share of
+    what is left, above any real play's chance on a turn spread thin."""
     from wpa.attribution import _none, _side, strengthened
 
     other = "p2" if role == "p1" else "p1"
@@ -652,8 +675,11 @@ def strong_within(
         return list(theirs), None
     used: list[int] = []
     ahead_ = set(firsts)  # plays that knock a foe out first (Week 19 Task 7)
-    for i in sorted(
-        range(len(ours)), key=lambda k: (ours[k][0] not in ahead_, -ours[k][1])
+    own = chance or {}
+    by_chance = sorted(range(len(ours)), key=lambda k: -own.get(ours[k][0], ours[k][1]))
+    for i in take_turns(  # taking turns with the likeliest (Week 20)
+        [k for k in by_chance if ours[k][0] in ahead_],
+        [k for k in by_chance if ours[k][0] not in ahead_],
     ):
         j = ours[i][0]
         asks = [(j, y) if role == "p1" else (y, j) for y, _ in theirs]
@@ -1058,7 +1084,9 @@ def advise(
         # the damage alone, before their replies are weighed
         ko: dict = {}
         firsts = knockouts_first(tv, role, full[role], full[other], stop, scores=ko)
-        replies, used = strong_within(tv, plain, strength, role, stop, firsts=firsts)
+        replies, used = strong_within(
+            tv, plain, strength, role, stop, firsts=firsts, chance=dict(full[role])
+        )
         weighed = len(plain[role]) if used is None else len(used)
 
         def prepare(pairs) -> bool:  # the resolver takes (p1's, p2's)
