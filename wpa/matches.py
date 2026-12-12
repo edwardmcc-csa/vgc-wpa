@@ -48,6 +48,8 @@ OPPONENTS = {
     "engine": "the engine itself",
     # Week 18: the same engine with last week's choice model and strength
     "before": "the engine with the earlier choice model and strength",
+    # Week 20 (the PO, 12 Dec): Perish Trap as SilverGale24 played it
+    "perish": "a scripted Perish Trap player",
 }
 LIMITS = {"preview": 90, "turn": 55, "replacement": 55, "pivot": 55}
 VS_CODE = {
@@ -58,6 +60,7 @@ VS_CODE = {
     "nocuts": 5,
     "engine": 6,
     "before": 7,
+    "perish": 8,
 }
 
 
@@ -565,6 +568,10 @@ def _opponent(
 
     if vs == "strongest":
         return O.StrongestMovePlayer(team=packed, seed=w, **kw)
+    if vs == "perish":
+        from wpa.perish_player import PerishPlayer
+
+        return PerishPlayer(team=packed, seed=w, **kw)
     tools = _tools()
     if vs == "typical":
         return O.TypicalBot(tools, packed, FMT, seed=w, **kw)
