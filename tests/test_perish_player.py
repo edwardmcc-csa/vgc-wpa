@@ -220,3 +220,83 @@ def test_a_pair_is_picked_by_each_places_order_and_an_empty_place_takes_any():
     # the first place empty
     legal = [Pair(None, switch), Pair(None, fake)]
     assert pick(legal, [], [fake]) is legal[1]
+
+
+# --------------------------------------------------------------------------
+# Week 20 (the PO, 13 Dec): SilverGale24's rotation. Against the bot the
+# scripted player won 35 of 200 where he won 7 of 8: it switched a third as
+# often as he did (0.65 a game against 1.9) and Protected more (48% of its
+# moves against 37%). In his games, after the first song: the trapper attacks
+# while its own count runs (it leaves at a count of 1 anyway); the singer that
+# came in Protects, then switches out to the bench, so the trapper still has
+# somewhere to go at a count of 1 (the one game he lost, he did not, and his
+# Gengar fainted to its own song).
+# --------------------------------------------------------------------------
+
+ARCHA = Ours("archaludon", moves=frozenset({"electroshot", "flashcannon", "protect"}))
+
+
+def test_the_trapper_attacks_while_its_own_count_runs_and_it_has_a_way_out():
+    gengar = Ours("gengarmega", moves=GENGAR.moves, trapper=True, count=3)
+    politoed = Ours(POLITOED.species, moves=POLITOED.moves, first_turn=True)
+    v = View(
+        (gengar, politoed),
+        (Foe("rillaboom", count=3), Foe("sneasler", count=3)),
+        (Spare("archaludon"),),
+    )
+    a, b = plan(v)
+    assert _first(a) == ("attack", False)
+    assert ("protect",) not in a
+    assert _first(b) == ("protect",)  # the singer that came in waits
+
+
+def test_the_singer_that_protected_rotates_out_to_the_bench():
+    gengar = Ours("gengarmega", moves=GENGAR.moves, trapper=True, count=2)
+    politoed = Ours(POLITOED.species, moves=POLITOED.moves, protected_last=True)
+    v = View(
+        (gengar, politoed),
+        (Foe("rillaboom", count=2), Foe("sneasler", count=2)),
+        (Spare("archaludon"),),
+    )
+    a, b = plan(v)
+    assert _first(a) == ("attack", False)
+    assert _first(b) == ("switch", "archaludon")
+
+
+def test_the_singer_keeps_its_place_on_the_bench_for_the_trappers_escape():
+    """The turn after: the trapper at 1 goes to the singer, who sings next;
+    the one that came in Protects."""
+    gengar = Ours("gengarmega", moves=GENGAR.moves, trapper=True, count=1)
+    archa = Ours(ARCHA.species, moves=ARCHA.moves, first_turn=True)
+    v = View(
+        (gengar, archa),
+        (Foe("sneasler", count=1), Foe("heatran")),
+        (Spare("politoed", singer=True),),
+    )
+    a, b = plan(v)
+    assert _first(a) == ("switch", "politoed")
+    assert _first(b) == ("protect",)
+
+
+def test_a_partner_that_is_not_a_singer_does_not_rotate():
+    gengar = Ours("gengarmega", moves=GENGAR.moves, trapper=True, count=2)
+    archa = Ours(ARCHA.species, moves=ARCHA.moves, protected_last=True)
+    v = View(
+        (gengar, archa),
+        (Foe("rillaboom", count=2), Foe("sneasler", count=2)),
+        (Spare("politoed", singer=True),),
+    )
+    assert _first(plan(v)[1]) == ("attack", False)
+
+
+def test_with_no_way_out_they_protect_and_attack_by_turns():
+    """After the second song, nothing on the bench: Protect, then attack."""
+    gengar = Ours("gengarmega", moves=GENGAR.moves, trapper=True)
+    politoed = Ours(POLITOED.species, moves=POLITOED.moves, count=2)
+    foes = (Foe("froslass", ghost=True, count=2), Foe("heatran", count=2))
+    a, b = plan(View((gengar, politoed), foes))
+    assert _first(a) == ("protect",) and _first(b) == ("protect",)
+    gengar = Ours(**{**gengar.__dict__, "protected_last": True})
+    politoed = Ours(**{**politoed.__dict__, "protected_last": True})
+    a, b = plan(View((gengar, politoed), foes))
+    assert _first(a) == ("attack", False) and _first(b) == ("attack", False)

@@ -16,7 +16,11 @@ describes it (the project's PERISH-TRAP-LESSONS.md):
 - **A Pokemon's first turn in:** Fake Out the bigger threat (not a Ghost).
 - **Their count running, and they cannot leave** (the trapper on the field,
   not a Ghost): survive it, with Protect (not twice in a row), or Parting Shot
-  out at a count of 2.
+  out at a count of 2. Week 20 (13 Dec), as SilverGale24 did: the trapper
+  attacks while its own count runs if it has somewhere to go at 1; a singer
+  that came in after the song Protects, then switches out to a bench Pokemon
+  that is not a singer, keeping itself for the next song and the trapper an
+  escape.
 - **Our own count at 1** (it faints at the end of the turn): switch out.
 - **Otherwise:** the strongest attack (`opponents.strongest_order`'s
   estimate), Mega Evolving when it can.
@@ -130,6 +134,18 @@ def plan(v: View) -> tuple[list[Intent], list[Intent]]:
         ]
         singer = min(can, key=lambda p: not v.ours[p].trapper) if can else None  # type: ignore[union-attr]
     trapper_spare = next((s.species for s in v.spares if s.trapper), None)
+
+    def rotate(m: Ours) -> list[str]:
+        """Week 20 (SilverGale24's games): a singer that came in after the
+        song (no count of its own) and Protected last turn switches out to a
+        bench Pokemon that is neither the trapper nor a singer, keeping
+        itself for the next song and the trapper somewhere to go at 1."""
+        if m.trapper or m.count is not None or not m.protected_last:
+            return []
+        if "perishsong" not in m.moves:
+            return []
+        return [s.species for s in v.spares if not s.trapper and not s.singer]
+
     for p, m in enumerate(v.ours):
         if m is None:
             continue
@@ -147,7 +163,11 @@ def plan(v: View) -> tuple[list[Intent], list[Intent]]:
         if stuck:  # their count runs and they cannot leave: survive it
             if m.count == 2 and "partingshot" in m.moves:
                 prefs.append(("partingshot", _threat(v.foes)))
-            if "protect" in m.moves and not m.protected_last:
+            if m.trapper and m.count is not None and v.spares:
+                pass  # Week 20: it attacks while its count runs, and leaves at 1
+            elif rotate(m):  # Week 20: the singer waits on the bench
+                prefs.extend(("switch", s) for s in rotate(m))
+            elif "protect" in m.moves and not m.protected_last:
                 prefs.append(("protect",))
         prefs.append(("attack", m.can_mega))
     return out
