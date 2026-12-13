@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import multiprocessing as mp
 import threading
+import time
 from collections import OrderedDict
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
@@ -29,6 +30,10 @@ from wpa.attribution import Joint, TurnValues
 WORKERS = 6  # the brief: 6 or 7 of the 8 cores, one kept for the rest
 KEPT = 4  # turns each worker keeps built (team preview builds one a pairing)
 POLL = 0.02  # seconds between looks at the clock while the workers work
+# Week 20 (13 Dec): once the workers are told to stop inside their pairs, the
+# seconds the search waits for them before it goes on without them (a step
+# that does not look at the stop ran on for 6 s on a busy computer)
+GRACE = 0.5
 
 
 @dataclass(frozen=True)
@@ -311,6 +316,7 @@ class PoolTurnValues(TurnValues):
         hard = getattr(stop, "hard", None)
         got: dict = {}
         left = halted = False
+        halted_at = 0.0
         try:
             while waiting:
                 done = [r for r in waiting if r.ready()]
@@ -321,9 +327,12 @@ class PoolTurnValues(TurnValues):
                     if hard is not None and hard():  # inside a pair: stop them
                         c.halt.value = c.skip.value = batch
                         left = halted = True
+                        halted_at = time.monotonic()
                     elif not left and got and done and stop():
                         c.skip.value = batch  # between pairs: leave the rest
                         left = True
+                if waiting and halted and time.monotonic() - halted_at > GRACE:
+                    break  # Week 20: on without the pairs still running
                 if waiting and not done:
                     news.wait(POLL)
                     news.clear()

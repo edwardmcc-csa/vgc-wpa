@@ -119,6 +119,39 @@ def test_when_the_time_is_up_a_pair_being_worked_out_is_stopped_and_the_rest_lef
     assert many.prepare(pairs[:2], _Clock(1.0)) is True  # already valued
 
 
+class Deaf(StandIn):
+    """A resolver whose slow pairs do not look at `stop` (a step of the
+    resolver or the model that runs on without it)."""
+
+    def resolve(self, sides, fld, actions, stop=None):
+        return super().resolve(sides, fld, actions, None)
+
+
+def deaf_turn(tools, setup) -> K.Built:
+    return K.Built(A.TurnValues(Deaf(setup), {"p1": [], "p2": []}, None, _board_wp))
+
+
+def test_once_the_time_is_up_the_search_does_not_wait_for_a_pair_that_runs_on():
+    """Week 20 (13 Dec): in the scripted Perish test the search ran past the
+    50 s hard limit on 50 turns. After the time was up and the workers were
+    told to stop, the search waited for every pair being worked out to come
+    back, and a step that does not look at the stop ran on for seconds (6 s on
+    a busy computer). Now it waits a moment (`GRACE`) and goes on without
+    them: the batch is not counted, and the pairs finished keep their values."""
+    cores = K.Cores(2, make=stand_in_tools, build=deaf_turn)
+    try:
+        assert cores.warm() == 2
+        slow = {"rockslide x": 5.0, "rockslide y": 5.0}
+        many = cores.turn_values(None, {"p1": [], "p2": []}, None, _board_wp, slow)
+        pairs = [(_j(a), _j(b)) for a in ("fakeout", "rockslide") for b in "xy"]
+        start = time.monotonic()
+        assert many.prepare(pairs, _Clock(1.0)) is False
+        assert time.monotonic() - start < 1.0 + K.GRACE + 1.0  # not the 5 s
+        assert set(many.outcomes) <= set(pairs[:2])
+    finally:
+        cores.close()
+
+
 def test_a_batch_without_a_hard_stop_leaves_the_pairs_not_begun():
     """Without `stop.hard` (the tests, the lead pairings' own board), a pair
     begun is finished; once the time is up the ones not begun are left. A
