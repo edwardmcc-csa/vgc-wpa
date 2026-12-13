@@ -2351,6 +2351,52 @@ and chance, is exactly what it was; resolving is 10 to 30% quicker.
 
 ---
 
+## 44. Week 20: the scripted Perish player, and the bot back in step
+
+**The scripted Perish player** (your call, 12 Dec: "Scripted Perish player
+first"). `--vs perish` in local games plays SilverGale24's team as he did:
+Gengar and Incineroar lead; with no song running, Gengar Mega Evolves and
+sings; Fake Out on the bigger threat (never a Ghost); Protect while our
+count runs and we can't leave; switch out at its own count of 1. Its first
+200 games against the bot (12 to 13 Dec): the bot won 165 (82%), where it
+won 1 of 8 against SilverGale24 himself. The player switched a third as
+often as he did and Protected more. Since 13 Dec it also rotates as he did:
+Gengar attacks while its own count runs if it has somewhere to go at 1, and
+the singer that came in after the song Protects, then switches out to the
+bench, so Gengar still has an escape. `claude/PERISH-TRAP-LESSONS.md` in the
+project has the numbers.
+
+**The bot back in step** (your yes, 13 Dec). In those 200 games the bot's
+search ran past the 50-second hard limit on 50 turns. The stand-in choice was
+drawn at random from Showdown's list, which still offers a switch while Mega
+Gengar's Shadow Tag is unrevealed; in 10 games that switch was refused, and
+the bot fell out of step (51 refused choices: a new full search for a turn
+whose time had run out, answers landing on later requests, attacks into its
+own partner). Now:
+- the stand-in choice never switches a Pokemon Showdown says may be trapped,
+  and never aims an attack at its own partner;
+- a request asked again after a refused choice keeps the time it was first
+  asked: it is answered within the turn's limit, at once if little is left,
+  and at most 3 times;
+- nothing is sent for a request that has passed, or when Showdown says it is
+  waiting for no choice;
+- once the time is up and the workers are told to stop, the search waits a
+  moment (half a second) for the pairs still being worked out, then goes on
+  without them. It used to wait for every one, and a step that does not look
+  at the clock ran on for up to 6 seconds on a busy computer: that is what
+  took it past the hard limit. Replayed in the cloud with the computer kept
+  busy, three of those turns now stop at 45.6 seconds (they took up to 50),
+  valuing as many plays as before.
+
+The summary counts a refused switch as an illegal choice too, and shows
+"Answered at once when asked again" when it happens.
+
+**Measuring it:** 200 games against the scripted player with both changes,
+`build\w20\w20_perish_scripted2.cmd` (about 7 hours):
+```
+python -m wpa.matches --format regmd --pool reports\bot\pool_regmd_perish.json --vs perish --team 1 --against 2 --games 200 --workers 2 --cores 3 --mega-four --lead-turns --out reports\perish_scripted2_w20 --logs battle_logs_bot\perish_scripted2_w20
+```
+
 ## If something goes wrong
 
 **`pip install -e ".[dev]"` fails because of `open-spiel`.**
