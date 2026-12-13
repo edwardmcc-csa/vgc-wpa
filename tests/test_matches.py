@@ -192,6 +192,25 @@ def test_the_summary_counts_the_hard_limit_and_the_choices_dropped():
     assert "replaced by a legal one): 1 of 2" in text
 
 
+def test_the_summary_counts_refused_switches_and_answers_given_at_once():
+    """Week 20 (13 Dec): Showdown refusing a switch for a trapped Pokemon
+    ("[Unavailable choice]") counts as an illegal choice too; a request asked
+    again with little of the turn left, answered at once, is counted."""
+    ds = [
+        {"kind": "late", "seconds": 50.0, "why": "the advice had not answered"},
+        {"kind": "again", "seconds": 0.1, "why": "asked again 52 s into the turn"},
+    ]
+    errors = [
+        "|error|[Unavailable choice] Can't switch: The active Pokémon is trapped",
+        "|error|[Invalid choice] Can't move: You need a switch response",
+    ]
+    text = M.summary([_row(decisions=ds, errors=errors)])
+    assert "Illegal choices: 2" in text
+    assert (
+        "Answered by the hard limit: 1. Answered at once when asked again: 1." in text
+    )
+
+
 def test_the_summary_counts_how_often_the_shortcuts_fire():
     """Week 17, Task 2: how often each rule left a play out, and how many plays
     were valued last."""

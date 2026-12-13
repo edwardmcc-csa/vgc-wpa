@@ -299,9 +299,14 @@ def summary(rows: Sequence[Mapping]) -> str:
         # Week 17: a choice dropped because its request had passed sent nothing
         decisions = [d for d in every if d["kind"] != "stale"]
         hard = sum(1 for d in decisions if d["kind"] == "late")
+        again = sum(1 for d in decisions if d["kind"] == "again")  # Week 20
         dropped = len(every) - len(decisions)
+        # Week 20: a switch refused for a trapped Pokemon is "[Unavailable choice]"
         illegal = sum(
-            1 for r in rs for e in r.get("errors", []) if "[Invalid choice]" in e
+            1
+            for r in rs
+            for e in r.get("errors", [])
+            if "[Invalid choice]" in e or "[Unavailable choice]" in e
         )
         late = sum(
             1 for d in decisions if d["seconds"] > LIMITS.get(d["kind"], 55)
@@ -313,9 +318,10 @@ def summary(rows: Sequence[Mapping]) -> str:
         out.append(
             f"  Crashes: {crashes}. Illegal choices: {illegal}. Timeouts: {late}."
         )
-        if hard or dropped:
+        if hard or dropped or again:
+            at_once = f"Answered at once when asked again: {again}. " if again else ""
             out.append(
-                f"  Answered by the hard limit: {hard}. "
+                f"  Answered by the hard limit: {hard}. {at_once}"
                 f"Dropped, their request passed: {dropped}"
             )
         out.append(

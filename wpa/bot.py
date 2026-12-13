@@ -399,6 +399,39 @@ def random_order(battle):
     return Player.choose_random_doubles_move(battle)
 
 
+def safe_order(battle, rng: random.Random | None = None):
+    """Week 20 (the PO, 13 Dec): the stand-in choice, when the advice has not
+    answered in time. One of Showdown's choices at random, but never a switch
+    for a Pokemon Showdown says may be trapped (an unrevealed Shadow Tag: its
+    list still offers the switch, and refuses it once sent), and never an
+    attack aimed at the bot's own partner. A place where nothing else is
+    allowed keeps Showdown's whole list."""
+    from poke_env.battle import Move, MoveCategory, Pokemon
+    from poke_env.player.battle_order import DoubleBattleOrder
+
+    rng = rng or random.Random()
+    valid = battle.valid_orders
+    stuck = [bool(battle.maybe_trapped[i] or battle.trapped[i]) for i in (0, 1)]
+
+    def ok(o, place: int) -> bool:
+        if isinstance(o.order, Pokemon):
+            return not stuck[place]
+        if isinstance(o.order, Move):
+            partner = -(2 - place)  # place a's partner is -2, place b's -1
+            return not (
+                o.move_target == partner and o.order.category != MoveCategory.STATUS
+            )
+        return True
+
+    kept = []
+    for place in (0, 1):
+        k = [o for o in valid[place] if ok(o, place)]
+        kept.append(k if k or not valid[place] else list(valid[place]))
+    joint = DoubleBattleOrder.join_orders(kept[0], kept[1])
+    joint = joint or DoubleBattleOrder.join_orders(*valid)
+    return rng.choice(joint) if joint else random_order(battle)
+
+
 # --------------------------------------------------------------------------
 # The clock (Week 16 Task 2)
 # --------------------------------------------------------------------------
@@ -523,6 +556,78 @@ class Requests:
         self._now.pop(tag, None)
 
 
+class Asked:
+    """Week 20 (the PO, 13 Dec): when each game's open request was first
+    asked. Showdown's turn limit runs from then: a refused choice brings the
+    same request again (Showdown's update, marked "update", whose timer runs
+    on; or poke_env asking again, the same rqid), and it keeps its first
+    time. A new request starts a new turn's time."""
+
+    def __init__(self) -> None:
+        self._at: dict[str, tuple[Any, float]] = {}
+        self._answers: dict[tuple[str, Any], int] = {}
+
+    def answer(self, tag: str, request: Mapping | None) -> bool:
+        """Whether this request may have one more answer: a few at most
+        (`MOST_ANSWERS`), so a refusal cannot become a stream of choices."""
+        key = (tag, request_id(request))
+        self._answers[key] = self._answers.get(key, 0) + 1
+        return self._answers[key] <= MOST_ANSWERS
+
+    def began(self, tag: str, request: Mapping | None, now: float) -> float:
+        rq = request_id(request)
+        last = self._at.get(tag)
+        if last is not None and (rq == last[0] or (request or {}).get("update")):
+            self._at[tag] = (rq, last[1])
+            return last[1]
+        self._at[tag] = (rq, now)
+        return now
+
+
+QUICK = 6  # seconds: asked again with less of the hard limit left, no search
+MOST_ANSWERS = 3  # answers to one request, however often poke_env asks again
+_NOT_WAITING = ("There's nothing to choose", "Sorry, too late")
+
+
+def answer_again(lines: Sequence[str]) -> bool:
+    """Whether to answer when poke_env asks: not when the last thing Showdown
+    said was that it waits for no choice (poke_env asks again after every
+    invalid choice; an answer would only be refused again)."""
+    if not lines or not lines[-1].startswith("|error|"):
+        return True
+    return not any(x in lines[-1] for x in _NOT_WAITING)
+
+
+KEEP = 5  # seconds of the turn kept for sending the answer after a search
+
+
+def answer_plan(began: float, now: float) -> tuple[float, bool]:
+    """The seconds an answer may take (what is left of the hard limit since the
+    request was first asked), and whether to answer at once with the stand-in
+    choice because too little is left for a search."""
+    left = HARD_LIMIT - (now - began)
+    return left, left < QUICK
+
+
+def capped_budget(budget: float | None, left: float) -> float | None:
+    """The search's time for a choice, within what is left of the turn: a
+    request asked again does not get a whole turn's time (Week 20)."""
+    if budget is None:
+        return None
+    return min(budget, max(1.0, left - KEEP))
+
+
+def fallback_order(requests: Requests, tag: str, token, battle, rng=None):
+    """The stand-in choice for a search that has not answered in time: nothing
+    if its request has passed (Showdown chose for the bot, or a newer request
+    came: an answer now would land on the wrong one); otherwise `safe_order`,
+    and the search is given up, so it sends nothing later."""
+    if not requests.current(tag, token, battle.last_request):
+        return Requests.NOTHING
+    requests.abandon(tag)
+    return safe_order(battle, rng)
+
+
 async def answer_within(work, limit: float | None, fallback) -> tuple[Any, bool]:
     """`work()` in a thread, waited for at most `limit` seconds (None: no
     limit). Returns (its answer, False), or (`fallback()`, True) when it has
@@ -616,6 +721,7 @@ class EngineBot(_player_base()):  # type: ignore[misc]  # pragma: no cover
         self.plan: dict[str, dict[int, int]] = {}
         self.clocks: dict[str, Clock] = {}
         self.requests = Requests()
+        self.asked = Asked()  # when each open request was first asked (Week 20)
 
     def set_team(self, packed: str) -> None:
         """The team for its next game."""
@@ -717,25 +823,53 @@ class EngineBot(_player_base()):  # type: ignore[misc]  # pragma: no cover
 
     async def _answer(self, battle):
         """The advice's choice, or a legal one if it has not answered within the
-        hard limit (Week 17); nothing for a request that has passed."""
+        hard limit (Week 17); nothing for a request that has passed. Week 20:
+        the hard limit runs from when the request was first asked, so a
+        request asked again after a refused choice is answered within the
+        turn, at once when little is left; the stand-in choice never switches
+        a Pokemon that may be trapped (`safe_order`)."""
         tag, start = battle.battle_tag, time.monotonic()
+        why = ""
+        if not answer_again(self.lines.get(tag, [])):
+            why = "Showdown waits for no choice"
+        elif not self.asked.answer(tag, battle.last_request):
+            why = f"{MOST_ANSWERS} answers to this request already"
+        if why:  # nothing sent (Week 20)
+            self._record(battle, "stale", start, "", why)
+            return Requests.NOTHING
+        began = self.asked.began(tag, battle.last_request, start)
+        left, at_once = answer_plan(began, start)
         token = self.requests.begin(tag, battle.last_request)
 
         def fallback():
-            self.requests.abandon(tag)  # its search stops, and sends nothing
-            order = random_order(battle)
-            why = f"the advice had not answered in {HARD_LIMIT} s"
-            self._record(battle, "late", start, order.message, why)
+            order = fallback_order(self.requests, tag, token, battle, self.rng)
+            if order is Requests.NOTHING:
+                why = "the request passed before the stand-in choice"
+                self._record(battle, "stale", start, "", why)
+                return order
+            if at_once:
+                kind = "again"
+                why = f"asked again {start - began:.0f} s in: answered at once"
+            else:
+                kind = "late"
+                why = f"the advice had not answered in {left:.0f} s"
+            self._record(battle, kind, start, order.message, why)
             self.clocks.setdefault(tag, Clock()).spend(time.monotonic() - start)
             return order
 
-        limit = HARD_LIMIT if self.timed else None
+        if not self.timed:
+            order, _late = await answer_within(
+                lambda: self._decide(battle, token), None, fallback
+            )
+            return order
+        if at_once:
+            return fallback()
         order, _late = await answer_within(
-            lambda: self._decide(battle, token), limit, fallback
+            lambda: self._decide(battle, token, left), left, fallback
         )
         return order
 
-    def _decide(self, battle, token=None):
+    def _decide(self, battle, token=None, left_in_turn: float | None = None):
         from wpa.advise import advise, advise_replacement, up_to_switch, up_to_turn
         from wpa.replay import with_sheets
 
@@ -747,6 +881,8 @@ class EngineBot(_player_base()):  # type: ignore[misc]  # pragma: no cover
         clock = self.clocks.setdefault(tag, Clock())
         left = clock.left(lines)
         budget = think_time(left) if self.timed else None
+        if left_in_turn is not None:  # asked again: what is left of the turn
+            budget = capped_budget(budget, left_in_turn)
         first, second = split_time(budget, self.two_turns)
         stop: _Stop | None = None
         if first:
