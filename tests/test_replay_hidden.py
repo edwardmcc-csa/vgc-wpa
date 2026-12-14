@@ -160,3 +160,14 @@ def test_the_report_says_when_their_sheet_was_hidden():
     assert "Their team sheet was hidden" not in RP.game_report(
         TAG, LOG, RECORDS, "p1", top=1
     )
+
+
+def test_a_game_the_bot_saved_is_read_with_their_sheet_hidden():
+    """Week 21: the bot's saved ladder games carry the sheets `with_sheets`
+    makes (its own whole, theirs the species only). Read as open sheets, their
+    Pokemon had no moves, and every turn after the first failed to analyse."""
+    saved = RP.with_sheets(NO_SHEETS, "p1", TEAM)
+    got, hidden = RP.prepare([(TAG, saved, "regma")], "Ann", None)
+    assert hidden and got[0][1] == saved
+    got, hidden = RP.prepare([(TAG, saved, "regma")], None, None)
+    assert hidden

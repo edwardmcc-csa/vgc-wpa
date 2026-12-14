@@ -237,6 +237,18 @@ def has_sheets(log: str) -> bool:
     }
 
 
+def species_only(log: str) -> bool:
+    """Whether a side's sheet in the log shows the species and nothing else (no
+    moves at all), as `with_sheets` makes the other side's, and so the bot's
+    saved games have them (Week 21)."""
+    from wpa.team_sheets import sheets_from_log
+
+    return any(
+        mons and not any(m.moves for m in mons)
+        for mons in sheets_from_log(log).values()
+    )
+
+
 def _packed(mon: Mapping) -> str:
     evs = mon.get("evs") or {}
     ev = ",".join(str(evs.get(k, 0)) for k in _STAT_ORDER) if evs else ""
@@ -325,9 +337,12 @@ def prepare(
 ) -> tuple[list[tuple[str, str, str]], bool]:
     """The games to analyse, and whether with the opponent's sheet hidden: so
     when asked (`hidden`), and always for a game that shows no team sheets,
-    whose log then gets the player's sheet from their team paste."""
+    whose log then gets the player's sheet from their team paste, or whose
+    sheet for a side shows only the species (a game the bot saved)."""
     out = []
     for tag, log, fmt in games:
+        if has_sheets(log) and species_only(log):
+            hidden = True
         if not has_sheets(log):
             if not team or not player:
                 raise ReplayError(
