@@ -191,7 +191,7 @@ class TypicalBot(EngineBot):  # pragma: no cover - plays on a server
         self._record(battle, "preview", start, msg, why)
         return msg
 
-    def _decide(self, battle, token=None):
+    def _decide(self, battle, token=None, left_in_turn: float | None = None):
         from wpa.advise import (
             typical_replacement,
             typical_turn,

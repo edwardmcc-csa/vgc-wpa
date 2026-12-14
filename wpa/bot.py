@@ -821,7 +821,7 @@ class EngineBot(_player_base()):  # type: ignore[misc]  # pragma: no cover
     def choose_move(self, battle):
         return self._answer(battle)
 
-    async def _answer(self, battle):
+    async def _answer(self, battle) -> Any:
         """The advice's choice, or a legal one if it has not answered within the
         hard limit (Week 17); nothing for a request that has passed. Week 20:
         the hard limit runs from when the request was first asked, so a
