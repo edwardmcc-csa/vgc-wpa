@@ -134,6 +134,34 @@ def _until_the_end(lines: Sequence[str]) -> list[str]:
     return out
 
 
+# Week 21 (14 Dec): twice the PC's connection to Showdown dropped while the bot
+# waited for an opponent (Windows' "semaphore timeout"); the bot stopped, and the
+# first time it never ended.
+DROPPED_IN_GAME = "the connection to Showdown dropped during the game"
+WAIT_BEFORE_LOGIN = 30  # seconds before logging in again, for the network to settle
+
+
+def connection_lost(player) -> bool:
+    """Whether the player's connection to the server has ended: poke_env's
+    listening stops when the websocket closes, and nothing starts it again."""
+    listening = getattr(
+        getattr(player, "ps_client", None), "_listening_coroutine", None
+    )
+    return listening is not None and listening.done()
+
+
+def after_search(tag: str, crashed: str, lost: bool, reconnects: int, most: int) -> str:
+    """What the run does after a search: "play" (a game began; a drop during it
+    is that game's crash, and the run stops), "log in again" (the connection
+    dropped before a game began, and the run may still log in again), or
+    "stop" (no game within the search's minutes, a crash, or no more logins)."""
+    if tag:
+        return "play"
+    if lost and reconnects < most:
+        return "log in again"
+    return "stop"
+
+
 def stop_reason(row: Mapping) -> str:
     """Why the run stops after this game: a crash, a choice the server
     refused, or a timeout (the bot lost on time, or a choice took longer than
@@ -265,6 +293,13 @@ def parser() -> argparse.ArgumentParser:
         "--search-minutes", type=float, default=15, help="stop if no game starts"
     )
     p.add_argument(
+        "--reconnects",
+        type=int,
+        default=3,
+        help="times a run logs in again after the connection drops between games "
+        "(Week 21; on Showdown)",
+    )
+    p.add_argument(
         "--book",
         type=Path,
         default=None,
@@ -346,24 +381,30 @@ async def _on(player, name: str, seconds: float = 60) -> None:  # pragma: no cov
     )
 
 
-async def _game(bot, sparring, limit: float):  # pragma: no cover
-    """One ladder search and its game. The tag of the game, or "" if none
-    started within the search limit."""
+async def _game(bot, sparring, limit: float) -> tuple[str, bool]:
+    """One ladder search and its game: the tag of the game ("" if none started
+    within the search limit) and whether the connection dropped (the wait ends
+    at once, in the search or in the game)."""
     import asyncio
 
     before = set(bot.battles)
     plays = [bot.ladder(1)] + ([sparring.ladder(1)] if sparring else [])
     task = asyncio.ensure_future(asyncio.gather(*plays))
     start = time.time()
+
+    def started() -> list[str]:
+        return [t for t in bot.battles if t not in before]
+
     while not task.done():
-        if not [t for t in bot.battles if t not in before]:
-            if time.time() - start > limit * 60:
-                task.cancel()
-                return ""
-        await asyncio.sleep(1)
+        if connection_lost(bot):
+            task.cancel()
+            return (started() or [""])[0], True
+        if not started() and time.time() - start > limit * 60:
+            task.cancel()
+            return "", False
+        await asyncio.sleep(0.25)
     task.result()  # a crash in either side is raised here
-    new = [t for t in bot.battles if t not in before]
-    return new[0] if new else ""
+    return (started() or [""])[0], False
 
 
 async def _run(a) -> None:  # pragma: no cover - plays on a server
@@ -384,10 +425,9 @@ async def _run(a) -> None:  # pragma: no cover - plays on a server
         import certifi
 
         verify_with(certifi.where())
-        account = AccountConfiguration(a.name, read_password(a.password_file))
+        read_password(a.password_file)  # a missing or empty file stops the run here
         server = ShowdownServerConfiguration
     else:  # the local server was checked before this
-        account = AccountConfiguration(a.name, None)
         server = M._server(a.port)
     print("Loading the engine (about a minute) ...")
     tools = M._tools()
@@ -412,21 +452,30 @@ async def _run(a) -> None:  # pragma: no cover - plays on a server
         tools = M.with_cores(tools, a.cores)
     if a.ranker:  # the ranker's order (Week 20, Task 5)
         tools = M.with_ranker(tools, a.format)
-    bot = EngineBot(
-        tools,
-        packed,
-        a.format,
-        account_configuration=account,
-        server_configuration=server,
-        start_timer_on_battle_start=True,
-        ahead=a.ahead,
-        mega_four=a.mega_four,
-        mix_leads=a.mix_leads,
-        lead_turns=a.lead_turns,
-        two_turns=a.two_turns,
-        log_level=30,  # Showdown's popups (a team refused) are shown
-    )
-    del account
+
+    def new_bot():
+        """The bot, logged in afresh (at the start, and after a dropped
+        connection): the password is read from its file each time."""
+        live = a.server == "showdown"
+        account = AccountConfiguration(
+            a.name, read_password(a.password_file) if live else None
+        )
+        return EngineBot(
+            tools,
+            packed,
+            a.format,
+            account_configuration=account,
+            server_configuration=server,
+            start_timer_on_battle_start=True,
+            ahead=a.ahead,
+            mega_four=a.mega_four,
+            mix_leads=a.mix_leads,
+            lead_turns=a.lead_turns,
+            two_turns=a.two_turns,
+            log_level=30,  # Showdown's popups (a team refused) are shown
+        )
+
+    bot = new_bot()
     await _on(bot, a.name)
     sparring = None
     if a.server == "local":
@@ -448,18 +497,41 @@ async def _run(a) -> None:  # pragma: no cover - plays on a server
         f"Logged in as {a.name}. The bot plays team {a.team}: "
         f"{', '.join(pool[a.team - 1]['species'])}"
     )
-    for _ in range(a.games):
+    most = a.reconnects if a.server == "showdown" else 0
+    played = reconnects = 0
+    while played < a.games:
         if sparring is not None:
             sparring.update_team(pool[(n - 1) % len(pool)]["packed"])
         print(f"Game {n}: searching the ladder ...")
-        start, crashed, tag = time.time(), "", ""
+        start, crashed, tag, lost = time.time(), "", "", False
         try:
-            tag = await _game(bot, sparring, a.search_minutes)
+            tag, lost = await _game(bot, sparring, a.search_minutes)
         except Exception as e:  # kept, and the run stops
-            crashed = repr(e)
-        if not tag and not crashed:
+            crashed, lost = repr(e), connection_lost(bot)
+        step = after_search(tag, crashed, lost, reconnects, most)
+        if step == "log in again":
+            reconnects += 1
+            print(
+                f"The connection to Showdown dropped before game {n} began: "
+                f"logging in again in {WAIT_BEFORE_LOGIN} s ({reconnects} of {most})"
+            )
+            await asyncio.sleep(WAIT_BEFORE_LOGIN)
+            bot = new_bot()
+            try:
+                await _on(bot, a.name, seconds=120)
+            except SystemExit as e:  # the next search sees the dead connection
+                print(e)
+            continue
+        if step == "stop" and lost:
+            times = reconnects + 1
+            print(f"The connection to Showdown dropped {times} times: stopped.")
+            break
+        if step == "stop" and not crashed:
             print(f"No game started within {a.search_minutes:.0f} minutes: stopped.")
             break
+        # a crash in the search is kept as a game's row, and the run stops (as before)
+        if lost and not crashed:
+            crashed = DROPPED_IN_GAME
         battle = bot.battles.get(tag)
         for _ in range(40):  # the rating comes a moment after the game ends
             if any("s rating: " in x for x in bot.lines.get(tag, [])):
@@ -504,6 +576,7 @@ async def _run(a) -> None:  # pragma: no cover - plays on a server
             print(f"Stopped: {why}")
             break
         n += 1
+        played += 1
     rows = pilot_rows(a.out)
     text = pilot_summary(rows)
     picks = pick_records(

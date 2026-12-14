@@ -223,3 +223,90 @@ def test_a_choice_sent_after_the_game_ended_is_not_a_refused_choice():
     assert r["errors"] == [] and L.stop_reason(r) == ""
     during = ["|error|[Invalid choice] Can't move"] + LINES
     assert "refused" in L.stop_reason(_row(lines=during))
+
+
+# -- a dropped connection (Week 21, 14 Dec) ----------------------------------------
+#
+# Twice the PC's connection to Showdown dropped (Windows' "semaphore timeout")
+# while the bot waited for an opponent; it stopped, and the first time it never
+# ended. Now a drop between games is seen at once, the bot logs in again and the
+# same game is searched for, up to three times a run; a drop in a game is kept as
+# that game's crash and the run stops.
+
+
+class _Client:
+    def __init__(self, done: bool = False) -> None:
+        import concurrent.futures
+
+        self._listening_coroutine = concurrent.futures.Future()
+        if done:
+            self._listening_coroutine.set_result(None)
+
+
+class _Bot:
+    """A bot whose search never ends; its connection drops after `drop` s,
+    and a game begins after `game` s."""
+
+    def __init__(self, drop: float | None, game: float | None = None) -> None:
+        import time
+
+        self.ps_client = _Client()
+        self.battles: dict[str, Any] = {}
+        self.t0, self.drop, self.game = time.time(), drop, game
+
+    async def ladder(self, n: int) -> None:
+        import asyncio
+        import time
+
+        while True:
+            now = time.time() - self.t0
+            if self.game is not None and now > self.game:
+                self.battles.setdefault("battle-1", object())
+            done = self.ps_client._listening_coroutine.done()
+            if self.drop is not None and now > self.drop and not done:
+                self.ps_client._listening_coroutine.set_result(None)
+            await asyncio.sleep(0.05)
+
+
+def test_a_dropped_connection_is_seen():
+    import types
+
+    assert not L.connection_lost(types.SimpleNamespace(ps_client=_Client()))
+    assert L.connection_lost(types.SimpleNamespace(ps_client=_Client(done=True)))
+    assert not L.connection_lost(types.SimpleNamespace())  # no client yet
+
+
+def test_a_drop_while_searching_ends_the_search_at_once():
+    import asyncio
+    import time
+
+    t = time.time()
+    tag, lost = asyncio.run(asyncio.wait_for(L._game(_Bot(drop=0.3), None, 15), 10))
+    assert (tag, lost) == ("", True) and time.time() - t < 5
+
+
+def test_a_drop_in_a_game_ends_the_wait_for_it():
+    import asyncio
+
+    game = L._game(_Bot(drop=0.6, game=0.2), None, 15)
+    tag, lost = asyncio.run(asyncio.wait_for(game, 10))
+    assert (tag, lost) == ("battle-1", True)
+
+
+def test_after_a_drop_between_games_the_bot_logs_in_again_up_to_three_times():
+    assert L.after_search("battle-1", "", False, 0, 3) == "play"
+    assert L.after_search("", "", True, 0, 3) == "log in again"
+    assert L.after_search("", "OSError(121)", True, 2, 3) == "log in again"
+    assert L.after_search("", "", True, 3, 3) == "stop"
+    assert L.after_search("", "", False, 0, 3) == "stop"  # no game in 15 minutes
+    assert L.after_search("", "KeyError('x')", False, 0, 3) == "stop"
+    assert L.after_search("battle-1", "", True, 0, 3) == "play"  # kept, then stops
+
+
+def test_a_drop_in_a_game_is_kept_as_its_crash():
+    assert "crash" in L.stop_reason(_row(crashed=L.DROPPED_IN_GAME))
+
+
+def test_the_ladder_logs_in_again_three_times_unless_asked():
+    assert L.parser().parse_args([]).reconnects == 3
+    assert L.parser().parse_args(["--reconnects", "0"]).reconnects == 0

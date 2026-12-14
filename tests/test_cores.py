@@ -321,3 +321,48 @@ def test_the_workers_are_closed_when_the_bot_stops():
     )
     assert out.returncode == 0 and "done" in out.stdout
     assert "unclosed" not in out.stderr and "Exception ignored" not in out.stderr
+
+
+def beat(path: str, seconds: float) -> None:
+    """A worker's long task: the time written to `path` five times a second."""
+    import time
+
+    end = time.time() + seconds
+    while time.time() < end:
+        Path(path).write_text(repr(time.time()))
+        time.sleep(0.2)
+
+
+def test_the_workers_stop_when_the_bot_is_gone(tmp_path):
+    """Week 21 (14 Dec): the connection dropped, the bot's window was closed,
+    and two of its workers ran on for hours with no window, keeping the
+    session's log open, so the next session couldn't write to it. A worker
+    now ends as soon as the bot is gone, even in the middle of a task."""
+    import subprocess
+    import sys
+    import textwrap
+    import time
+
+    path = tmp_path / "beat.txt"
+    script = textwrap.dedent(
+        f"""
+        import os, sys, time
+        sys.path[:0] = [{str(ROOT)!r}, {str(ROOT / "tests")!r}]
+        from wpa import cores as K
+        import test_cores as T
+        c = K.Cores(1, make=T.stand_in_tools, build=T.stand_in_turn)
+        c.warm()
+        c.pool.apply_async(T.beat, ({str(path)!r}, 60))
+        time.sleep(1.5)
+        os._exit(0)  # the bot gone without closing its workers
+        """
+    )
+    out = subprocess.run([sys.executable, "-c", script], timeout=120)
+    assert out.returncode == 0 and path.exists()
+    last, still, end = path.read_text(), 0, time.time() + 20
+    while time.time() < end and still < 3:
+        time.sleep(1)
+        now = path.read_text()
+        still = still + 1 if now == last else 0
+        last = now
+    assert still >= 3, "the worker was still working after the bot had gone"

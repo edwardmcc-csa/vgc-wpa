@@ -93,7 +93,25 @@ def build_turn(tools, turn: Turn) -> Built:
 _W: dict[str, Any] = {}
 
 
+def _exit_with_the_bot() -> None:
+    """Week 21 (14 Dec): the worker ends as soon as the bot that started it
+    is gone, even in the middle of a pair. Two workers of a bot whose window
+    was closed ran on for hours, keeping the session's log open."""
+    import os
+
+    parent = mp.parent_process()
+    if parent is None:
+        return
+
+    def watch() -> None:
+        parent.join()
+        os._exit(0)
+
+    threading.Thread(target=watch, name="wpa-bot-watch", daemon=True).start()
+
+
 def _start(make, build, skip, halt, ready) -> None:
+    _exit_with_the_bot()
     _W.update(tools=make(), build=build, skip=skip, halt=halt, turns=OrderedDict())
     with ready.get_lock():
         ready.value += 1

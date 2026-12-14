@@ -2397,6 +2397,32 @@ The summary counts a refused switch as an illegal choice too, and shows
 python -m wpa.matches --format regmd --pool reports\bot\pool_regmd_perish.json --vs perish --team 1 --against 2 --games 200 --workers 2 --cores 3 --mega-four --lead-turns --out reports\perish_scripted2_w20 --logs battle_logs_bot\perish_scripted2_w20
 ```
 
+## 45. Week 21: ladder sessions, and a dropped connection
+
+The ladder sessions (four of 50 games, `build\w21\w21_ladder2.cmd`; run it
+again for the next session, and the games carry on) play team 5 with every
+Week 20 fix.
+
+Twice the PC's connection to Showdown dropped while the bot waited for an
+opponent (Windows' "The semaphore timeout period has expired"). The bot
+stopped, and the first time it never ended: its window was closed, but two of
+its worker processes ran on for hours with no window and kept
+`build\w21\ladder.log` open, so the next session couldn't write to it
+("The process cannot access the file because it is being used by another
+process"). Since 14 Dec:
+
+- a drop is seen at once (poke_env stops listening when the connection
+  closes). Before a game begins, the bot waits 30 seconds, logs in again and
+  searches for the same game, up to 3 times a run (`--reconnects`, on
+  Showdown only). A drop during a game is kept as that game's crash, and the
+  run stops;
+- a worker ends as soon as the bot that started it is gone;
+- the session script first stops if a ladder bot is still running, ends any
+  worker left behind by an earlier bot, and checks the log can be written.
+
+If the drops keep happening, a network cable, or turning off the Wi-Fi
+adapter's power saving, may help.
+
 ## If something goes wrong
 
 **`pip install -e ".[dev]"` fails because of `open-spiel`.**
