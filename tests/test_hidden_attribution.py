@@ -279,3 +279,20 @@ def test_a_whole_game_with_the_sheet_hidden_chains_for_each_player(monkeypatch):
         for t, role in by
         if role == "p1" and (t, "p2") in by
     )
+
+
+def test_only_a_player_whose_own_sheet_is_in_the_log_is_split():
+    """Week 21: the bot's saved ladder games, and games read with a team paste,
+    show the other side's species alone. That side's own choices can't be
+    listed (it would have switches only, and two Pokemon switching to the same
+    one made an empty mixture: ZeroDivisionError), so only the player whose
+    sheet is in the log is split."""
+
+    def mon(i, species, moves=()):
+        return SheetMon(i, species, "", "", tuple(moves), "")
+
+    full = (mon(1, "basculegion", ("lastrespects", "aquajet")), mon(2, "kingambit"))
+    bare = (mon(1, "froslass"), mon(2, "heatran"))
+    assert A.split_roles({"p1": full, "p2": bare}) == {"p1"}
+    assert A.split_roles({"p1": bare, "p2": full}) == {"p2"}
+    assert A.split_roles({"p1": full, "p2": full}) == {"p1", "p2"}

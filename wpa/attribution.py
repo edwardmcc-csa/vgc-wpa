@@ -2141,6 +2141,13 @@ def player_view(
     return view, H.hidden_side(theirs, belief)
 
 
+def split_roles(sheets: Mapping[str, Sequence]) -> set[str]:
+    """The players whose own sheet is in the log, with its moves: only their
+    choices can be listed and split. The bot's saved ladder games, and games
+    read with a team paste, show the other side's species alone (Week 21)."""
+    return {r for r, mons in sheets.items() if any(m.moves for m in mons)}
+
+
 def public_setups(tag: str, log: str, fmt: str, tools: Tools):
     """Each decision point of one game with the opponent's sheet hidden, from
     each player's own side: a TurnSetup per turn and player (`only`), valued
@@ -2174,6 +2181,7 @@ def public_setups(tag: str, log: str, fmt: str, tools: Tools):
     sheets, _spreads, odds = game_tools(tag, log, fmt, tools.store, tools.bring, dex)
     if set(sheets) != {"p1", "p2"}:
         return
+    known = split_roles(sheets)
     game = D.build_game(log, table)
     states = game.states["p1"]
     if not states or states[-1]["outcome"] is None:
@@ -2293,6 +2301,9 @@ def public_setups(tag: str, log: str, fmt: str, tools: Tools):
         for r in ("p1", "p2"):
             o, i, base = other_of(r), idx[r], bases[r]
             assert i is not None
+            if r not in known:
+                yield [kept(base, r, i, "their own sheet is not in the log")]
+                continue
             t0 = time.time()
             try:
                 mine = game.states[r][i]
