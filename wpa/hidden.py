@@ -161,10 +161,16 @@ def _ability(shown: SheetMon, v: _Variant, sets, dex: Dex) -> str:
     is the species' own."""
     if shown.ability:
         return shown.ability
-    own = v.usage if not v.stone else own_set(shown.species, sets, dex)
-    if own is not None and own.abilities:
-        return max(own.abilities, key=lambda a: own.abilities[a])
     abilities = dex.species.get(shown.species, {}).get("abilities") or {}
+    # Week 21 (14 Dec): never one the species can't have (M-D's added
+    # statistics gave Regidrago Trace); with no list in the dex, any
+    can = {to_id(a) for a in abilities.values()}
+    own = v.usage if not v.stone else own_set(shown.species, sets, dex)
+    likely = {
+        a: w for a, w in (own.abilities if own else {}).items() if not can or a in can
+    }
+    if likely:
+        return max(likely, key=lambda a: likely[a])
     return to_id(abilities.get("0", ""))
 
 

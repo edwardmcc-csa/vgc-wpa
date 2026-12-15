@@ -2423,6 +2423,22 @@ process"). Since 14 Dec:
 If the drops keep happening, a network cable, or turning off the Wi-Fi
 adapter's power saving, may help.
 
+## 46. Week 21: an ability a Pokemon can't have
+
+M-D's added statistics (Section 43, `wpa.gap_sets`) gave Regidrago the
+ability Trace: a Mega Alakazam's Trace copying Regidrago's Dragon's Maw was
+read the wrong way round. The engine believed Regidrago's Dragon moves 1.5
+times weaker than they are. Heatran, Regieleki, Cobalion, Terrakion, Latias,
+Dondozo and Grumpig had some of the same. Since 14 Dec:
+
+- an unseen Pokemon is never believed to have an ability its species can't
+  have: the likeliest one it can have, else its first (`hidden._ability`);
+- `wpa.gap_sets` reads a Trace line the right way round: the tracer has
+  Trace, and what it copied is the other Pokemon's.
+
+The statistics file itself is unchanged; M-D's own statistics replace it in
+January.
+
 ## If something goes wrong
 
 **`pip install -e ".[dev]"` fails because of `open-spiel`.**

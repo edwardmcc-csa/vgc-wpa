@@ -95,6 +95,13 @@ def revealed(log: str) -> dict[str, dict]:
             if not any(t in x for x in f for t in _TRICKED):
                 mon(k)["items"].add(to_id(f[3]))
         elif kind == "-ability" and k and len(f) > 3:
+            if "[from] ability: Trace" in f[4:]:
+                # Week 21: the tracer has Trace; what it copied is the [of] one's
+                mon(k)["abilities"].add("trace")
+                h = _who(_holder(f))
+                if h and h != k:
+                    mon(h)["abilities"].add(to_id(f[3]))
+                continue
             mon(k)["abilities"].add(to_id(f[3]))
         if kind == "-activate" and k and len(f) > 3 and f[3].startswith("ability: "):
             mon(k)["abilities"].add(to_id(f[3][9:]))

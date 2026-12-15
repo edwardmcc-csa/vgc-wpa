@@ -90,3 +90,19 @@ def test_the_base_file_is_kept_as_it_is():
     assert base["info"]["metagame"] == "gen9championsvgc2026regmc"  # not changed
     with pytest.raises(ValueError):
         G.with_gaps(base, {"Charizard": {}}, "gen9championsvgc2026regmd")
+
+
+def test_trace_is_the_tracer_s_and_what_it_copied_is_the_other_s():
+    """Week 21 (14 Dec): '-ability|Alakazam|Dragon's Maw|[from] ability:
+    Trace|[of] Regidrago' was read as Regidrago having Trace and Alakazam
+    Dragon's Maw, so every Regidrago in the added statistics had Trace."""
+    log = "\n".join(
+        [
+            "|switch|p1a: Kaz|Alakazam, L50, M|100/100",
+            "|switch|p2a: Drago|Regidrago, L50|100/100",
+            "|-ability|p1a: Kaz|Dragon's Maw|[from] ability: Trace|[of] p2a: Drago",
+        ]
+    )
+    got = G.revealed(log)
+    assert got["p1: Kaz"]["abilities"] == {"trace"}
+    assert got["p2: Drago"]["abilities"] == {"dragonsmaw"}

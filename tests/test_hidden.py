@@ -16,9 +16,18 @@ from wpa.team_sheets import Dex, SheetMon
 
 DEX = Dex(
     species={
-        "incineroar": {"name": "Incineroar", "abilities": {"0": "Blaze"}},
-        "rillaboom": {"name": "Rillaboom", "abilities": {"0": "Overgrow"}},
-        "garchomp": {"name": "Garchomp", "abilities": {"0": "Sand Veil"}},
+        "incineroar": {
+            "name": "Incineroar",
+            "abilities": {"0": "Blaze", "H": "Intimidate"},
+        },
+        "rillaboom": {
+            "name": "Rillaboom",
+            "abilities": {"0": "Overgrow", "H": "Grassy Surge"},
+        },
+        "garchomp": {
+            "name": "Garchomp",
+            "abilities": {"0": "Sand Veil", "H": "Rough Skin"},
+        },
         "floetteeternal": {
             "name": "Floette-Eternal",
             "abilities": {"0": "Flower Veil", "H": "Symbiosis"},
@@ -227,3 +236,34 @@ def test_the_statistics_file_gives_each_species_chances(tmp_path):
     assert inc.items[""] == pytest.approx(5 / 805)  # "nothing": no item
     assert inc.abilities["intimidate"] == pytest.approx(0.99)
     assert store.for_game("gen9championsvgc2026regmb-1", log) == {}
+
+
+def test_an_ability_the_species_cannot_have_is_never_believed():
+    """Week 21 (14 Dec): M-D's added statistics gave Regidrago Trace (a Mega
+    Alakazam's Trace copying its Dragon's Maw was read the wrong way round),
+    so the engine believed Regidrago's Dragon moves 1.5 times weaker. An
+    ability the species can't have is passed over: the likeliest one it can
+    have, else its first."""
+    dex = Dex(
+        species={
+            "regidrago": {"name": "Regidrago", "abilities": {"0": "Dragon's Maw"}},
+            "dondozo": {
+                "name": "Dondozo",
+                "abilities": {"0": "Unaware", "1": "Oblivious", "H": "Water Veil"},
+            },
+        },
+        moves={},
+        items={},
+    )
+    sets = H.set_usages(
+        {
+            "Regidrago": {"Raw count": 10, "Abilities": {"trace": 10}, "Moves": {}},
+            "Dondozo": {
+                "Raw count": 10,
+                "Abilities": {"trace": 6, "oblivious": 3, "unaware": 1},
+                "Moves": {},
+            },
+        }
+    )
+    got = H.belief_sheet([shown(1, "regidrago"), shown(2, "dondozo")], sets, dex)
+    assert [m.ability for m in got] == ["dragonsmaw", "oblivious"]
