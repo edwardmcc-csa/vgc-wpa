@@ -293,6 +293,11 @@ def parser() -> argparse.ArgumentParser:
         "--search-minutes", type=float, default=15, help="stop if no game starts"
     )
     p.add_argument(
+        "--no-answers",
+        action="store_true",
+        help="team preview without the answers rule (Week 21)",
+    )
+    p.add_argument(
         "--reconnects",
         type=int,
         default=3,
@@ -474,6 +479,7 @@ async def _run(a) -> None:  # pragma: no cover - plays on a server
             mix_leads=a.mix_leads,
             lead_turns=a.lead_turns,
             two_turns=a.two_turns,
+            answers=not a.no_answers,
             log_level=30,  # Showdown's popups (a team refused) are shown
         )
 

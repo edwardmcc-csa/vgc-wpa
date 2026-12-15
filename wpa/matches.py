@@ -548,6 +548,12 @@ def run_name(a) -> str:
         name += f"-cores{a.cores}"
     if getattr(a, "ranker", False):
         name += "-ranker"
+    if getattr(a, "opponent_is", ""):  # Week 21
+        from wpa.team_sheets import to_id
+
+        name += f"-as-{to_id(a.opponent_is)}"
+    if getattr(a, "no_answers", False):
+        name += "-no-answers"
     return name
 
 
@@ -642,6 +648,21 @@ async def _play_bot(
         tools = with_cores(tools, a.cores)
     if getattr(a, "ranker", False):  # the ranker's order (Week 20, Task 5)
         tools = with_ranker(tools, a.format)
+    if getattr(a, "book", None):  # Week 21: the book, the sparring taken for a player
+        from dataclasses import replace
+
+        from wpa import book as BK
+
+        tools = replace(
+            tools,
+            hidden=BK.BookStore(
+                tools.hidden,
+                BK.load(a.book),
+                tools.dexes[FMT],
+                ["wpabot"],
+                as_player=getattr(a, "opponent_is", ""),
+            ),
+        )
     logs = Path(a.logs) / run_name(a)
     logs.mkdir(parents=True, exist_ok=True)
     bot = None
@@ -666,6 +687,7 @@ async def _play_bot(
                 lead_turns=getattr(a, "lead_turns", False),
                 two_turns=getattr(a, "two_turns", False),
                 fixed_preview=getattr(a, "fixed_preview", None),
+                answers=not getattr(a, "no_answers", False),
                 log_level=40,
             )
         else:
@@ -854,6 +876,23 @@ def parser() -> argparse.ArgumentParser:
         default=None,
         help="the bot's four and leads every game, in Showdown's team order "
         "(Week 20: 1346, the 1st and 3rd lead, the 4th and 6th behind)",
+    )
+    p.add_argument(
+        "--book",
+        type=Path,
+        default=None,
+        help="the opponent book the bot reads (Week 21: with --opponent-is)",
+    )
+    p.add_argument(
+        "--opponent-is",
+        default="",
+        help="the book's player the sparring account is taken for (Week 21: "
+        "SunRainCoach, to test the answers rule against their team)",
+    )
+    p.add_argument(
+        "--no-answers",
+        action="store_true",
+        help="team preview without the answers rule (Week 21: the before run)",
     )
     p.add_argument("--run", default=None, help=argparse.SUPPRESS)
     p.add_argument("--side", choices=("bot", "opponent"), help=argparse.SUPPRESS)

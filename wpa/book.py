@@ -831,24 +831,42 @@ def record_against(tools, name: str) -> dict[tuple[str, ...], list[int]]:
     """Week 20: our leads against the player called `name`, each [games, won],
     from the opponent book in `tools.hidden` (none when there is no book or
     they are not in it)."""
-    book = getattr(getattr(tools, "hidden", None), "book", None)
-    pl = book.players.get(to_id(name)) if isinstance(book, Book) else None
+    store = getattr(tools, "hidden", None)
+    pl = store.player(name) if isinstance(store, BookStore) else None
     return dict(pl.against) if pl is not None else {}
 
 
 class BookStore:
     """The hidden sets (`wpa.hidden.SetStore`) with the book: against a player
-    in it, their own sets first (`player_sets`); anyone else, the ladder's."""
+    in it, their own sets first (`player_sets`); anyone else, the ladder's.
+    `as_player` (Week 21, local tests): every opponent is taken for that
+    player of the book (the sparring account playing SunRainCoach's team)."""
 
-    def __init__(self, base, book: Book, dex: Dex, ours: Collection[str] = ()) -> None:
+    def __init__(
+        self,
+        base,
+        book: Book,
+        dex: Dex,
+        ours: Collection[str] = (),
+        as_player: str = "",
+    ) -> None:
         self.base, self.book, self.dex = base, book, dex
         self.ours = {to_id(x) for x in ours}
+        self.as_player = to_id(as_player)
         self._cache: dict[tuple, Mapping[str, SetUsage]] = {}
+
+    def player(self, name: str) -> Player | None:
+        """The book's record of the opponent called `name`."""
+        if self.as_player:
+            return self.book.players.get(self.as_player)
+        return self.book.players.get(to_id(name))
 
     def opponent(self, log: str) -> Player | None:
         for name in players(log).values():
-            if to_id(name) not in self.ours and to_id(name) in self.book.players:
-                return self.book.players[to_id(name)]
+            if to_id(name) not in self.ours:
+                pl = self.player(name)
+                if pl is not None:
+                    return pl
         return None
 
     def for_game(self, tag: str, log: str):

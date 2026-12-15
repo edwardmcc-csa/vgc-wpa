@@ -2487,6 +2487,46 @@ points they take. The resolver already plays both out (the hit points a
 move is powered by are the ones when it moves). In game 131, turn 1, Fake
 Out on Regidrago is now among the plays valued first.
 
+## 48. Week 21: team preview keeps an answer to their threats
+
+The PO, 14 Dec: "Are you bringing av rillaboom and fairy type primarina into
+that matchup and preserving them in case the drago is in the back?" Against
+SunRainCoach's Regidrago team the bot never brought both, led Salamence (weak
+to Dragon) in all seven games, and twice led Primarina into their Mega
+Gengar, whose Sludge Bomb knocked it out first.
+
+`wpa.answers`, after the rule against leads that lost twice, against a player
+the opponent book knows:
+- their threats are the Pokemon in this preview they brought in at least
+  half our games against them (two at least; three at most);
+- an answer to a threat survives each of its likely attacks from full health
+  (it at its strongest: 32 points and a raising nature in its attacking stat,
+  its believed item and ability; ours as our sheet says, a Mega as the Mega)
+  and hits it back for half its hit points, or has Fake Out or a priority
+  move (Grassy Glide with our Grassy Surge);
+- an answer is exposed when a Pokemon they lead with (two games and a third
+  of ours at least) knocks it out from full health and is faster even at its
+  slowest;
+- the four keeps an answer to each threat that has one, and does not lead an
+  exposed one when another pick avoids it; when no pick keeps them all, the
+  best pick takes an answer in place of its second back one (never the last
+  Mega Stone holder). The record's note names the answers.
+
+Against SunRainCoach's Regidrago team (their book): answers to Regidrago are
+Heatran, Rillaboom and Primarina; Rillaboom and Primarina are exposed (Mega
+Charizard Y, Mega Gengar). Before: Primarina + Sneasler leading, Froslass +
+Heatran behind; now Heatran + Sneasler leading, Froslass + Rillaboom behind.
+
+`--no-answers` (ladder and local runs) switches it off. For a local test the
+sparring account can be taken for a player of the book:
+```
+python -m wpa.matches --format regmd --pool reports\bot\pool_regmd_regidrago.json --vs engine --team 1 --against 2 --games 200 --workers 2 --cores 3 --mega-four --lead-turns --book reports\opponent_book_regmd.json --opponent-is SunRainCoach --no-answers --out reports\answers_w21 --logs battle_logs_bot\answers_w21
+```
+and the same without `--no-answers`. `pool_regmd_regidrago.json`: team 1 is
+our team 5, team 2 SunRainCoach's Regidrago team as their games showed it
+(Choice Scarf Regidrago, Mega Gengar, Charizard Y, Miracle Seed Rillaboom,
+Life Orb Kingambit, White Herb Sneasler; usual spreads).
+
 ## If something goes wrong
 
 **`pip install -e ".[dev]"` fails because of `open-spiel`.**

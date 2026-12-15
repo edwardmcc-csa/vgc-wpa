@@ -694,6 +694,7 @@ class EngineBot(_player_base()):  # type: ignore[misc]  # pragma: no cover
         lead_turns: bool = False,
         two_turns: bool = False,
         fixed_preview: str | None = None,
+        answers: bool = True,
         **kw,
     ):
         kw.setdefault("battle_format", f"gen9championsvgc2026{fmt}")
@@ -713,6 +714,7 @@ class EngineBot(_player_base()):  # type: ignore[misc]  # pragma: no cover
         # Showdown's team order ("1346": the 1st and 3rd lead, the 4th and
         # 6th behind); none: the advice chooses
         self.fixed_preview = fixed_preview
+        self.answers = answers  # Week 21: team preview's answers rule
         self.rng = random.Random()
         self.records: list[dict] = records if records is not None else []
         self.lines: dict[str, list[str]] = {}
@@ -806,12 +808,31 @@ class EngineBot(_player_base()):  # type: ignore[misc]  # pragma: no cover
             )
         except Exception:
             choices = list(adv.choices)
-        pick = choices[0][0]
         note = getattr(adv, "note", "")  # the lead values played out (29 Nov)
         if len(choices) < len(adv.choices):
             note = (
                 note + "; " if note else ""
             ) + "leads that lost to them twice left out"
+        # Week 21 (PO, 14 Dec): the four keeps an answer to each Pokemon this
+        # player brings most, not led into their lead (`wpa.answers`); the
+        # advice stands if it cannot be worked out
+        try:
+            from wpa.answers import answers_for, keep_answers, stone_holders
+
+            store = getattr(self.tools, "hidden", None)
+            if not getattr(self, "answers", True) or not hasattr(store, "player"):
+                raise LookupError("off for this run, or no opponent book")
+            got = answers_for(self.tools, self.fmt, self.paste, species, name)
+            if got.answers:
+                hold = stone_holders(self.paste, self.tools.dexes[self.fmt])
+                choices = keep_answers(choices, got.answers, got.exposed, hold)
+            if got.note:
+                note = (note + "; " if note else "") + got.note
+        except LookupError:
+            pass
+        except Exception as e:
+            note = (note + "; " if note else "") + f"answers rule failed: {e!r}"
+        pick = choices[0][0]
         if self.mix_leads:
             pick = pick_near(choices, self.rng)
         return pick, len(adv.choices), note

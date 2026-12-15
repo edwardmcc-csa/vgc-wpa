@@ -1,0 +1,176 @@
+|init|battle
+|title|SunRainCoach vs. chasemunk
+|j|‽SunRainCoach
+|j|☆chasemunk
+|t:|1797280140
+|gametype|doubles
+|player|p1|SunRainCoach|265|1527
+|player|p2|chasemunk|2|1393
+|gen|9
+|tier|[Gen 9 Champions] VGC 2026 Reg M-D
+|rated|
+|rule|Species Clause: Limit one of each Pokemon
+|rule|Item Clause: Limit 1 of each item
+|clearpoke
+|poke|p1|Regidrago, L50|
+|poke|p1|Charizard, L50, M|
+|poke|p1|Rillaboom, L50, M|
+|poke|p1|Gengar, L50, F|
+|poke|p1|Kingambit, L50, M|
+|poke|p1|Sneasler, L50, M|
+|poke|p2|Froslass, L50, F|
+|poke|p2|Salamence, L50, M|
+|poke|p2|Heatran, L50, M|
+|poke|p2|Rillaboom, L50, M|
+|poke|p2|Primarina, L50, M|
+|poke|p2|Sneasler, L50, F|
+|teampreview|4
+|showteam|p2|Froslass||Froslassite|CursedBody|Blizzard,ShadowBall,AuroraVeil,Protect|Modest|2,0,0,32,0,32|F|||50|]Salamence||Salamencite|Intimidate|HyperVoice,DracoMeteor,Tailwind,Protect|Timid|2,0,0,32,0,32|M|||50|]Heatran||ShucaBerry|FlashFire|HeatWave,EarthPower,FlashCannon,Protect|Modest|32,0,0,32,0,2|M|||50|]Rillaboom||AssaultVest|GrassySurge|FakeOut,GrassyGlide,WoodHammer,HighHorsepower|Adamant|31,31,0,0,2,2|M|||50|]Primarina||Leftovers|LiquidVoice|Moonblast,HyperVoice,Haze,Protect|Modest|31,0,1,32,1,1|M|||50|]Sneasler||WhiteHerb|Unburden|FakeOut,CloseCombat,GunkShot,Protect|Adamant|2,32,0,0,0,32|F|||50|
+|showteam|p1|Regidrago||||||||||50|]Charizard|||||||M|||50|]Rillaboom|||||||M|||50|]Gengar|||||||F|||50|]Kingambit|||||||M|||50|]Sneasler|||||||M|||50|
+|inactive|Battle timer is ON: inactive players will automatically lose when time's up. (requested by chasemunk)
+|inactive|SunRainCoach also wants the timer to be on.
+|inactive|chasemunk has 60 seconds left.
+|
+|t:|1797280174
+|teamsize|p1|4
+|teamsize|p2|4
+|start
+|switch|p1a: Regidrago|Regidrago, L50|100/100
+|switch|p1b: Gengar|Gengar, L50, F|100/100
+|switch|p2a: Salamence|Salamence, L50, M|100/100
+|switch|p2b: Primarina|Primarina, L50, M|100/100
+|-ability|p2a: Salamence|Intimidate|boost
+|-unboost|p1a: Regidrago|atk|1
+|-unboost|p1b: Gengar|atk|1
+|turn|1
+|inactive|chasemunk has 30 seconds left.
+|inactive|chasemunk has 20 seconds left.
+|inactive|chasemunk has 15 seconds left.
+|
+|t:|1797280218
+|detailschange|p1b: Gengar|Gengar-Mega, L50, F
+|-mega|p1b: Gengar|Gengar|Gengarite
+|detailschange|p2a: Salamence|Salamence-Mega, L50, M
+|-mega|p2a: Salamence|Salamence|Salamencite
+|move|p2a: Salamence|Protect|p2a: Salamence
+|-singleturn|p2a: Salamence|Protect
+|move|p1b: Gengar|Sludge Bomb|p2b: Primarina
+|-supereffective|p2b: Primarina|1
+|-damage|p2b: Primarina|3/100
+|move|p1a: Regidrago|Dragon Pulse|p2a: Salamence
+|-activate|p2a: Salamence|move: Protect
+|move|p2b: Primarina|Moonblast|p1a: Regidrago
+|-supereffective|p1a: Regidrago|1
+|-damage|p1a: Regidrago|0 fnt
+|faint|p1a: Regidrago
+|
+|-heal|p2b: Primarina|9/100|[from] item: Leftovers
+|upkeep
+|
+|t:|1797280219
+|switch|p1a: Kingambit|Kingambit, L50, M|100/100
+|turn|2
+|inactive|chasemunk has 30 seconds left.
+|inactive|chasemunk has 20 seconds left.
+|inactive|chasemunk has 15 seconds left.
+|inactive|chasemunk has 10 seconds left.
+|
+|t:|1797280264
+|move|p1a: Kingambit|Sucker Punch|p2b: Primarina
+|-resisted|p2b: Primarina|1
+|-damage|p2b: Primarina|0 fnt
+|faint|p2b: Primarina
+|-damage|p1a: Kingambit|90/100|[from] item: Life Orb
+|move|p1b: Gengar|Sludge Bomb|p2a: Salamence
+|-damage|p2a: Salamence|31/100
+|move|p2a: Salamence|Tailwind|p2a: Salamence
+|-sidestart|p2: chasemunk|move: Tailwind
+|
+|upkeep
+|
+|t:|1797280264
+|switch|p2b: Heatran|Heatran, L50, M|100/100
+|turn|3
+|inactive|chasemunk has 30 seconds left.
+|inactive|chasemunk has 20 seconds left.
+|inactive|chasemunk has 15 seconds left.
+|
+|t:|1797280306
+|move|p2a: Salamence|Protect|p2a: Salamence
+|-singleturn|p2a: Salamence|Protect
+|move|p1b: Gengar|Protect|p1b: Gengar
+|-singleturn|p1b: Gengar|Protect
+|move|p1a: Kingambit|Sucker Punch||[still]
+|-fail|p1a: Kingambit
+|move|p2b: Heatran|Heat Wave|p1b: Gengar|[spread] 
+|-activate|p1b: Gengar|move: Protect
+|-miss|p2b: Heatran|p1a: Kingambit
+|
+|upkeep
+|turn|4
+|inactive|chasemunk has 30 seconds left.
+|inactive|chasemunk has 20 seconds left.
+|inactive|chasemunk has 15 seconds left.
+|
+|t:|1797280348
+|move|p1a: Kingambit|Sucker Punch|p2b: Heatran
+|-damage|p2b: Heatran|51/100
+|-damage|p1a: Kingambit|80/100|[from] item: Life Orb
+|move|p2a: Salamence|Hyper Voice|p1a: Kingambit|[spread] p1a,p1b
+|-resisted|p1a: Kingambit|1
+|-damage|p1a: Kingambit|61/100
+|-damage|p1b: Gengar|47/100
+|move|p1b: Gengar|Icy Wind|p2b: Heatran|[spread] p2a,p2b
+|-supereffective|p2a: Salamence|2
+|-resisted|p2b: Heatran|2
+|-damage|p2a: Salamence|0 fnt
+|-damage|p2b: Heatran|47/100
+|-unboost|p2b: Heatran|spe|1
+|faint|p2a: Salamence
+|move|p2b: Heatran|Heat Wave|p1a: Kingambit|[spread] p1a
+|-miss|p2b: Heatran|p1b: Gengar
+|-supereffective|p1a: Kingambit|1
+|-damage|p1a: Kingambit|0 fnt
+|faint|p1a: Kingambit
+|
+|upkeep
+|
+|t:|1797280349
+|switch|p2a: Froslass|Froslass, L50, F|100/100
+|switch|p1a: Rillaboom|Rillaboom, L50, M|100/100
+|-fieldstart|move: Grassy Terrain|[from] ability: Grassy Surge|[of] p1a: Rillaboom
+|turn|5
+|inactive|chasemunk has 30 seconds left.
+|
+|t:|1797280384
+|move|p1b: Gengar|Protect|p1b: Gengar
+|-singleturn|p1b: Gengar|Protect
+|move|p1a: Rillaboom|Fake Out|p2b: Heatran
+|-resisted|p2b: Heatran|1
+|-damage|p2b: Heatran|41/100
+|move|p2a: Froslass|Shadow Ball|p1b: Gengar
+|-activate|p1b: Gengar|move: Protect
+|cant|p2b: Heatran|flinch
+|
+|-heal|p1b: Gengar|53/100|[from] Grassy Terrain
+|-heal|p2b: Heatran|47/100|[from] Grassy Terrain
+|-sideend|p2: chasemunk|move: Tailwind
+|upkeep
+|turn|6
+|inactive|chasemunk has 30 seconds left.
+|
+|t:|1797280415
+|move|p1b: Gengar|Shadow Ball|p2a: Froslass
+|-supereffective|p2a: Froslass|1
+|-damage|p2a: Froslass|0 fnt
+|faint|p2a: Froslass
+|move|p1a: Rillaboom|High Horsepower|p2b: Heatran
+|-supereffective|p2b: Heatran|2
+|-enditem|p2b: Heatran|Shuca Berry|[eat]
+|-enditem|p2b: Heatran|Shuca Berry|[weaken]
+|-damage|p2b: Heatran|0 fnt
+|faint|p2b: Heatran
+|
+|win|SunRainCoach
+|raw|SunRainCoach's rating: 1605 &rarr; <strong>1614</strong><br />(+9 for winning)
+|raw|chasemunk's rating: 1393 &rarr; <strong>1384</strong><br />(-9 for losing)
