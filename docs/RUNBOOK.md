@@ -2414,8 +2414,12 @@ process"). Since 14 Dec:
 - a drop is seen at once (poke_env stops listening when the connection
   closes). Before a game begins, the bot waits 30 seconds, logs in again and
   searches for the same game, up to 3 times a run (`--reconnects`, on
-  Showdown only). A drop during a game is kept as that game's crash, and the
-  run stops;
+  Showdown only). From 15 Dec a drop during a game is kept as a lost game
+  (`won` false, with `crashed` saying the connection dropped), the bot logs in
+  again the same way (the same limit of 3), looks for 20 seconds for the
+  game's room and, if Showdown sent it again, waits for the game to end and
+  keeps its result; the row's `rejoin` says whether the room came back. The
+  summary counts such a game as lost, on its own line;
 - a worker ends as soon as the bot that started it is gone;
 - the session script first stops if a ladder bot is still running, ends any
   worker left behind by an earlier bot, and checks the log can be written.
@@ -2485,7 +2489,11 @@ it (not a Ghost, an Inner Focus, a Covert Cloak); our hits that land before
 it (a higher priority) cut such a move's power by the share of its hit
 points they take. The resolver already plays both out (the hit points a
 move is powered by are the ones when it moves). In game 131, turn 1, Fake
-Out on Regidrago is now among the plays valued first.
+Out on Regidrago is now among the plays valued first. From 15 Dec neither a
+Fake Out nor a priority hit counts where the field stops it: Psychic Terrain
+(Indeedee-F's Psychic Surge) fails a priority move on a grounded foe, as the
+resolver already plays it. It reads the terrain at the turn's start, so a
+Rillaboom coming in to reset it is not credited.
 
 ## 48. Week 21: team preview keeps an answer to their threats
 

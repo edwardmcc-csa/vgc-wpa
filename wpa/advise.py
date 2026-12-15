@@ -668,10 +668,11 @@ def disruptors_first(
     falls with its hit points (Dragon Energy, Eruption, Water Spout). Our
     Fake Out on it stops it (not on a Ghost, an Inner Focus, a Covert Cloak);
     our hits that land before its move (a higher priority) cut such a move's
-    power by the share of its hit points they take. A play is kept when, for
-    one foe, the threat's chance times what the play does to it is at least
-    `share`; at most `most`, the strongest first. From the damage alone,
-    nothing resolved; the time is looked at before each play."""
+    power by the share of its hit points they take; neither counts where the
+    field stops a priority move (Psychic Terrain, on a grounded foe). A play
+    is kept when, for one foe, the threat's chance times what the play does to
+    it is at least `share`; at most `most`, the strongest first. From the
+    damage alone, nothing resolved; the time is looked at before each play."""
     rv = getattr(tv, "resolver", None)
     if not ours or not theirs or rv is None or not hasattr(rv, "_rolls"):
         return []
@@ -709,6 +710,12 @@ def disruptors_first(
         ab = rv.ability(other, i, st) if hasattr(rv, "ability") else ""
         return "ghost" in types or ab == "innerfocus" or st.get("item") == "covertcloak"
 
+    def stopped_by_the_field(a, i: int) -> bool:
+        """Psychic Terrain (Indeedee-F's Psychic Surge) fails a priority move,
+        Fake Out too, aimed at a grounded foe; Queen's Majesty and the guards
+        fail it as well (Week 21: the resolver's own rule, `_blocked`)."""
+        return bool(rv._blocked(base, role, a, rv.move(a.move), (other, i), False))
+
     scored = []
     for n, (j, p) in enumerate(ours):
         if stop():
@@ -724,11 +731,15 @@ def disruptors_first(
                     continue
                 if a.move == "fakeout":
                     stopped = stopped or (
-                        a.target == ("foe", i) and not flinch_proof(i)
+                        a.target == ("foe", i)
+                        and not flinch_proof(i)
+                        and not stopped_by_the_field(a, i)
                     )
                     continue
                 m = rv.move(a.move)
                 if not attacking(a.move) or rv._priority(base, role, a) <= prio[i]:
+                    continue
+                if stopped_by_the_field(a, i):
                     continue
                 tgts = rv._targets_all(base, role, a, m)
                 if (other, i) not in tgts:
