@@ -310,3 +310,93 @@ def test_a_drop_in_a_game_is_kept_as_its_crash():
 def test_the_ladder_logs_in_again_three_times_unless_asked():
     assert L.parser().parse_args([]).reconnects == 3
     assert L.parser().parse_args(["--reconnects", "0"]).reconnects == 0
+
+
+# -- a drop during a game (Week 21, 15 Dec) ----------------------------------------
+#
+# A drop during a game (game 223) used to stop the run. Now the game is kept as
+# lost, the bot logs in again (counted against the same --reconnects) and carries
+# on. After logging in again it looks for a short while for the game's room: if
+# Showdown sent it again, the bot waits for it to end and keeps its result.
+
+
+def _dropped(**kw):
+    return _row(won=None, finished=False, crashed=L.DROPPED_IN_GAME, **kw)
+
+
+def test_a_drop_after_the_games_end_is_not_the_games_crash():
+    assert L.game_crash("", True, True) == ""
+    assert L.game_crash("", True, False) == L.DROPPED_IN_GAME
+    assert L.game_crash("", False, False) == ""
+    assert L.game_crash("KeyError('x')", True, False) == "KeyError('x')"
+
+
+def test_a_game_lost_to_a_drop_is_a_loss_not_no_result():
+    assert _dropped()["won"] is False
+    assert _row(won=True)["won"] is True
+    assert _row(won=False)["won"] is False
+    assert _row(won=None, finished=False, crashed="KeyError('x')")["won"] is None
+
+
+def test_after_a_drop_in_a_game_the_bot_logs_in_again_up_to_the_same_limit():
+    assert L.after_game(_row(), 0, 3, False) == "play"
+    assert L.after_game(_dropped(), 0, 3, False) == "log in again"
+    assert L.after_game(_dropped(), 2, 3, False) == "log in again"
+    assert L.after_game(_dropped(), 3, 3, False) == "stop"
+    assert L.after_game(_dropped(), 0, 0, False) == "stop"  # local runs, or 0
+    assert L.after_game(_dropped(), 0, 3, True) == "stop"  # the last game asked
+    assert L.after_game(_row(crashed="KeyError('x')"), 0, 3, False) == "stop"
+    slow = [{"battle": "b", "kind": "turn", "seconds": 80.0}]
+    assert L.after_game(_row(decisions=slow), 0, 3, False) == "stop"
+
+
+def test_a_drop_does_not_hide_a_refused_choice_in_the_same_game():
+    refused = ["|error|[Invalid choice] Can't move: Kingambit can't use"]
+    assert L.after_game(_dropped(lines=refused), 0, 3, False) == "stop"
+
+
+def test_the_summary_counts_a_game_lost_to_a_drop_as_a_loss():
+    text = L.pilot_summary([_row(1), _dropped(n=2)])
+    assert "1 wins of 2 games" in text
+    assert "Crashes: 0" in text
+    assert "Dropped connection during a game (counted as lost): 1" in text
+    assert "Dropped connection" not in L.pilot_summary([_row(1)])
+
+
+def _rejoin_run(back, ends, won=True, drop=None, look=0.4, cap=1.0):
+    import asyncio
+    import types
+
+    async def go():
+        bot = types.SimpleNamespace(ps_client=_Client(), battles={})
+        battle = types.SimpleNamespace(finished=False, won=None)
+
+        async def script():
+            if back is not None:
+                await asyncio.sleep(back)
+                bot.battles["battle-1"] = battle
+            if ends is not None:
+                await asyncio.sleep(ends)
+                battle.finished, battle.won = True, won
+            if drop is not None:
+                await asyncio.sleep(drop)
+                bot.ps_client._listening_coroutine.set_result(None)
+
+        asyncio.ensure_future(script())
+        return await L._rejoin(bot, "battle-1", look=look, cap=cap, step=0.02)
+
+    return asyncio.run(go())
+
+
+def test_a_game_room_that_does_not_come_back_is_a_lost_game():
+    assert _rejoin_run(None, None) == (False, None)
+
+
+def test_a_game_room_that_comes_back_is_waited_for_and_its_result_kept():
+    assert _rejoin_run(0.1, 0.1, won=True) == (True, True)
+    assert _rejoin_run(0.1, 0.1, won=False) == (True, False)
+
+
+def test_a_room_that_comes_back_but_never_ends_or_drops_again_has_no_result():
+    assert _rejoin_run(0.1, None, cap=0.3) == (True, None)
+    assert _rejoin_run(0.1, None, drop=0.1) == (True, None)

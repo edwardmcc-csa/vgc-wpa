@@ -101,6 +101,8 @@ def game_row(
         inactive = "bot" if to_id(me) in to_id(quit_[0]) else "opponent"
     got = ratings(lines)
     mine, theirs = got.get(to_id(me)), got.get(to_id(opponent))
+    if crashed == DROPPED_IN_GAME and not finished and won is None:
+        won = False  # Showdown counts the game as lost (Week 21, game 223)
     return {
         "n": n,
         "k": n - 1,
@@ -162,6 +164,62 @@ def after_search(tag: str, crashed: str, lost: bool, reconnects: int, most: int)
     return "stop"
 
 
+def game_crash(crashed: str, lost: bool, finished: bool) -> str:
+    """A game's crash: what was raised, or (when nothing was) the connection
+    dropping before the game ended. A drop after the game's end is no crash of
+    it: the next search sees the dead connection and logs in again."""
+    if crashed or not lost or finished:
+        return crashed
+    return DROPPED_IN_GAME
+
+
+def after_game(row: Mapping, reconnects: int, most: int, last: bool) -> str:
+    """What the run does after a game's row: "play" (carry on), "log in again"
+    (the connection dropped during the game, which is kept as lost; this counts
+    against the same limit as a drop between games) or "stop"."""
+    if not stop_reason(row):
+        return "play"
+    if (
+        row.get("crashed") == DROPPED_IN_GAME
+        and not stop_reason({**row, "crashed": ""})
+        and reconnects < most
+        and not last
+    ):
+        return "log in again"
+    return "stop"
+
+
+# After logging in again, how long to look for the dropped game's room (Showdown
+# keeps it open, and may send it again), and how long to wait for it to end.
+REJOIN_LOOK = 20.0
+REJOIN_CAP = 20 * 60.0
+
+
+async def _rejoin(
+    bot,
+    tag: str,
+    look: float = REJOIN_LOOK,
+    cap: float = REJOIN_CAP,
+    step: float = 0.25,
+) -> tuple[bool, bool | None]:
+    """Whether the dropped game's room came back to the new bot within `look`
+    seconds and, if so, how it ended: (came back, won), with won None when it
+    did not end within `cap` seconds or the connection dropped again."""
+    import asyncio
+
+    start = time.time()
+    while tag not in bot.battles:
+        if time.time() - start > look or connection_lost(bot):
+            return False, None
+        await asyncio.sleep(step)
+    battle = bot.battles[tag]
+    while not battle.finished:
+        if time.time() - start > cap or connection_lost(bot):
+            return True, None
+        await asyncio.sleep(step)
+    return True, battle.won
+
+
 def stop_reason(row: Mapping) -> str:
     """Why the run stops after this game: a crash, a choice the server
     refused, or a timeout (the bot lost on time, or a choice took longer than
@@ -195,7 +253,12 @@ def next_number(folder: Path) -> int:
 def pilot_summary(rows: Sequence[Mapping]) -> str:
     """The local runs' summary (record, crashes, illegal choices, timeouts,
     the clock), then the rating and why the last run stopped, if it did."""
-    out = [summary(rows)]
+    drops = [r for r in rows if r.get("crashed") == DROPPED_IN_GAME]
+    # a game lost to a drop is a game lost, not a crash (Week 21)
+    counted = [{**r, "crashed": ""} if r in drops else r for r in rows]
+    out = [summary(counted)]
+    if drops:
+        out.append(f"Dropped connection during a game (counted as lost): {len(drops)}")
     rated = [r for r in rows if r.get("rating") is not None]
     if rated:
         first, last = rated[0], rated[-1]
@@ -301,8 +364,8 @@ def parser() -> argparse.ArgumentParser:
         "--reconnects",
         type=int,
         default=3,
-        help="times a run logs in again after the connection drops between games "
-        "(Week 21; on Showdown)",
+        help="times a run logs in again after the connection drops, between games "
+        "or during one (Week 21; on Showdown)",
     )
     p.add_argument(
         "--book",
@@ -538,10 +601,10 @@ async def _run(a) -> None:  # pragma: no cover - plays on a server
             print(f"No game started within {a.search_minutes:.0f} minutes: stopped.")
             break
         # a crash in the search is kept as a game's row, and the run stops (as before)
-        if lost and not crashed:
-            crashed = DROPPED_IN_GAME
         battle = bot.battles.get(tag)
-        for _ in range(40):  # the rating comes a moment after the game ends
+        finished = bool(battle and battle.finished)
+        crashed = game_crash(crashed, lost, finished)
+        for _ in range(0 if lost else 40):  # the rating comes after the game ends
             if any("s rating: " in x for x in bot.lines.get(tag, [])):
                 break
             await asyncio.sleep(0.5)
@@ -553,13 +616,32 @@ async def _run(a) -> None:  # pragma: no cover - plays on a server
             me=bot.username,
             opponent=(battle.opponent_username or "") if battle else "",
             won=battle.won if battle else None,
-            finished=bool(battle and battle.finished),
+            finished=finished,
             turns=battle.turn if battle else 0,
             seconds=round(time.time() - start, 1),
             decisions=[d for d in bot.records if d["battle"] == tag],
             crashed=crashed,
             team=a.team - 1,
         )
+        step = after_game(row, reconnects, most, played + 1 >= a.games)
+        if step == "log in again":  # the connection dropped during the game
+            reconnects += 1
+            print(
+                f"The connection to Showdown dropped during game {n}: logging in "
+                f"again in {WAIT_BEFORE_LOGIN} s ({reconnects} of {most})"
+            )
+            await asyncio.sleep(WAIT_BEFORE_LOGIN)
+            bot = new_bot()
+            try:
+                await _on(bot, a.name, seconds=120)
+                back, result = await _rejoin(bot, tag)
+            except SystemExit as e:  # the next search sees the dead connection
+                print(e)
+                back, result = False, None
+            row["rejoin"] = "room came back" if back else "room did not come back"
+            print(f"Game {n}: Showdown's room {row['rejoin'].removeprefix('room ')}")
+            if result is not None:  # the game ended after all: its result stands
+                row["won"] = result
         with (a.out / "games.jsonl").open("a", encoding="utf-8") as f:
             f.write(json.dumps(row) + "\n")
         if battle is not None:
@@ -587,9 +669,8 @@ async def _run(a) -> None:  # pragma: no cover - plays on a server
             f"Game {n}: {won} against {row['opponent']} in {row['turns']} turns "
             f"({row['seconds']:.0f} s){rating}"
         )
-        why = stop_reason(row)
-        if why:
-            print(f"Stopped: {why}")
+        if step == "stop":
+            print(f"Stopped: {stop_reason(row)}")
             break
         n += 1
         played += 1
