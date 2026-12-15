@@ -643,6 +643,110 @@ def knockouts_first(
     return [j for *_k, j in sure[:most]]
 
 
+# Week 21 (the PO, 14 Dec: "identify fake out & priority moves as good
+# candidates to help with choiced opponents. Even a resisted priority move can
+# help with a hp-dependent move like dragon energy")
+DISRUPT_SHARE = 0.3  # a threat stopped or cut by this much: valued first
+DISRUPT_MOST = 4  # such plays valued first at most
+HP_POWER = {"eruption", "waterspout", "dragonenergy"}  # power by the user's HP
+CHOICE_ITEMS = {"choicescarf", "choiceband", "choicespecs"}
+
+
+def disruptors_first(
+    tv,
+    role: str,
+    ours: Mix,
+    theirs: Mix,
+    stop: Callable[[], bool],
+    share: float = DISRUPT_SHARE,
+    most: int = DISRUPT_MOST,
+) -> list[Joint]:
+    """The plays that stop or weaken a threat before it moves, so that the
+    search values them early, after the knock-outs (`knockouts_first`). A
+    threat is a foe whose reply (by the choice model's chances) is an attack
+    while a Choice item (shown, or believed) locks it, or a move whose power
+    falls with its hit points (Dragon Energy, Eruption, Water Spout). Our
+    Fake Out on it stops it (not on a Ghost, an Inner Focus, a Covert Cloak);
+    our hits that land before its move (a higher priority) cut such a move's
+    power by the share of its hit points they take. A play is kept when, for
+    one foe, the threat's chance times what the play does to it is at least
+    `share`; at most `most`, the strongest first. From the damage alone,
+    nothing resolved; the time is looked at before each play."""
+    rv = getattr(tv, "resolver", None)
+    if not ours or not theirs or rv is None or not hasattr(rv, "_rolls"):
+        return []
+    other = "p2" if role == "p1" else "p1"
+    base = _world(tv.sides, tv.fld)
+    foes = [
+        i for i, x in enumerate(base.sides[other]) if x["active"] and not x["fainted"]
+    ]
+    weight = sum(q for _, q in theirs) or 1.0
+
+    def attacking(move: str) -> bool:
+        return bool(move) and rv.move(move).get("category") not in (None, "Status")
+
+    # each foe: (the chance it is a threat, the priority of its threat move,
+    # whether its power falls with its hit points) over their replies
+    threat: dict[int, list[float]] = {i: [0.0, 0.0] for i in foes}
+    prio: dict[int, int] = {}
+    for y, q in theirs:
+        for i in foes:
+            act = next((b for b in y if b.user == i), None)
+            if act is None or act.kind != "move" or not attacking(act.move):
+                continue
+            st = base.sides[other][i]
+            locked = st.get("item") in CHOICE_ITEMS and bool(st.get("last_move"))
+            hp_move = act.move in HP_POWER
+            if not (locked or hp_move):
+                continue
+            threat[i][0] += q / weight
+            threat[i][1] += q / weight if hp_move else 0.0
+            prio[i] = max(prio.get(i, -9), rv._priority(base, other, act))
+
+    def flinch_proof(i: int) -> bool:
+        st = base.sides[other][i]
+        types = {t.lower() for t in st.get("types") or ()}
+        ab = rv.ability(other, i, st) if hasattr(rv, "ability") else ""
+        return "ghost" in types or ab == "innerfocus" or st.get("item") == "covertcloak"
+
+    scored = []
+    for n, (j, p) in enumerate(ours):
+        if stop():
+            break
+        best = 0.0
+        for i in foes:
+            chance, hp_share = threat[i]
+            if chance <= 0:
+                continue
+            stopped, cut = False, 0.0
+            for a in j:
+                if a.kind != "move" or a.target not in (("foe", i), None):
+                    continue
+                if a.move == "fakeout":
+                    stopped = stopped or (
+                        a.target == ("foe", i) and not flinch_proof(i)
+                    )
+                    continue
+                m = rv.move(a.move)
+                if not attacking(a.move) or rv._priority(base, role, a) <= prio[i]:
+                    continue
+                tgts = rv._targets_all(base, role, a, m)
+                if (other, i) not in tgts:
+                    continue
+                rolls = rv._rolls(base, role, a, m, (other, i), len(tgts) > 1)
+                hp = base.sides[other][i]["hp_fraction"] * rv.max_hp(other, i)
+                total = sum(c for c, _d in rolls)
+                if not total or hp <= 0:
+                    continue
+                mean = sum(c * d for c, d in rolls) / total
+                cut += rv._accuracy(base, role, a, m, (other, i)) * mean / hp
+            best = max(best, chance if stopped else hp_share * min(1.0, cut))
+        if best >= share:
+            scored.append((best, p, n, j))
+    scored.sort(key=lambda x: (-x[0], -x[1], x[2]))
+    return [j for *_k, j in scored[:most]]
+
+
 def strong_within(
     tv,
     plain: Mapping[str, Mix],
@@ -1084,6 +1188,13 @@ def advise(
         # the damage alone, before their replies are weighed
         ko: dict = {}
         firsts = knockouts_first(tv, role, full[role], full[other], stop, scores=ko)
+        # then the plays that stop or cut a locked or HP-powered threat first
+        # (Week 21: Fake Out, priority moves)
+        firsts += [
+            j
+            for j in disruptors_first(tv, role, full[role], full[other], stop)
+            if j not in firsts
+        ]
         replies, used = strong_within(
             tv, plain, strength, role, stop, firsts=firsts, chance=dict(full[role])
         )

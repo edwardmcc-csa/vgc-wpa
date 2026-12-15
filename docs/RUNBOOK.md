@@ -2439,6 +2439,54 @@ Dondozo and Grumpig had some of the same. Since 14 Dec:
 The statistics file itself is unchanged; M-D's own statistics replace it in
 January.
 
+## 47. Week 21: opponents' items, and Fake Out and priority against threats
+
+The PO, 14 Dec: "we also should track likely items (and confirmed items)
+across opponents. There are ways to play around choice item Pokémon", and
+"identify fake out & priority moves as good candidates to help with choiced
+opponents. Even a resisted priority move can help with a hp-dependent move
+like dragon energy".
+
+**What the opponent book now reads about an item a player never showed**
+(`wpa.book`):
+- Struggle is not a move it chose. Struggle while it still had moves (a
+  disabled move under a Choice item's lock) says a Choice item;
+- moving before a faster Pokemon now counts its own partner too (their
+  Regidrago moved before their Sneasler: a Choice Scarf);
+- hitting and never taking Life Orb damage rules Life Orb out;
+- each clean hit on one of ours (no critical hit, no Helping Hand, nothing
+  the game so far decides) is checked with the damage calculator: the most
+  it could do with no item, at 32 points and a raising nature, each ability
+  its form can have, the field and both sides' stat stages as the log shows
+  them, raised as far as each item can. An item that falls short of what it
+  dealt is ruled out;
+- a Choice item is read from these, and an item ruled out is never believed.
+
+`python -m wpa.book show <player>` keeps the items a game showed ("item
+shown") apart from the ones read ("item read"), with the evidence.
+`python -m wpa.book items` counts, for each species across every player,
+the items shown and read. Statistics thinner than 100 games for a species
+take the items our games showed. Rebuild the book after a change like this
+one, so that every game is read again:
+```
+python -m wpa.book build --fresh --format regmd --logs reports\pilot_regmd\logs
+```
+On the 194 ladder games, the items later shown were guessed right 223 times
+of 244 with the book (222 before), 177 with the statistics alone.
+SunRainCoach's Regidrago reads as a Choice Scarf: Struggle in game 168, it
+moved before its own Sneasler in games 131 and 185, never Life Orb damage,
+and its hits fit no item that raises damage.
+
+**The search values early the plays that stop or cut a threat** (`wpa.advise.
+disruptors_first`), after the knock-outs, up to 4: a threat is a foe whose
+likely reply is an attack under a Choice item's lock, or Dragon Energy,
+Eruption or Water Spout (power by its hit points). Our Fake Out on it stops
+it (not a Ghost, an Inner Focus, a Covert Cloak); our hits that land before
+it (a higher priority) cut such a move's power by the share of its hit
+points they take. The resolver already plays both out (the hit points a
+move is powered by are the ones when it moves). In game 131, turn 1, Fake
+Out on Regidrago is now among the plays valued first.
+
 ## If something goes wrong
 
 **`pip install -e ".[dev]"` fails because of `open-spiel`.**

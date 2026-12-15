@@ -437,11 +437,13 @@ async def _run(a) -> None:  # pragma: no cover - plays on a server
         from dataclasses import replace
 
         from wpa import book as BK
+        from wpa.damage import for_format
 
         dex, table = tools.dexes[a.format], tools.tables[a.format]
+        hits_calc = for_format(tools.calc, a.format)  # Week 21: items from hits
         book = BK.load(a.book)
         for tag, text in BK.kept_logs([logs] if logs.exists() else []):
-            BK.add_game(book, tag, text, dex, table, [a.name])
+            BK.add_game(book, tag, text, dex, table, [a.name], calc=hits_calc)
         BK.save(book, a.book)
         tools = replace(tools, hidden=BK.BookStore(tools.hidden, book, dex, [a.name]))
         print(
@@ -561,8 +563,16 @@ async def _run(a) -> None:  # pragma: no cover - plays on a server
                 from wpa import book as BK
 
                 fmt = a.format
+                from wpa.damage import for_format
+
                 BK.add_game(
-                    book, tag, text, tools.dexes[fmt], tools.tables[fmt], [a.name]
+                    book,
+                    tag,
+                    text,
+                    tools.dexes[fmt],
+                    tools.tables[fmt],
+                    [a.name],
+                    calc=for_format(tools.calc, fmt),
                 )
                 BK.save(book, a.book)
         won = {True: "won", False: "lost", None: "no result"}[row["won"]]

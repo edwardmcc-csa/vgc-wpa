@@ -1,0 +1,111 @@
+|init|battle
+|title|SunRainCoach vs. chasemunk
+|j|‽SunRainCoach
+|j|☆chasemunk
+|t:|1797231555
+|gametype|doubles
+|player|p1|SunRainCoach|265|1614
+|player|p2|chasemunk|266|1390
+|gen|9
+|tier|[Gen 9 Champions] VGC 2026 Reg M-D
+|rated|
+|rule|Species Clause: Limit one of each Pokemon
+|rule|Item Clause: Limit 1 of each item
+|clearpoke
+|poke|p1|Regidrago, L50|
+|poke|p1|Charizard, L50, F|
+|poke|p1|Rillaboom, L50, M|
+|poke|p1|Gengar, L50, F|
+|poke|p1|Kingambit, L50, M|
+|poke|p1|Sneasler, L50, M|
+|poke|p2|Froslass, L50, F|
+|poke|p2|Salamence, L50, M|
+|poke|p2|Heatran, L50, M|
+|poke|p2|Rillaboom, L50, M|
+|poke|p2|Primarina, L50, M|
+|poke|p2|Sneasler, L50, F|
+|teampreview|4
+|showteam|p2|Froslass||Froslassite|CursedBody|Blizzard,ShadowBall,AuroraVeil,Protect|Modest|2,0,0,32,0,32|F|||50|]Salamence||Salamencite|Intimidate|HyperVoice,DracoMeteor,Tailwind,Protect|Timid|2,0,0,32,0,32|M|||50|]Heatran||ShucaBerry|FlashFire|HeatWave,EarthPower,FlashCannon,Protect|Modest|32,0,0,32,0,2|M|||50|]Rillaboom||AssaultVest|GrassySurge|FakeOut,GrassyGlide,WoodHammer,HighHorsepower|Adamant|31,31,0,0,2,2|M|||50|]Primarina||Leftovers|LiquidVoice|Moonblast,HyperVoice,Haze,Protect|Modest|31,0,1,32,1,1|M|||50|]Sneasler||WhiteHerb|Unburden|FakeOut,CloseCombat,GunkShot,Protect|Adamant|2,32,0,0,0,32|F|||50|
+|showteam|p1|Regidrago||||||||||50|]Charizard|||||||F|||50|]Rillaboom|||||||M|||50|]Gengar|||||||F|||50|]Kingambit|||||||M|||50|]Sneasler|||||||M|||50|
+|inactive|Battle timer is ON: inactive players will automatically lose when time's up. (requested by chasemunk)
+|inactive|SunRainCoach also wants the timer to be on.
+|inactive|chasemunk has 60 seconds left.
+|
+|t:|1797231597
+|teamsize|p1|4
+|teamsize|p2|4
+|start
+|switch|p1a: Regidrago|Regidrago, L50|100/100
+|switch|p1b: Charizard|Charizard, L50, F|100/100
+|switch|p2a: Salamence|Salamence, L50, M|100/100
+|switch|p2b: Sneasler|Sneasler, L50, F|100/100
+|-ability|p2a: Salamence|Intimidate|boost
+|-unboost|p1a: Regidrago|atk|1
+|-unboost|p1b: Charizard|atk|1
+|turn|1
+|inactive|chasemunk has 30 seconds left.
+|inactive|chasemunk has 20 seconds left.
+|inactive|chasemunk has 15 seconds left.
+|
+|t:|1797231638
+|switch|p1b: Sneasler|Sneasler, L50, M|100/100
+|detailschange|p2a: Salamence|Salamence-Mega, L50, M
+|-mega|p2a: Salamence|Salamence|Salamencite
+|move|p2b: Sneasler|Fake Out|p1b: Sneasler
+|-damage|p1b: Sneasler|79/100
+|move|p1a: Regidrago|Dragon Energy|p2a: Salamence|[spread] p2a,p2b
+|-supereffective|p2a: Salamence|1
+|-damage|p2a: Salamence|0 fnt
+|-damage|p2b: Sneasler|0 fnt
+|faint|p2a: Salamence
+|faint|p2b: Sneasler
+|
+|upkeep
+|
+|t:|1797231638
+|switch|p2a: Froslass|Froslass, L50, F|100/100
+|switch|p2b: Heatran|Heatran, L50, M|100/100
+|turn|2
+|inactive|chasemunk has 30 seconds left.
+|inactive|chasemunk has 20 seconds left.
+|inactive|chasemunk has 15 seconds left.
+|
+|t:|1797231683
+|move|p2b: Heatran|Protect|p2b: Heatran
+|-singleturn|p2b: Heatran|Protect
+|move|p1a: Regidrago|Dragon Energy|p2b: Heatran|[spread] p2a
+|-activate|p2b: Heatran|move: Protect
+|-damage|p2a: Froslass|0 fnt
+|faint|p2a: Froslass
+|move|p1b: Sneasler|Close Combat|p2b: Heatran
+|-activate|p2b: Heatran|move: Protect
+|
+|upkeep
+|turn|3
+|
+|t:|1797231689
+|switch|p1a: Rillaboom|Rillaboom, L50, M|100/100
+|-fieldstart|move: Grassy Terrain|[from] ability: Grassy Surge|[of] p1a: Rillaboom
+|move|p2b: Heatran|Protect|p2b: Heatran
+|-singleturn|p2b: Heatran|Protect
+|move|p1b: Sneasler|Close Combat|p2b: Heatran
+|-activate|p2b: Heatran|move: Protect
+|
+|-heal|p1b: Sneasler|85/100|[from] Grassy Terrain
+|upkeep
+|turn|4
+|
+|t:|1797231695
+|move|p1b: Sneasler|Close Combat|p2b: Heatran
+|-supereffective|p2b: Heatran|1
+|-damage|p2b: Heatran|0 fnt
+|-unboost|p1b: Sneasler|def|1
+|-unboost|p1b: Sneasler|spd|1
+|faint|p2b: Heatran
+|-enditem|p1b: Sneasler|White Herb
+|-clearnegativeboost|p1b: Sneasler|[silent]
+|
+|win|SunRainCoach
+|raw|SunRainCoach's rating: 1597 &rarr; <strong>1606</strong><br />(+9 for winning)
+|raw|chasemunk's rating: 1390 &rarr; <strong>1381</strong><br />(-9 for losing)
+|deinit
