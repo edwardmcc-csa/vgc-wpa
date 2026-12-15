@@ -57,7 +57,9 @@ def test_131_turn_1_fake_out_on_regidrago_is_valued_early(tools):
         tag, cut, "regmd", own, "p2", _four(log, "p2"), None, None, ()
     )
     pokes = [
-        x.split("|")[3].split(",")[0] for x in log.split("\n") if x.startswith("|poke|p1|")
+        x.split("|")[3].split(",")[0]
+        for x in log.split("\n")
+        if x.startswith("|poke|p1|")
     ]
     drago = pokes.index("Regidrago")
     start = time.monotonic()

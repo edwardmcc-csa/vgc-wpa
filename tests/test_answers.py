@@ -134,7 +134,13 @@ def test_a_local_test_can_play_a_known_player_under_another_name():
     book.players["sunraincoach"] = B.Player(
         "SunRainCoach", 14, against={("a",): [2, 0]}
     )
-    store = B.BookStore(None, book, None, ["wpabot"], as_player="SunRainCoach")
+    store = B.BookStore(
+        None,
+        book,
+        None,  # pyright: ignore[reportArgumentType]
+        ["wpabot"],
+        as_player="SunRainCoach",
+    )
     log = "|player|p1|wpabot|\n|player|p2|wpaoppx|\n"
     assert store.opponent(log) is book.players["sunraincoach"]
     assert store.player("wpaoppx") is book.players["sunraincoach"]
@@ -143,7 +149,7 @@ def test_a_local_test_can_play_a_known_player_under_another_name():
         hidden = store
 
     assert B.record_against(Tools(), "wpaoppx") == {("a",): [2, 0]}
-    plain = B.BookStore(None, book, None, ["wpabot"])
+    plain = B.BookStore(None, book, None, ["wpabot"])  # pyright: ignore[reportArgumentType]
     assert plain.player("wpaoppx") is None
     assert plain.player("SunRainCoach") is book.players["sunraincoach"]
 
