@@ -88,6 +88,15 @@ def submit_replay(
     hidden: bool = False,
 ) -> ReviewJob:
     """Prepare a completed local replay and queue the existing model analysis."""
+    tag, log, role = _completed(text, player, model_version)
+    games, closed = replay.prepare(
+        [(tag, log, replay.format_for(tag, log))], player, team, hidden
+    )
+    future = executor.submit(_analyse_local, games, role, closed, models)
+    return ReviewJob(model_version, future)
+
+
+def _completed(text: str, player: str, model_version: str) -> tuple[str, str, str]:
     if not player.strip() or not model_version.strip():
         raise ValueError("Player and model version required")
     tag, log = replay.from_text(text, "local.log")
@@ -96,8 +105,34 @@ def submit_replay(
     if not any(line.startswith(("|win|", "|tie|")) for line in log.splitlines()):
         raise ValueError("Expected a finished replay")
     role = replay.side_of(log, player)
-    games, closed = replay.prepare(
-        [(tag, log, replay.format_for(tag, log))], player, team, hidden
-    )
-    future = executor.submit(_analyse_local, games, role, closed, models)
+    return tag, log, role
+
+
+def _recommend(tag: str, log: str, fmt: str, tools: object, role: str) -> dict:
+    from wpa.advise import advise
+
+    with _MODEL_LOCK:
+        return {"advice": advise(tag, log, fmt, tools, role)}
+
+
+def submit_advice(
+    executor: Executor,
+    text: str,
+    player: str,
+    turn: int,
+    tools: object,
+    model_version: str,
+    *,
+    team: str | None = None,
+) -> ReviewJob:
+    """Review a past turn using caller-initialized tools for the sheet format."""
+    from wpa.advise import up_to_turn
+
+    if type(turn) is not int or turn < 1:
+        raise ValueError("Expected a positive turn")
+    tag, log, role = _completed(text, player, model_version)
+    prefix = up_to_turn(log, turn)
+    fmt = replay.format_for(tag, prefix)
+    games, _ = replay.prepare([(tag, prefix, fmt)], player, team)
+    future = executor.submit(_recommend, tag, games[0][1], fmt, tools, role)
     return ReviewJob(model_version, future)
