@@ -1,6 +1,7 @@
 """Local postgame review of existing attribution records. Caller owns the executor."""
 
 import argparse
+import json
 import re
 import threading
 from collections.abc import Sequence
@@ -29,6 +30,7 @@ class ReviewJob:
 
 def _review(rows: list[dict], role: str) -> dict:
     return {
+        "records": rows,
         "totals": replay.totals(rows, role),
         "biggest": replay.biggest(rows, role),
         "costliest": replay.costliest(rows, role),
@@ -74,7 +76,7 @@ def _analyse_local(
         (rows,) = replay.analyse(games, options)
     if not replay.biggest(rows, role):
         raise ValueError("No scored decisions for player")
-    return {**_review(rows, role), "records": rows}
+    return _review(rows, role)
 
 
 def submit_replay(
@@ -136,3 +138,37 @@ def submit_advice(
     games, _ = replay.prepare([(tag, prefix, fmt)], player, team)
     future = executor.submit(_recommend, tag, games[0][1], fmt, tools, role)
     return ReviewJob(model_version, future)
+
+
+def export_review(job: ReviewJob) -> str:
+    """Wait for a replay job and return a local, versioned dashboard document."""
+    rows = job.future.result().get("records")
+    if not rows:
+        raise ValueError("Expected a replay or attribution review")
+    keys = (
+        "role",
+        "kind",
+        "turn",
+        "point",
+        "before",
+        "after",
+        "choice",
+        "dice",
+        "position",
+        "theirs",
+        "vs_best",
+        "best",
+        "uncertainty",
+        "skipped",
+    )
+    decisions = [
+        {key: row[key] for key in keys if key in row}
+        for row in rows
+        if row.get("before") is not None and row.get("after") is not None
+    ]
+    if not decisions:
+        raise ValueError("No scored decisions")
+    return json.dumps(
+        {"schema": "vgc-review-1", "model": job.model_version, "records": decisions},
+        allow_nan=False,
+    )
