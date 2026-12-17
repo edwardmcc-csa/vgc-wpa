@@ -14,6 +14,7 @@ strong{color:#94efd0;font-size:clamp(24px,6vw,40px)}pre{white-space:pre-wrap;fon
 <main>
 <h1>Match review</h1>
 <p>Postgame only · Files stay on this device</p>
+<button id="demo">Review example battle · 8 turns</button>
 <label>Import games · JSON or JSONL<input id="files" type="file" multiple></label>
 <p role="alert" id="error"></p>
 <details><summary>Team sheet</summary><input aria-label="Team text" id="team" type="file" accept=".txt"><pre id="sheet"></pre></details>
@@ -28,10 +29,15 @@ strong{color:#94efd0;font-size:clamp(24px,6vw,40px)}pre{white-space:pre-wrap;fon
 <label>Perspective<select id="side"></select></label>
 <label>Decision<select id="point"></select></label>
 <div aria-live="polite">
-<h2 id="turn"></h2><strong id="wp"></strong>
+<h2 id="turn"></h2>
+<h3>Observed actions and outcomes</h3>
+<a id="replay" style="color:#94efd0" target="_blank" rel="noopener noreferrer" hidden>Watch on Pokémon Showdown ↗</a>
+<p id="evidence"></p><ol id="events"></ol>
+<h3>Estimated win probability</h3>
+<p id="warning" style="color:#ffd38c"></p><strong id="wp"></strong>
 <p id="parts"></p><p id="uncertainty"></p>
-<p id="regret"></p><h3>Best alternative in the record</h3><pre id="best"></pre>
+<p id="regret"></p><h3>Model comparison</h3><pre id="best"></pre>
 </div>
 <nav><button id="prev">Previous</button><button id="next">Next</button></nav>
 </section></main>
-<script src="records.js"></script><script src="app.js"></script></html>
+<script src="records.js"></script><script src="example.js"></script><script src="app.js"></script></html>
