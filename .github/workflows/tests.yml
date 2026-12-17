@@ -6,6 +6,8 @@ on:
   pull_request:
     branches:
       - "main"
+      - "week22-competitive-coach"
+      - "issue-*"
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -108,7 +110,7 @@ jobs:
         run: |
           status=0
           pytest integration_tests/ -v --tb=short -o faulthandler_timeout=180 || status=$?
-          pytest tests/ -v --tb=short -o faulthandler_timeout=180 || status=$?
+          python -m pytest tests/ -v --tb=short -o faulthandler_timeout=180 || status=$?
           exit "$status"
 
   version-drift:
