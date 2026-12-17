@@ -20,4 +20,14 @@ if (battle.turn !== 2 || battle.field.terrain !== terrain ||
     !battle.log.some(line => line.startsWith('|move|p1b: Kingambit|Sucker Punch|'))) {
     throw new Error('Unexpected simulator state: ' + battle.log.slice(-15).join('\n'));
 }
-console.log(JSON.stringify({hit: target.hp < before, turns: terrain ? battle.field.terrainState.duration : 0}));
+const active = [...battle.p1.active, ...battle.p2.active];
+console.log(JSON.stringify({
+    hit: target.hp < before,
+    turns: terrain ? battle.field.terrainState.duration : 0,
+    slots: active.map(mon => ({
+        damaged: mon.hp < mon.maxhp,
+        fainted: mon.fainted,
+        attack: mon.boosts.atk,
+        status: mon.status,
+    })),
+}));

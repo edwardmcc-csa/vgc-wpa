@@ -66,3 +66,10 @@ def test_md_sucker_punch(terrain, reply):
         assert outcome.prob >= 0
         assert (outcome.sides["p2"][0]["hp_fraction"] < 1) == oracle["hit"]
         assert outcome.field.terrain_left == oracle["turns"]
+        active = [*outcome.sides["p1"], *outcome.sides["p2"]]
+        assert len(active) == len(oracle["slots"]) == 4
+        for mon, expected in zip(active, oracle["slots"]):
+            assert (mon["hp_fraction"] < 1) == expected["damaged"]
+            assert mon["fainted"] == expected["fainted"]
+            assert mon["boosts"].get("atk", 0) == expected["attack"]
+            assert mon["status"] == expected["status"]
