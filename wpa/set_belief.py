@@ -1,7 +1,7 @@
 """Postgame Bayesian updates on complete, correlated hidden-set candidates."""
 
 import math
-from collections.abc import Mapping, Set
+from collections.abc import Mapping, Sequence, Set
 from dataclasses import dataclass
 
 
@@ -58,3 +58,41 @@ def posterior(
     weights = {key: math.exp(value - peak) for key, value in scores.items()}
     total = math.fsum(weights.values())
     return {key: value / total for key, value in weights.items()}
+
+
+def update_from_rolls(
+    prior: Weights,
+    rolls: Mapping[Hypothesis, Sequence[int]],
+    observed: tuple[int, int | None],
+    speeds: Mapping[Hypothesis, int] | None = None,
+    reference: int | None = None,
+    *,
+    reverse: bool = False,
+) -> dict[Hypothesis, float]:
+    """Condition on an HP loss interval and optionally moving before a reference.
+
+    Keep repetitions in equally likely calculator rolls. For a knockout supply
+    remaining HP and None. Supply effective speeds only for comparable priority
+    with no forced order. Reverse for Trick Room. Rolls must be conditional on
+    the observed move order if it affects damage.
+    """
+    low, high = observed
+    if low < 0 or (high is not None and high < low):
+        raise ValueError("Invalid HP loss interval")
+    if (speeds is None) != (reference is None):
+        raise ValueError("Need both speed estimates and a reference")
+    damage = {}
+    order = {}
+    for candidate in prior:
+        values = rolls.get(candidate)
+        if not values or any(type(x) is not int or x < 0 for x in values):
+            raise ValueError("Missing or invalid damage rolls")
+        hits = sum(x >= low and (high is None or x <= high) for x in values)
+        damage[candidate] = hits / len(values)
+        if speeds is not None and reference is not None:
+            speed = speeds.get(candidate)
+            if speed is None or speed < 1 or reference < 1:
+                raise ValueError("Missing or invalid effective speed")
+            earlier = speed < reference if reverse else speed > reference
+            order[candidate] = 0.5 if speed == reference else float(earlier)
+    return posterior(prior, damage=damage, speed=order or None)
