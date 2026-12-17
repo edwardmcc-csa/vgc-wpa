@@ -25,6 +25,9 @@ jobs:
       - run: pip install -e ".[dev,model]"
       - run: npm ci && node build
         working-directory: pokemon-showdown-md
+      - name: Install parent bundler dependencies
+        run: npm ci --ignore-scripts
+        working-directory: damage-calc-md
       - run: npm ci
         working-directory: damage-calc-md/calc
       - name: Require built simulators and run differential cases
