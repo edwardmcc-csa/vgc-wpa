@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Match review</title>
+<link rel="manifest" href="manifest.webmanifest">
+<style>
+*{box-sizing:border-box}body{background:#102536;color:#eef6fa;font:17px/1.5 system-ui;margin:0}
+main{max-width:760px;margin:auto;padding:5vw 5%}h1,h2,p{margin:.4em 0}
+section,details{background:#1a3749;border-radius:18px;padding:18px;margin:18px 0;overflow-wrap:anywhere}
+input,select,button{display:block;width:100%;font:inherit;min-height:46px;margin:8px 0;border:0;border-radius:9px;padding:8px}
+nav{display:flex;gap:12px}button{background:#94efd0;color:#112837}button:disabled{opacity:.45}
+strong{color:#94efd0;font-size:clamp(24px,6vw,40px)}pre{white-space:pre-wrap;font:inherit}
+</style>
+<main>
+<h1>Match review</h1>
+<p>Postgame only · Files stay on this device</p>
+<label>Import games · JSON or JSONL<input id="files" type="file" multiple></label>
+<p role="alert" id="error"></p>
+<details><summary>Team sheet</summary><input aria-label="Team text" id="team" type="file" accept=".txt"><pre id="sheet"></pre></details>
+<section id="panel" hidden>
+<label>Game<select id="game"></select></label>
+<label>Perspective<select id="side"></select></label>
+<div aria-live="polite">
+<h2 id="turn"></h2><strong id="wp"></strong>
+<p id="parts"></p><p id="uncertainty"></p>
+<h3>Best alternative in the record</h3><pre id="best"></pre>
+</div>
+<nav><button id="prev">Previous</button><button id="next">Next</button></nav>
+</section></main>
+<script src="records.js"></script><script src="app.js"></script></html>
