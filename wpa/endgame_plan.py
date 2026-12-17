@@ -61,3 +61,39 @@ def assess(threats: Sequence[Threat], answers: Sequence[Answer]) -> Plan:
         r for r in sorted(resources) if solve(0, resources - {r})[0] > risk + 1e-12
     )
     return Plan(risk, missed, essential)
+
+
+@dataclass(frozen=True)
+class ReplyScore:
+    action: str
+    expected: float
+    worst: float
+    unresolved: float
+
+
+def rank_replies(
+    matrix: dict[str, dict[str, tuple[float, float]]], weights: dict[str, float]
+) -> list[ReplyScore]:
+    """Rank complete joint actions by wins within a fixed horizon.
+
+    Each reply supplies (win, unresolved) probabilities after forced entries.
+    Preserve even zero-weight legal replies in the worst-case comparison.
+    """
+    from math import isfinite
+
+    total = sum(weights.values())
+    if not matrix or not isfinite(total) or total <= 0 or min(weights.values()) < 0:
+        raise ValueError("Invalid reply weights")
+    scores = []
+    for action, responses in matrix.items():
+        if responses.keys() != weights.keys():
+            raise ValueError("Incomplete reply coverage")
+        wins = pending = 0.0
+        for reply, (win, unresolved) in responses.items():
+            if not (0 <= win <= 1 and 0 <= unresolved <= 1 - win + 1e-12):
+                raise ValueError("Invalid outcome mass")
+            wins += weights[reply] / total * win
+            pending += weights[reply] / total * unresolved
+        floor = min(win for win, _ in responses.values())
+        scores.append(ReplyScore(action, wins, floor, pending))
+    return sorted(scores, key=lambda s: (-s.expected, -s.worst, s.action))

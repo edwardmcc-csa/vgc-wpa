@@ -1981,8 +1981,9 @@ class Resolver:
                 st.pop("charging")  # the turn after charging: it goes off
                 raised = mv in CHARGE_RAISE
             else:
-                sunny = (
-                    mv in {"solarbeam", "solarblade"} and w.fld.weather == "sunnyday"
+                sunny = mv in {"solarbeam", "solarblade"} and (
+                    w.fld.weather == "sunnyday"
+                    or self.ability(role, a.user, st) == "megasol"
                 )
                 rainy = mv == "electroshot" and w.fld.weather == "raindance"
                 if mv in CHARGE_RAISE:
