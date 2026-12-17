@@ -3,10 +3,25 @@
 import re
 from typing import Any
 
-KINDS = frozenset({
-    "preview", "turn", "switch", "move", "hp", "faint", "status", "boost",
-    "field", "item", "ability", "forme", "effect", "result", "unknown",
-})
+KINDS = frozenset(
+    {
+        "preview",
+        "turn",
+        "switch",
+        "move",
+        "hp",
+        "faint",
+        "status",
+        "boost",
+        "field",
+        "item",
+        "ability",
+        "forme",
+        "effect",
+        "result",
+        "unknown",
+    }
+)
 SOURCES = {"showdown", "switch", "iphone", "manual"}
 METHODS = {"protocol", "ocr", "vision", "manual"}
 MON = re.compile(r"p[12]:[1-6]\Z")

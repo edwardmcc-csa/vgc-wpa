@@ -29,11 +29,7 @@ def capture():
                 "actor": "p2:2",
                 "targets": [],
                 "data": {"lower": 0.49, "upper": 0.51},
-                "evidence": {
-                    "method": "vision",
-                    "confidence": 0.8,
-                    "ref": "frame:20",
-                },
+                "evidence": {"method": "vision", "confidence": 0.8, "ref": "frame:20"},
             },
         ],
     }
