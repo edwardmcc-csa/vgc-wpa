@@ -832,7 +832,11 @@ def record_against(tools, name: str) -> dict[tuple[str, ...], list[int]]:
     from the opponent book in `tools.hidden` (none when there is no book or
     they are not in it)."""
     store = getattr(tools, "hidden", None)
-    pl = store.player(name) if isinstance(store, BookStore) else None
+    if isinstance(store, BookStore):
+        pl = store.player(name)
+    else:
+        book = getattr(store, "book", None)
+        pl = book.players.get(to_id(name)) if isinstance(book, Book) else None
     return dict(pl.against) if pl is not None else {}
 
 
