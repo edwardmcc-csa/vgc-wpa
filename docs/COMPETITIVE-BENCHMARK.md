@@ -22,3 +22,9 @@ Before play, save the commit and clean/dirty status, submodule and dependency pi
 ## Next actions
 
 Use the existing ladder and match harnesses; implement immutable manifest and benchmark runner, separate independent test fixtures and scorecards; obtain the full matrix CI result. Historical export is insufficient to validate the exact engine that played each game. Full battle logs or locally generated analysis are still needed for root-cause review. No claims of competitive parity until gates are met.
+
+## Pre-play assignment check
+
+Run `python -m wpa.holdout private-plan.json private-lock.json` before collecting outcomes. The private plan is a JSON array with one object per set. Each has set, opponent, teams (two ordered IDs), archetype and split (development, bo3 or closed). Use stable pseudonyms and canonical team version hashes across all cohorts. Repeat opponents only within one cohort. Recompute to a separate file and compare before scoring. Preserve both files locally with the engine freeze.
+
+The assignment digest binds team order and opponent identities without emitting them. The tool cannot detect aliases or certify the provenance of data. Its strict cohort separation is for this prospective protocol. No participants or actual assignments are included.
