@@ -4,6 +4,20 @@ from pathlib import Path
 from wpa.showdown_events import convert, hp_bounds
 
 GAME = "gen9championsvgc2026regmdbo3-1"
+
+
+def test_duplicate_nicknames_are_resolved_by_active_slot():
+    log = """|poke|p1|Garchomp|
+|poke|p1|Kingambit|
+|switch|p1a: Same|Garchomp|100/100
+|switch|p1b: Same|Kingambit|100/100
+|move|p1a: Same|Protect|p1a: Same
+|swap|p1a: Same|1
+|move|p1a: Same|Protect|p1a: Same"""
+    events = convert(log, GAME)["events"]
+    assert [e["actor"] for e in events if e["kind"] == "move"] == ["p1:1", "p1:2"]
+
+
 LOG = """|poke|p1|Sneasler, L50|
 |poke|p2|Primarina, L50|
 |switch|p1a: Fast|Sneasler, L50|100/100

@@ -74,7 +74,12 @@ def convert(log: str, game_id: str) -> dict[str, Any]:
 
     def member(ident: str) -> str | None:
         match = IDENT.fullmatch(ident)
-        return aliases.get((match[1], match[2])) if match else None
+        return aliases.get((ident.split(":")[0], match[2])) if match else None
+
+    def clear_slot(slot: str) -> None:
+        for key in list(aliases):
+            if key[0] == slot:
+                del aliases[key]
 
     def emit(
         line: int,
@@ -121,13 +126,7 @@ def convert(log: str, game_id: str) -> dict[str, Any]:
             if len(members) >= 6:
                 raise ValueError("more than six preview members")
             members.append(details.split(",")[0])
-            emit(
-                line,
-                "preview",
-                f"{side}:{len(members)}",
-                [],
-                {"details": details},
-            )
+            emit(line, "preview", f"{side}:{len(members)}", [], {"details": details})
         elif command == "turn" and args:
             turn = int(args[0])
             emit(line, "turn", None, [], {})
@@ -144,10 +143,11 @@ def convert(log: str, game_id: str) -> dict[str, Any]:
                     if mon == species
                 ]
                 # Illusion and unrecognized forms must not invent identities.
-                aliases.pop((side, name), None)
+                slot = ident.split(":")[0]
+                clear_slot(slot)
                 if len(candidates) == 1 and command != "replace":
                     actor = candidates[0]
-                    aliases[side, name] = actor
+                    aliases[slot, name] = actor
             emit(
                 line,
                 "switch",
@@ -156,6 +156,30 @@ def convert(log: str, game_id: str) -> dict[str, Any]:
                 {"details": details, "protocol": command, "display_actor": ident},
             )
             observed_hp(line, actor, hp)
+        elif command == "swap" and args:
+            emit(
+                line,
+                "effect",
+                member(args[0]),
+                None,
+                {"protocol": command, "args": args},
+            )
+            side = args[0][:2]
+            src = args[0].split(":")[0]
+            slots = (side + "a", side + "b")
+            if src in slots and len(args) > 1 and args[1] in ("0", "1"):
+                dst = slots[int(args[1])]
+                changed = {
+                    (dst if slot == src else src, name): actor_id
+                    for (slot, name), actor_id in aliases.items()
+                    if slot in (src, dst)
+                }
+                clear_slot(src)
+                clear_slot(dst)
+                aliases.update(changed)
+            else:
+                for active in slots:
+                    clear_slot(active)
         elif command == "move" and len(args) >= 2:
             actor = member(args[0])
             target = member(args[2]) if len(args) > 2 else None
@@ -190,7 +214,7 @@ def convert(log: str, game_id: str) -> dict[str, Any]:
                     "tie": command == "tie",
                 },
             )
-        elif command.startswith("-") or command in {"cant", "swap"}:
+        elif command.startswith("-") or command == "cant":
             emit(
                 line,
                 "unknown",
