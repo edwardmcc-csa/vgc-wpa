@@ -36,6 +36,23 @@ action_map = (
 )
 
 
+def extend_legacy_abilities(
+    module: nn.Module, state: dict[str, torch.Tensor], prefix: str, *_args: Any
+) -> None:
+    """Retain the fdf5fa66 vocabulary and zero only the appended Special Order."""
+    key = prefix + "weight"
+    weight = state.get(key)
+    if (
+        isinstance(module, nn.Embedding)
+        and module.weight.shape == (323, 32)
+        and weight is not None
+        and weight.shape == (322, 32)
+        and len(abilities) == 323
+        and abilities[-1] == "specialorder"
+    ):
+        state[key] = torch.cat((weight, weight.new_zeros((1, 32))))
+
+
 class MaskedActorCriticPolicy(ActorCriticPolicy):
     """
     Actor-critic policy with action masking for Pokemon VGC.
@@ -231,6 +248,7 @@ class AttentionExtractor(BaseFeaturesExtractor):
         self.ability_embed = nn.Embedding(
             len(abilities), self.embed_len, max_norm=self.embed_len**0.5
         )
+        self.ability_embed.register_load_state_dict_pre_hook(extend_legacy_abilities)
         self.item_embed = nn.Embedding(
             len(items), self.embed_len, max_norm=self.embed_len**0.5
         )
