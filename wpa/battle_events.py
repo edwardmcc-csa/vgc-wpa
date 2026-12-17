@@ -1,6 +1,7 @@
 """Validate the observed battle-event envelope, not inferred battle state."""
 
 import re
+from copy import deepcopy
 from typing import Any
 
 KINDS = frozenset(
@@ -57,6 +58,7 @@ def validate_capture(record: dict[str, Any]) -> None:
     if not isinstance(events, list):
         raise ValueError("events must be a list")
     ids: set[str] = set()
+    active: dict[str, int] = {}
     last_turn = 0
     for event in events:
         if not isinstance(event, dict):
@@ -65,7 +67,7 @@ def validate_capture(record: dict[str, Any]) -> None:
         if not isinstance(eid, str) or not eid.strip() or eid in ids:
             raise ValueError("missing or duplicate event ID")
         turn = event.get("turn")
-        if type(turn) is not int or turn < last_turn:
+        if type(turn) is not int or turn < 0:
             raise ValueError("invalid or nonchronological turn")
         _require(event.get("kind") in KINDS, "unknown event kind")
         _require(
@@ -101,7 +103,32 @@ def validate_capture(record: dict[str, Any]) -> None:
         if event["kind"] == "move":
             _require(_text(data.get("move")), "missing move")
         if "supersedes" in event:
-            _require(event["supersedes"] in ids, "correction must cite prior event")
+            prior = event["supersedes"]
+            if not isinstance(prior, str) or prior not in active:
+                raise ValueError("correction must cite an active prior event")
+            _require(turn == active.pop(prior), "correction changes turn")
             _require(evidence["method"] == "manual", "correction must be manual")
+        else:
+            _require(turn >= last_turn, "nonchronological turn")
+            last_turn = turn
         ids.add(eid)
-        last_turn = turn
+        active[eid] = turn
+
+
+def project_capture(record: dict[str, Any]) -> dict[str, Any]:
+    """Apply manual replacements in original order without mutating the audit log."""
+    validate_capture(record)
+    view = deepcopy(record)
+    slots: dict[str, int] = {}
+    current = []
+    for event in view["events"]:
+        prior = event.pop("supersedes", None)
+        if prior is None:
+            index = len(current)
+            current.append(event)
+        else:
+            index = slots.pop(prior)
+            current[index] = event
+        slots[event["id"]] = index
+    view["events"] = current
+    return view
