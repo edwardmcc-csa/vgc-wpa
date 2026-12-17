@@ -33,7 +33,7 @@ def _review(rows: list[dict], role: str) -> dict:
 def submit_review(
     executor: Executor, records: Sequence[dict], role: str, model_version: str
 ) -> ReviewJob:
-    """Reject invalid requests synchronously. Worker errors propagate via future.result()."""
+    """Validate now. Retrieve worker errors via future.result()."""
     if role not in ("p1", "p2") or not model_version.strip():
         raise ValueError("Expected a player side and model version")
     rows = deepcopy([row for row in records if row.get("role") == role])
