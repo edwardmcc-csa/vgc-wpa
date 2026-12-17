@@ -1,6 +1,7 @@
 """Bounded offline expectimax over a supplied model of opponent responses."""
 
 import math
+import random
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -30,12 +31,19 @@ def search(
     depth: int,
     budget: int,
     seconds: float = math.inf,
+    *,
+    seed: int | None = None,
 ) -> Result:
     """Widen probable replies by depth. Coverage is minimum retained local mass.
+
+    With a seed, reserve the last expansion for a probability-weighted
+    sample from the remaining replies. Weight that child by the entire tail
+    but count only the sampled reply toward observed coverage.
 
     Model callbacks must be bounded separately. An interrupted iteration never
     promotes a partially evaluated action. No complete root raises TimeoutError.
     """
+    rng = random.Random(seed) if seed is not None else None
     start = time.monotonic()
     nodes = 0
     complete = None
@@ -60,7 +68,19 @@ def search(
             ranked = sorted(replies, key=lambda pair: -pair[0])
             selected = ranked[:width]
             mass = math.fsum(p for p, _ in selected)
-            coverage = min(coverage, mass)
+            observed = mass
+            if rng is not None and len(ranked) > width:
+                head = ranked[: width - 1]
+                tail = ranked[width - 1 :]
+                weights = [p for p, _ in tail]
+                tail_mass = math.fsum(weights)
+                if tail_mass:
+                    sampled, reply = rng.choices(tail, weights=weights, k=1)[0]
+                    selected = [*head, (tail_mass, reply)]
+                    exact_mass = math.fsum(p for p, _ in head)
+                    observed = exact_mass + sampled
+                    mass = exact_mass + tail_mass
+            coverage = min(coverage, observed)
             value = 0.0
             for probability, child in selected:
                 if not probability:
