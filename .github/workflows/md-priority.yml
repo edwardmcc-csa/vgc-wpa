@@ -1,0 +1,34 @@
+name: Reg M-D mechanics
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  priority:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: pip install -e ".[dev,model]"
+      - run: npm ci && node build
+        working-directory: pokemon-showdown-md
+      - run: npm ci
+        working-directory: damage-calc-md/calc
+      - name: Require built simulators and run differential cases
+        run: |
+          test -f pokemon-showdown-md/dist/sim/dex.js
+          test -d damage-calc-md/calc/dist
+          python -m pytest tests/test_md_priority.py -v --tb=short
