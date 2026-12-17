@@ -90,7 +90,14 @@ def validate_capture(record: dict[str, Any]) -> None:
         _require(_text(evidence.get("ref")), "missing evidence reference")
         if event["kind"] == "hp":
             lo, hi = data.get("lower"), data.get("upper")
-            _require(_unit(lo) and _unit(hi) and lo <= hi, "invalid HP interval")
+            _require(
+                isinstance(lo, (int, float))
+                and isinstance(hi, (int, float))
+                and _unit(lo)
+                and _unit(hi)
+                and lo <= hi,
+                "invalid HP interval",
+            )
         if event["kind"] == "move":
             _require(_text(data.get("move")), "missing move")
         if "supersedes" in event:
