@@ -7,3 +7,7 @@ assert.equal(percent(.7),"70%");
 assert.equal(percent(null),"Unknown");
 assert.throws(()=>readGame('{"after":2}'));
 assert.throws(()=>readGame('[]'));
+
+const exported = {schema:"vgc-review-1",model:"v1",records:[row]};
+assert.deepEqual(readGame(JSON.stringify(exported)), [row]);
+assert.throws(()=>readGame(JSON.stringify({...exported, schema:"future"})));

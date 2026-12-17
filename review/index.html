@@ -17,13 +17,20 @@ strong{color:#94efd0;font-size:clamp(24px,6vw,40px)}pre{white-space:pre-wrap;fon
 <label>Import games · JSON or JSONL<input id="files" type="file" multiple></label>
 <p role="alert" id="error"></p>
 <details><summary>Team sheet</summary><input aria-label="Team text" id="team" type="file" accept=".txt"><pre id="sheet"></pre></details>
+<details>
+<summary>History on this device</summary>
+<p>Saving keeps all imported games in this browser until cleared. Team text is excluded. Use a private device.</p>
+<nav><button id="save" disabled>Save games</button><button id="clear">Clear saved games</button></nav>
+<p id="storage" role="status"></p>
+</details>
 <section id="panel" hidden>
 <label>Game<select id="game"></select></label>
 <label>Perspective<select id="side"></select></label>
+<label>Decision<select id="point"></select></label>
 <div aria-live="polite">
 <h2 id="turn"></h2><strong id="wp"></strong>
 <p id="parts"></p><p id="uncertainty"></p>
-<h3>Best alternative in the record</h3><pre id="best"></pre>
+<p id="regret"></p><h3>Best alternative in the record</h3><pre id="best"></pre>
 </div>
 <nav><button id="prev">Previous</button><button id="next">Next</button></nav>
 </section></main>

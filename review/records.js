@@ -1,7 +1,18 @@
 function readGame(text) {
   const source = text.trim();
-  const rows = source.startsWith("[") ? JSON.parse(source)
-    : source.split(/\r?\n/).filter(Boolean).map(line => JSON.parse(line));
+  let rows;
+  try {
+    const data = JSON.parse(source);
+    rows = Array.isArray(data) ? data : [data];
+  } catch {
+    rows = source.split(/\r?\n/).filter(Boolean).map(line => JSON.parse(line));
+  }
+  if (rows.length === 1 && rows[0]?.schema !== undefined) {
+    const doc = rows[0];
+    if (doc.schema !== "vgc-review-1" || !Array.isArray(doc.records) ||
+        typeof doc.model !== "string" || !doc.model.trim()) throw Error("Invalid export");
+    rows = doc.records;
+  }
   const probability = v => Number.isFinite(v) && v >= 0 && v <= 1;
   if (!rows.length || rows.some(r => !["p1","p2"].includes(r?.role)
       || !probability(r.before) || !probability(r.after))) {

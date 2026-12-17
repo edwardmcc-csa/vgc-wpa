@@ -1,4 +1,4 @@
-const { chromium } = require("playwright");
+const { chromium } = require("playwright-core");
 const assert = require("node:assert/strict");
 (async () => {
   const browser = await chromium.launch({ executablePath: process.env.CHROME || undefined });
@@ -13,6 +13,16 @@ const assert = require("node:assert/strict");
       assert.equal(await p.textContent("#turn"),"Turn 2");
       assert.equal(await p.textContent("#wp"),"70% → 60%");
       assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+      await p.selectOption("#point","0");
+      assert.equal(await p.textContent("#turn"),"Turn 1");
+      await p.locator("summary").last().click();
+      await p.click("#save");
+      await p.reload();
+      assert.equal(await p.textContent("#turn"),"Turn 1");
+      await p.locator("summary").last().click();
+      await p.click("#clear");
+      await p.reload();
+      assert(await p.isHidden("#panel"));
       await p.close();
     }
   } finally { await browser.close(); }
