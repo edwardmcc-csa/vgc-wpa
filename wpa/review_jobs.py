@@ -1,9 +1,14 @@
 """Local postgame review of existing attribution records. Caller owns the executor."""
 
+import argparse
+import re
+import threading
 from collections.abc import Sequence
 from concurrent.futures import Executor, Future
 from copy import deepcopy
 from dataclasses import dataclass
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from wpa import replay
 
@@ -47,3 +52,52 @@ def submit_review(
             if not 0 <= value <= 1:
                 raise ValueError(f"Invalid probability for {key}")
     return ReviewJob(model_version, executor.submit(_review, rows, role))
+
+
+_MODEL_LOCK = threading.Lock()
+
+
+def _analyse_local(
+    games: list[tuple[str, str, str]], role: str, hidden: bool, models: Path | None
+) -> dict:
+    # Attribution has process-global model state. Serialize threaded requests.
+    with _MODEL_LOCK, TemporaryDirectory() as folder:
+        options = argparse.Namespace(
+            out=Path(folder),
+            hidden=hidden,
+            fresh=True,
+            models=models,
+            dex_tables=None,
+            moves_dir=None,
+            workers=1,
+        )
+        (rows,) = replay.analyse(games, options)
+    if not replay.biggest(rows, role):
+        raise ValueError("No scored decisions for player")
+    return {**_review(rows, role), "records": rows}
+
+
+def submit_replay(
+    executor: Executor,
+    text: str,
+    player: str,
+    model_version: str,
+    *,
+    team: str | None = None,
+    models: Path | None = None,
+    hidden: bool = False,
+) -> ReviewJob:
+    """Prepare a completed local replay and queue the existing model analysis."""
+    if not player.strip() or not model_version.strip():
+        raise ValueError("Player and model version required")
+    tag, log = replay.from_text(text, "local.log")
+    if not isinstance(tag, str) or not re.fullmatch(r"[a-z0-9-]{1,160}", tag):
+        raise ValueError("Invalid replay ID")
+    if not any(line.startswith(("|win|", "|tie|")) for line in log.splitlines()):
+        raise ValueError("Expected a finished replay")
+    role = replay.side_of(log, player)
+    games, closed = replay.prepare(
+        [(tag, log, replay.format_for(tag, log))], player, team, hidden
+    )
+    future = executor.submit(_analyse_local, games, role, closed, models)
+    return ReviewJob(model_version, future)
