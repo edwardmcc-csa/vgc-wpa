@@ -794,3 +794,26 @@ def test_electro_shot_at_a_turns_start_in_rain_keeps_the_calculators_raise(
     rolls = rv._rolls(w, "p1", a, rv.move("electroshot"), ("p2", 0), False)
     least = min(d for _p, d in rolls) / rv.max_hp("p2", 0)
     assert abs(least - _lowest_roll(dex, calc, "raindance")) < 0.01
+
+
+@pytest.mark.parametrize("ability, charge", [("megasol", False), ("overgrow", True)])
+def test_solar_beam_in_rain(dex, moves, calc, ability, charge):
+    state = board()
+    state["p1"][0]["ability"] = ability
+    actions = {
+        "p1": (
+            Action(0, "move", move="solarbeam", target=("foe", 0)),
+            Action(1, "move", move="protect"),
+        ),
+        "p2": (
+            Action(0, "move", move="swordsdance"),
+            Action(1, "move", move="protect"),
+        ),
+    }
+    field = R.Field(weather="raindance", weather_left=3)
+    outcomes = resolver(dex, moves, calc).resolve(state, field, actions)
+    assert outcomes
+    for outcome in outcomes:
+        assert outcome.field.weather == "raindance"
+        assert (outcome.sides["p1"][0].get("charging") == "solarbeam") == charge
+        assert (outcome.sides["p2"][0]["hp_fraction"] == 1) == charge
