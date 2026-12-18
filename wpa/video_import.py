@@ -8,6 +8,8 @@ from collections.abc import Iterable, Iterator
 from pathlib import Path
 from typing import Any
 
+from wpa.capture_context import reconcile
+
 
 def messages(path: Path) -> Iterator[str]:
     """Sample the lower third twice per second, with bounded frame storage."""
@@ -49,7 +51,16 @@ def messages(path: Path) -> Iterator[str]:
             raise ValueError("Could not decode recording")
 
 
-def capture(frames: Iterable[str], game_id: str, regulation: str) -> dict[str, Any]:
+def capture(
+    frames: Iterable[str],
+    game_id: str,
+    regulation: str,
+    *,
+    season: str | None = None,
+    match_format: str | None = None,
+    preview: dict[str, Any] | None = None,
+    corrections: dict[str, str] | None = None,
+) -> dict[str, Any]:
     """Emit provisional events. Turn zero means the turn is unresolved."""
     if not game_id.strip() or not regulation.strip():
         raise ValueError("Game ID and regulation are required")
@@ -80,13 +91,18 @@ def capture(frames: Iterable[str], game_id: str, regulation: str) -> dict[str, A
         previous = line
     if not events:
         raise ValueError("No readable battle messages")
-    return {
+    record: dict[str, Any] = {
+        "platform": "champions",
+        "season": season,
+        "match_format": match_format,
         "version": 1,
         "game_id": game_id,
         "format": regulation,
         "source": "iphone",
         "events": events,
     }
+    reconcile(record, preview or {}, corrections or {})
+    return record
 
 
 if __name__ == "__main__":
@@ -94,5 +110,23 @@ if __name__ == "__main__":
     parser.add_argument("video", type=Path)
     parser.add_argument("game_id")
     parser.add_argument("regulation")
+    parser.add_argument("--season")
+    parser.add_argument("--match-format")
+    parser.add_argument(
+        "--roster", type=Path, help="JSON with preview and optional corrections"
+    )
     args = parser.parse_args()
-    print(json.dumps(capture(messages(args.video), args.game_id, args.regulation)))
+    roster = json.loads(args.roster.read_text(encoding="utf8")) if args.roster else {}
+    print(
+        json.dumps(
+            capture(
+                messages(args.video),
+                args.game_id,
+                args.regulation,
+                season=args.season,
+                match_format=args.match_format,
+                preview=roster.get("preview"),
+                corrections=roster.get("corrections"),
+            )
+        )
+    )

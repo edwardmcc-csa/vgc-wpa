@@ -227,6 +227,9 @@ def convert(log: str, game_id: str) -> dict[str, Any]:
         "game_id": game_id,
         "format": fmt,
         "source": "showdown",
+        "platform": "showdown",
+        "season": None,
+        "match_format": "bo3" if "bo3" in game_id.split("-")[0] else "bo1",
         "events": events,
     }
     validate_capture(capture)

@@ -43,11 +43,21 @@ def hdmi(index: int) -> Iterator[bytes]:
 
 
 class Session:
-    def __init__(self, game_id: str, regulation: str):
+    def __init__(
+        self,
+        game_id: str,
+        regulation: str,
+        *,
+        season: str | None = None,
+        match_format: str | None = None,
+    ):
         self.events: list[dict[str, Any]] = []
         self.record = {
             "version": 1,
             "source": "switch",
+            "platform": "champions",
+            "season": season,
+            "match_format": match_format,
             "game_id": game_id,
             "format": regulation,
             "events": self.events,
