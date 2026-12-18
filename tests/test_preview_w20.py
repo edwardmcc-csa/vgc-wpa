@@ -184,3 +184,15 @@ def test_a_fixed_team_preview_is_four_different_places():
     for bad in ("134", "1134", "1347", "abcd"):
         with pytest.raises(ValueError):
             fixed_pick(bad)
+
+
+def test_book_store_override_is_preserved():
+    from types import SimpleNamespace as NS
+
+    from wpa.book import Book, BookStore, Player, record_against
+
+    store = object.__new__(BookStore)
+    store.as_player = "practice"
+    record = {("a", "b"): [3, 1]}
+    store.book = Book({"practice": Player("Practice", 3, against=record)})
+    assert record_against(NS(hidden=store), "other") == record
