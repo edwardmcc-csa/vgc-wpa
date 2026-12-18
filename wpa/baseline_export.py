@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+from wpa.capture_context import require_showdown
 from wpa.ladder import DROPPED_IN_GAME
 from wpa.matches import LIMITS
 
@@ -20,6 +21,7 @@ def summarize(rows: list[dict[str, Any]]) -> dict[str, Any]:
     }
     drops = invalid = unavailable = late = stops = 0
     for row in rows:
+        require_showdown(row)
         drops += int(row.get("crashed") == DROPPED_IN_GAME)
         for error in row.get("errors") or []:
             if "[Invalid choice]" in error:
@@ -107,6 +109,7 @@ def main() -> None:
     rows = [json.loads(line) for line in raw.splitlines() if line.strip()]
     report = {
         "schema_version": 1,
+        "platform": "showdown",
         "format": args.format,
         "reporting_revision": args.revision,
         "source_sha256": hashlib.sha256(raw).hexdigest(),

@@ -30,6 +30,7 @@ import time
 from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 
+from wpa.capture_context import require_showdown
 from wpa.matches import LIMITS, summary
 
 REPO = Path(__file__).resolve().parents[1]
@@ -253,6 +254,8 @@ def next_number(folder: Path) -> int:
 def pilot_summary(rows: Sequence[Mapping]) -> str:
     """The local runs' summary (record, crashes, illegal choices, timeouts,
     the clock), then the rating and why the last run stopped, if it did."""
+    for row in rows:
+        require_showdown(row)
     drops = [r for r in rows if r.get("crashed") == DROPPED_IN_GAME]
     # a game lost to a drop is a game lost, not a crash (Week 21)
     counted = [{**r, "crashed": ""} if r in drops else r for r in rows]
@@ -341,6 +344,7 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--server", choices=["local", "showdown"], default="local")
     p.add_argument("--games", type=int, default=1, help="games to play this run")
     p.add_argument("--team", type=int, default=40, help="the pool's team, 1 to 40")
+    p.add_argument("--season", help="Optional Showdown ladder period")
     p.add_argument("--format", default="regmc", help="regmc or regmd")
     p.add_argument("--name", default=None, help="chasemunk on Showdown")
     p.add_argument("--password-file", type=Path, default=None)
@@ -622,6 +626,9 @@ async def _run(a) -> None:  # pragma: no cover - plays on a server
             decisions=[d for d in bot.records if d["battle"] == tag],
             crashed=crashed,
             team=a.team - 1,
+        )
+        row.update(
+            platform="showdown", format=a.format, season=a.season, match_format="bo1"
         )
         step = after_game(row, reconnects, most, played + 1 >= a.games)
         if step == "log in again":  # the connection dropped during the game

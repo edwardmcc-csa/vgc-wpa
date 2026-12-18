@@ -5,6 +5,7 @@ import json
 from collections import Counter
 from pathlib import Path
 
+from wpa.capture_context import require_showdown
 from wpa.showdown_events import public_lines
 
 
@@ -40,6 +41,7 @@ def main() -> None:
     seen = set()
     for line in (folder / "games.jsonl").read_text(encoding="utf8").splitlines():
         game = json.loads(line)
+        require_showdown(game)
         tag = game["tag"]
         if tag in seen or Path(tag).name != tag:
             raise ValueError("duplicate or invalid tag")
