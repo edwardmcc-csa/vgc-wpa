@@ -8,6 +8,7 @@ from difflib import SequenceMatcher
 from pathlib import Path
 
 from wpa.battle_events import MON, project_capture
+from wpa.hud import detect
 from wpa.ocr_score import score
 
 MOVE = re.compile(r"(.+?) used ([^!|]+)(!?)$", re.I)
@@ -173,7 +174,7 @@ def group(rows, windows):
     return groups
 
 
-def reconstruct(record, notes):
+def reconstruct(record, notes, *, auto_hud=False):
     """Use end-exclusive turn windows. Zero means no observed turn anchor."""
     if notes.get("game_id") != record["game_id"]:
         raise ValueError("HUD notes belong to a different game")
@@ -184,7 +185,22 @@ def reconstruct(record, notes):
             raise ValueError("Turn windows must be ordered and disjoint")
         last, end = turn, stop
     raw = project_capture(record)["events"]
-    events = group(observations(raw, notes), windows)
+    rows = observations(raw, notes)
+    anchors = []
+    inferred = False
+    if auto_hud:
+        samples = sorted(
+            (timestamp(e), e["id"], e["data"].get("text", ""))
+            for e in raw
+            if e["evidence"]["method"] == "ocr"
+        )
+        anchors, proposed, hp = detect(samples, rows, notes)
+        if not windows and not any(r.get("turn") for r in rows):
+            windows = proposed
+            inferred = bool(windows)
+        rows.extend(hp)
+        rows.sort(key=lambda r: r["ms"])
+    events = group(rows, windows)
     active, mons, field = {}, {}, {}
     prior_turn = 0
     for row in events:
@@ -242,8 +258,11 @@ def reconstruct(record, notes):
                 )
                 field[key] = dict(value=d["value"], expires=expires)
         row["state"] = deepcopy(dict(active=active, mons=mons, field=field))
+        if inferred and t:
+            row["turn_source"] = "decision_clock"
         row["needs_review"] = (
-            not t
+            inferred
+            or not t
             or row["source"] == "ocr"
             or (kind == "move" and (not actor or row.get("targets") is None))
         )
@@ -251,6 +270,8 @@ def reconstruct(record, notes):
     return dict(
         game_id=record["game_id"],
         events=events,
+        clock_anchors=anchors,
+        inferred_turns=inferred,
         missing_turns=sorted(set(range(1, max(turns, default=0) + 1)) - turns),
     )
 
@@ -288,6 +309,11 @@ if __name__ == "__main__":
     parser.add_argument("output", type=Path)
     parser.add_argument("--notes", type=Path)
     parser.add_argument("--labels", type=Path)
+    parser.add_argument(
+        "--auto-hud",
+        action="store_true",
+        help="Estimate turns and read repeated HP fractions",
+    )
     args = parser.parse_args()
     report = json.loads(args.report.read_text(encoding="utf-8-sig"))
     record = report.get("capture", report)
@@ -296,7 +322,25 @@ if __name__ == "__main__":
         if args.notes
         else {"game_id": record["game_id"]}
     )
-    result = reconstruct(record, notes)
+    result = reconstruct(record, notes, auto_hud=args.auto_hud)
+    if args.auto_hud:
+        print("Decision windows detected", len(result["clock_anchors"]))
+        print(
+            "Turn source",
+            "estimated from clock"
+            if result["inferred_turns"]
+            else "provided or unknown",
+        )
+        for event in result["events"]:
+            ms = event["ms"]
+            d = event["data"]
+            label = d.get("move", event["kind"])
+            if "current" in d and "maximum" in d:
+                label = f"HP {d['current']}/{d['maximum']}"
+            timecode = f"{ms // 60000}:{ms // 1000 % 60:02}"
+            print(
+                timecode, f"T{event['turn'] or '?'}", event.get("actor") or "?", label
+            )
     if args.labels:
         labels = json.loads(args.labels.read_text(encoding="utf-8-sig"))
         if labels["game_id"] != result["game_id"]:
