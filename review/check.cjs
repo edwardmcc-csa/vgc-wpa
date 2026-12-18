@@ -23,6 +23,18 @@ const assert = require("node:assert/strict");
       await p.click("#clear");
       await p.reload();
       assert(await p.isHidden("#panel"));
+      await p.click("#demo");
+      await p.selectOption("#point","1");
+      assert.match(await p.textContent("#events"), /Dragon Pulse → p2b: Sneasler/);
+      assert.match(await p.textContent("#warning"), /did not reproduce/);
+      assert.match(await p.textContent("#best"), /No alternative/);
+      await p.selectOption("#side","p2");
+      await p.selectOption("#point","1");
+      assert.equal(await p.textContent("#wp"),"44.6% → 22.6%");
+      await p.click("#next");
+      assert.match(await p.textContent("#events"), /Protect/);
+      assert.equal(await p.textContent("#warning"), "");
+      assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
       await p.close();
     }
   } finally { await browser.close(); }
