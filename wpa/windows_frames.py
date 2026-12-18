@@ -3,6 +3,7 @@
 import ctypes as c
 import os
 import uuid
+from collections.abc import Iterator
 from contextlib import ExitStack, contextmanager
 
 P = c.c_void_p
@@ -20,6 +21,8 @@ def check(hr):
 
 
 def invoke(obj, slot, *args):
+    if os.name != "nt":
+        raise OSError("Windows is required")
     # IUnknown vtable slots. Scalars are passed explicitly, other args by pointer.
     address = c.cast(obj, c.POINTER(c.POINTER(P)))[0][slot]
     types = [type(x) if isinstance(x, (U, P)) else P for x in args]
@@ -36,7 +39,7 @@ def crop_size(width, height):
 
 
 @contextmanager
-def reader(path):
+def reader(path) -> Iterator[tuple[c.c_void_p, c.c_uint32]]:
     if os.name != "nt":
         raise OSError("Windows is required")
     with ExitStack() as stack:
