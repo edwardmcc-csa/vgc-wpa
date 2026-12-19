@@ -50,6 +50,15 @@ OPPONENTS = {
     "before": "the engine with the earlier choice model and strength",
     # Week 20 (the PO, 12 Dec): Perish Trap as SilverGale24 played it
     "perish": "a scripted Perish Trap player",
+    # Issue 13: scripted players of the ladder's archetypes
+    "sun": "a scripted sun player",
+    "rain": "a scripted rain player",
+    "sand": "a scripted sand player",
+    "snow": "a scripted snow player",
+    "room": "a scripted Trick Room player",
+    "balance": "a scripted balance player",
+    "offense": "a scripted hyper offense player",
+    "setup": "a scripted setup (protect the queen) player",
 }
 LIMITS = {"preview": 90, "turn": 55, "replacement": 55, "pivot": 55}
 VS_CODE = {
@@ -61,6 +70,14 @@ VS_CODE = {
     "engine": 6,
     "before": 7,
     "perish": 8,
+    "sun": 9,
+    "rain": 10,
+    "sand": 11,
+    "snow": 12,
+    "room": 13,
+    "balance": 14,
+    "offense": 15,
+    "setup": 16,
 }
 
 
@@ -584,6 +601,10 @@ def _opponent(
         from wpa.perish_player import PerishPlayer
 
         return PerishPlayer(team=packed, seed=w, **kw)
+    from wpa.sparring_players import STYLES, SparringPlayer
+
+    if vs in STYLES:
+        return SparringPlayer(team=packed, seed=w, style=vs, **kw)
     tools = _tools()
     if vs == "typical":
         return O.TypicalBot(tools, packed, FMT, seed=w, **kw)
