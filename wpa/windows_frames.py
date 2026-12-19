@@ -113,7 +113,7 @@ def image(sample, bounds, stride):
         return frame.resize((1280, round((height - top) * 1280 / width)))
 
 
-def frames(path):
+def frames(path, *, full=False):
     """First available sample at each half-second boundary, with actual time."""
     next_ms = 0
     with reader(path) as (source, video):
@@ -132,7 +132,8 @@ def frames(path):
                     break
                 ms = stamp.value // 10000
                 if sample and ms >= next_ms:
-                    yield ms, image(sample, bounds, stride)
+                    crop = (0, 0, *bounds[2:]) if full else bounds
+                    yield ms, image(sample, crop, stride)
                     next_ms = (ms // 500 + 1) * 500
             finally:
                 if sample:
