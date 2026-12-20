@@ -26,6 +26,26 @@ Play one:
 `build\w21\w21_sparring_smoke.cmd` plays one game of each; `w21_sparring_trials.cmd`
 plays the rest.
 
+## Smoke run (19 Dec, one game each)
+
+Every player started, led and finished a game with no crash, illegal choice
+or timeout, and played its opening as written: Drought, Drizzle, Sand Stream
+and Snow Warning set their weather on turn 1; Raichu Fake Out with Farigiraf's
+Trick Room on turn 1, then Raichu swapped for Kingambit under the room;
+Whimsicott Tailwind on turn 1, Gholdengo and Regidrago spread moves after;
+Clefable Follow Me with Gholdengo Nasty Plot on turn 1. The bot won 7 of 8
+(lost to sand); one game each says nothing about strength.
+
+One correction came out of it: Audino (no damaging move) switched out at full
+health on turn 1, because "the strongest attack" found nothing and the first
+legal choice was a switch. A Pokemon with no damaging move now uses a support
+move (Helping Hand, a heal, the rest, then Protect).
+
+Seen and left as it is: our Mega Froslass's snow replaced the rain on turn 1
+and the rain player had no way to bring it back (Pelipper has no Rain Dance
+and no other setter was on the bench). A person might switch Pelipper out and
+in again; the rules do not.
+
 ## What this is not
 
 - **The teams are real strong-player teams, not the bot's own ladder

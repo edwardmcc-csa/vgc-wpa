@@ -445,3 +445,46 @@ def test_every_style_can_be_chosen_with_vs_and_has_its_own_code():
     for style in STYLES:
         assert style in OPPONENTS and style in VS_CODE
     assert len(set(VS_CODE.values())) == len(VS_CODE)
+
+
+# ---- a Pokemon with no attacking move (smoke run, 19 Dec: Audino, at full
+# health, switched out on turn 1 because "the strongest attack" found nothing
+# and the first legal choice was a switch) ----------------------------------
+
+
+@pytest.mark.parametrize("style", sorted(STYLES))
+def test_a_pokemon_with_no_attack_uses_a_support_move_not_a_switch(style):
+    audino = mon(
+        "audino", {"encore", "lifedew", "protect", "trickroom"}, attacks=frozenset()
+    )
+    v = view(audino, mon("b", {"tackle"}), field=Field(room=True))
+    a, _ = plan(style, v)
+    assert a, style
+    assert all(i[0] != "switch" for i in a), (style, a)
+    moves = [i[1] for i in a if i[0] == "move"]
+    assert moves and moves[0] == "lifedew", (style, a)  # a heal before Encore
+    assert "trickroom" not in moves  # it would end the room
+    assert ("protect",) in a and a.index(("protect",)) > a.index(("move", "lifedew"))
+
+
+def test_helping_hand_comes_first_for_a_support_pokemon():
+    v = view(
+        mon("a", {"helpinghand", "lifedew", "protect"}, attacks=frozenset()),
+        mon("b", {"tackle"}),
+    )
+    a, _ = plan("balance", v)
+    assert a[0] == ("move", "helpinghand")
+
+
+def test_no_protect_twice_in_a_row_for_a_support_pokemon():
+    v = view(
+        mon("a", {"protect"}, attacks=frozenset(), protected_last=True),
+        mon("b", {"tackle"}),
+    )
+    a, _ = plan("balance", v)
+    assert ("protect",) not in a
+
+
+def test_unknown_attacks_still_end_in_an_attack():
+    a, _ = plan("balance", view(mon("a", {"tackle"}), None))
+    assert a[-1] == ("attack", False)

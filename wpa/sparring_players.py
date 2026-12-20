@@ -77,6 +77,35 @@ HEALTHY = 0.5  # a bench Pokemon this healthy may come in; a setup attacker
 FAST = 90  # base Speed from which a Pokemon is "fast" under Trick Room
 SLOWER_BY = 40  # a bench Pokemon this much slower is worth the swap
 BOOSTED = 2  # attacking stages a setup attacker wants before it attacks
+PROTECTS = frozenset(
+    {
+        "protect",
+        "detect",
+        "spikyshield",
+        "kingsshield",
+        "banefulbunker",
+        "silktrap",
+        "burningbulwark",
+        "obstruct",
+    }
+)
+HEALS = (
+    "lifedew",
+    "junglehealing",
+    "healpulse",
+    "pollenpuff",
+    "recover",
+    "roost",
+    "softboiled",
+    "slackoff",
+    "milkdrink",
+    "moonlight",
+    "synthesis",
+    "morningsun",
+    "shoreup",
+    "strengthsap",
+    "wish",
+)
 
 
 @dataclass(frozen=True)
@@ -116,6 +145,7 @@ class Ours:
     speed: int = 0  # base Speed
     boost: int = 0  # attacking stages above 0 (Attack and Sp. Atk added)
     spreads: frozenset[str] = frozenset()  # moves that hit both foes
+    attacks: frozenset[str] | None = None  # its damaging moves; None: not known
 
 
 @dataclass(frozen=True)
@@ -304,6 +334,27 @@ def _setup(st: Style, v: View, p: int, m: Ours) -> list[Intent]:
     return _first_turn(m, v)
 
 
+def _support(v: View, m: Ours, have: list[Intent]) -> list[Intent]:
+    """Smoke run, 19 Dec: a Pokemon with no damaging move (Audino) has no
+    "strongest attack", so the first legal choice, a switch, was played at
+    full health. It uses a support move instead: Helping Hand, then a heal,
+    then the rest in name order (not Trick Room or Tailwind while they run),
+    then Protect (not twice in a row)."""
+    done = {i[1] for i in have if i[0] == "move"}
+    skip = set(PROTECTS) | done
+    if v.field.room:
+        skip.add("trickroom")
+    if v.field.tailwind:
+        skip.add("tailwind")
+    left = [x for x in m.moves if x not in skip]
+    first = [x for x in ("helpinghand", *HEALS) if x in left]
+    out: list[Intent] = [("move", x) for x in first]
+    out += [("move", x) for x in sorted(left) if x not in first]
+    if m.moves & PROTECTS and not m.protected_last:
+        out.append(("protect",))
+    return out
+
+
 _RULES = {
     "weather": _weather,
     "room": _room,
@@ -326,6 +377,8 @@ def plan(style: str, v: View) -> tuple[list[Intent], list[Intent]]:
         if m is None:
             continue
         out[p].extend(_RULES[st.kind](st, v, p, m))
+        if m.attacks is not None and not m.attacks:
+            out[p].extend(_support(v, m, out[p]))
         out[p].append(("attack", m.can_mega))
     return out
 
@@ -435,6 +488,9 @@ def view_of(battle) -> View:  # pragma: no cover - poke_env's objects
                 int(mon.base_stats["spe"]),
                 sum(max(0, mon.boosts.get(k, 0)) for k in ("atk", "spa")),
                 frozenset(i for i, mv in moves.items() if _is_spread(mv)),
+                attacks=frozenset(
+                    i for i, mv in moves.items() if mv.category.name != "STATUS"
+                ),
             )
         )
     foes: list[Foe | None] = []
@@ -482,6 +538,10 @@ def _orders(battle, place: int, intent: Intent) -> list:  # pragma: no cover
 
     valid = battle.valid_orders[place]
     kind = intent[0]
+    if kind == "protect":
+        return [
+            o for o in valid if isinstance(o.order, Move) and o.order.id in PROTECTS
+        ]
     if kind == "move":
         return [
             o for o in valid if isinstance(o.order, Move) and o.order.id == intent[1]
