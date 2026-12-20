@@ -32,6 +32,7 @@ from __future__ import annotations
 import random
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from typing import Protocol
 
 # --------------------------------------------------------------------------
 # What each kind of player knows how to do
@@ -112,6 +113,41 @@ HEALS = (
 class Style:
     kind: str  # weather, room, balance, offense, setup
     weather: str = ""
+
+
+@dataclass(frozen=True)
+class Mix:
+    """How often people of the archetype play each part of the plan, so the
+    sparring player is not the same every game (fidelity run, 19 Dec: Reg M-D
+    ladder sides rated 1100+ of each archetype, train and validation games;
+    `sparring_fidelity.py`). The scripted players had never Protected and had
+    always opened the same way; people Protect in 12-20% of their choices,
+    lead the weather setter in 25-49% of games and play the plan's turn-1 move
+    in 4-68%."""
+
+    lead: float = 1.0  # weather: the setter leads
+    key: float = 1.0  # the plan's own move on a Pokemon's first turn
+    setup: float = 1.0  # setup: the setup move on its first turn
+    fakeout: float = 1.0  # Fake Out on a Pokemon's first turn
+    protect: float = 0.0  # Protect, each choice it can (people's share x 1.3:
+    #                       not every Pokemon has it, nor every turn)
+    spread: float = 1.0  # offense: a spread move before the strongest attack
+
+
+MIX = {
+    "sun": Mix(lead=0.34, key=0.65, fakeout=0.55, protect=0.20),
+    "rain": Mix(lead=0.25, key=0.99, fakeout=0.36, protect=0.22),
+    "sand": Mix(lead=0.29, key=1.0, fakeout=0.41, protect=0.22),
+    "snow": Mix(lead=0.49, key=0.81, fakeout=0.54, protect=0.18),
+    "room": Mix(key=0.41, fakeout=0.46, protect=0.18),
+    "balance": Mix(fakeout=0.51, protect=0.16),
+    "offense": Mix(key=0.25, fakeout=0.94, protect=0.26, spread=0.22),
+    "setup": Mix(key=0.04, setup=0.48, fakeout=0.46, protect=0.16),
+}
+
+
+class Dice(Protocol):
+    def random(self) -> float: ...
 
 
 STYLES = {
@@ -228,15 +264,38 @@ def _bench(st: Style, v: View) -> list[Spare]:
     return sp
 
 
-def _first_turn(m: Ours, v: View) -> list[Intent]:
-    if m.first_turn and "fakeout" in m.moves:
+class _Roll:
+    """Whether to play a part of the plan this time: always with no dice,
+    otherwise as often as people do (`MIX`)."""
+
+    def __init__(self, style: str, dice: Dice | None) -> None:
+        self.mix, self.dice = MIX[style], dice
+
+    def __call__(self, q: float) -> bool:
+        return self.dice is None or self.dice.random() < q
+
+    def first(self, m: Ours, q: float) -> bool:
+        """A plan move on a Pokemon's first turn is mixed; later, it is played."""
+        return not m.first_turn or self(q)
+
+    def protect(self, m: Ours) -> bool:
+        return (
+            self.dice is not None
+            and bool(m.moves & PROTECTS)
+            and not m.protected_last
+            and self.dice.random() < self.mix.protect
+        )
+
+
+def _first_turn(m: Ours, v: View, roll: _Roll) -> list[Intent]:
+    if m.first_turn and "fakeout" in m.moves and roll(roll.mix.fakeout):
         t = _threat(v.foes, fake_out=True)
         if t is not None:
             return [("fakeout", t)]
     return []
 
 
-def _weather(st: Style, v: View, p: int, m: Ours) -> list[Intent]:
+def _weather(st: Style, v: View, p: int, m: Ours, roll: _Roll) -> list[Intent]:
     out: list[Intent] = []
     w = st.weather
     if v.field.weather != w:
@@ -246,7 +305,7 @@ def _weather(st: Style, v: View, p: int, m: Ours) -> list[Intent]:
             if x is not None and _weather_move(x.moves, w)
         ]
         if with_move:
-            if p == with_move[0]:
+            if p == with_move[0] and roll.first(m, roll.mix.key):
                 out.append(("move", _weather_move(m.moves, w)))
         elif any(_sets(s.ability, w) or _weather_move(s.moves, w) for s in v.spares):
             # a bench setter comes in for the one that is not a setter itself
@@ -258,26 +317,26 @@ def _weather(st: Style, v: View, p: int, m: Ours) -> list[Intent]:
             live = [q for q, x in enumerate(v.ours) if x is not None]
             if p == (plain or live)[0]:
                 out.extend(("switch", s.species) for s in _bench(st, v))
-    return out + _first_turn(m, v)
+    return out + _first_turn(m, v, roll)
 
 
-def _room(st: Style, v: View, p: int, m: Ours) -> list[Intent]:
+def _room(st: Style, v: View, p: int, m: Ours, roll: _Roll) -> list[Intent]:
     live = [q for q, x in enumerate(v.ours) if x is not None]
     if not v.field.room:
         users = [q for q in live if "trickroom" in v.ours[q].moves]  # type: ignore[union-attr]
         if users:
             setter = min(users, key=lambda q: (v.ours[q].speed, q))  # type: ignore[union-attr]
             if p == setter:
-                return [("move", "trickroom")]
-            out = _first_turn(m, v)
+                return [("move", "trickroom")] if roll.first(m, roll.mix.key) else []
+            out = _first_turn(m, v, roll)
             red = next((r for r in REDIRECTS if r in m.moves), None)
             return out + ([("move", red)] if red else [])
         if any("trickroom" in s.moves for s in v.spares):
             slowest_last = max(live, key=lambda q: (v.ours[q].speed, -q))  # type: ignore[union-attr]
             if p == slowest_last:  # the fastest on the field makes way
                 return [("switch", s.species) for s in _bench(st, v)]
-        return _first_turn(m, v)
-    out = _first_turn(m, v)
+        return _first_turn(m, v, roll)
+    out = _first_turn(m, v, roll)
     if m.speed >= FAST:
         slow = [
             s
@@ -288,8 +347,8 @@ def _room(st: Style, v: View, p: int, m: Ours) -> list[Intent]:
     return out
 
 
-def _balance(st: Style, v: View, p: int, m: Ours) -> list[Intent]:
-    out = _first_turn(m, v)
+def _balance(st: Style, v: View, p: int, m: Ours, roll: _Roll) -> list[Intent]:
+    out = _first_turn(m, v, roll)
     if m.hp >= HURT:
         return out
     ok = [s for s in _bench(st, v) if s.hp >= HEALTHY]
@@ -301,21 +360,25 @@ def _balance(st: Style, v: View, p: int, m: Ours) -> list[Intent]:
     return out + [("switch", s.species) for s in ok]
 
 
-def _offense(st: Style, v: View, p: int, m: Ours) -> list[Intent]:
+def _offense(st: Style, v: View, p: int, m: Ours, roll: _Roll) -> list[Intent]:
     out: list[Intent] = []
     if not v.field.tailwind:
         users = [
             q for q, x in enumerate(v.ours) if x is not None and "tailwind" in x.moves
         ]
-        if users and p == users[0]:
+        if users and p == users[0] and roll.first(m, roll.mix.key):
             out.append(("move", "tailwind"))
-    out += _first_turn(m, v)
-    if m.spreads & m.moves and all(f is not None for f in v.foes):
+    out += _first_turn(m, v, roll)
+    if (
+        m.spreads & m.moves
+        and all(f is not None for f in v.foes)
+        and roll(roll.mix.spread)
+    ):
         out.append(("spread", m.can_mega))
     return out
 
 
-def _setup(st: Style, v: View, p: int, m: Ours) -> list[Intent]:
+def _setup(st: Style, v: View, p: int, m: Ours, roll: _Roll) -> list[Intent]:
     partner = v.ours[1 - p]
 
     def wants_setup(x: Ours | None) -> bool:
@@ -327,11 +390,11 @@ def _setup(st: Style, v: View, p: int, m: Ours) -> list[Intent]:
         )
 
     red = next((r for r in REDIRECTS if r in m.moves), None)
-    if red and wants_setup(partner):
+    if red and wants_setup(partner) and roll.first(m, roll.mix.key):
         return [("move", red)]
-    if wants_setup(m):
+    if wants_setup(m) and roll.first(m, roll.mix.setup):
         return [("move", sorted(m.moves & SETUP_MOVES)[0])]
-    return _first_turn(m, v)
+    return _first_turn(m, v, roll)
 
 
 def _support(v: View, m: Ours, have: list[Intent]) -> list[Intent]:
@@ -364,9 +427,14 @@ _RULES = {
 }
 
 
-def plan(style: str, v: View) -> tuple[list[Intent], list[Intent]]:
-    """Each place's intents, best first (an empty list for an empty place)."""
+def plan(
+    style: str, v: View, dice: Dice | None = None
+) -> tuple[list[Intent], list[Intent]]:
+    """Each place's intents, best first (an empty list for an empty place).
+    With `dice` (a random.Random), the plan is mixed as people mix it (`MIX`);
+    without, it is the same every time."""
     st = STYLES[style]
+    roll = _Roll(style, dice)
     out: tuple[list[Intent], list[Intent]] = ([], [])
     if any(v.forced):
         for p in (0, 1):
@@ -376,7 +444,9 @@ def plan(style: str, v: View) -> tuple[list[Intent], list[Intent]]:
     for p, m in enumerate(v.ours):
         if m is None:
             continue
-        out[p].extend(_RULES[st.kind](st, v, p, m))
+        if roll.protect(m):
+            out[p].append(("protect",))
+        out[p].extend(_RULES[st.kind](st, v, p, m, roll))
         if m.attacks is not None and not m.attacks:
             out[p].extend(_support(v, m, out[p]))
         out[p].append(("attack", m.can_mega))
@@ -391,10 +461,12 @@ def plan(style: str, v: View) -> tuple[list[Intent], list[Intent]]:
 Sheet = tuple[str, frozenset[str], str, int, int]
 
 
-def preview_order(style: str, team: Sequence[Sheet]) -> str:
+def preview_order(style: str, team: Sequence[Sheet], dice: Dice | None = None) -> str:
     """Team preview from the team in its order: the four to bring, the first
     two leading. Each kind leads what its plan needs on turn 1 and brings the
-    rest in team order (Trick Room: the slowest)."""
+    rest in team order (Trick Room: the slowest). With `dice`, a weather
+    setter leads as often as people lead it (`MIX`); otherwise it is brought
+    third, behind the two hardest hitters."""
     st = STYLES[style]
     picked: list[int] = []
 
@@ -417,9 +489,13 @@ def preview_order(style: str, team: Sequence[Sheet]) -> str:
             lambda t: _sets(t[2], st.weather)
             or _weather_move(t[1], st.weather) is not None
         )
+        setter = bool(picked)
         take(anything, hardest)
         if len(picked) < 2:
             take(anything, hardest)
+        if setter and dice is not None and dice.random() >= MIX[style].lead:
+            take(anything, hardest)
+            picked[:] = picked[1:3] + picked[:1] + picked[3:]
     elif st.kind == "room":
         take(lambda t: "trickroom" in t[1])
         take(lambda t: bool(t[1] & {"fakeout", *REDIRECTS}))
@@ -561,7 +637,7 @@ def _orders(battle, place: int, intent: Intent) -> list:  # pragma: no cover
     return basic(battle, place, intent)
 
 
-def sparring_order(style: str, battle):  # pragma: no cover - poke_env
+def sparring_order(style: str, battle, dice: Dice | None = None):  # pragma: no cover
     """The player's choice: each place's intents in turn, the first pair
     Showdown allows."""
     from poke_env.player.battle_order import DoubleBattleOrder
@@ -572,7 +648,7 @@ def sparring_order(style: str, battle):  # pragma: no cover - poke_env
     legal = legal_orders(battle)
     if not legal:
         return DoubleBattleOrder()
-    a, b = plan(style, view_of(battle))
+    a, b = plan(style, view_of(battle), dice)
     firsts = [o for i in a for o in _orders(battle, 0, i)]
     seconds = [o for i in b for o in _orders(battle, 1, i)]
     return pick(legal, firsts, seconds)
@@ -595,7 +671,7 @@ class SparringPlayer(_player()):  # type: ignore[misc]  # pragma: no cover
         self.rng = random.Random(seed)
 
     def choose_move(self, battle):
-        return sparring_order(self.style, battle)
+        return sparring_order(self.style, battle, self.rng)
 
     def teampreview(self, battle) -> str:
         mons = list(battle.team.values())
@@ -611,6 +687,7 @@ class SparringPlayer(_player()):  # type: ignore[misc]  # pragma: no cover
                 )
                 for m in mons
             ],
+            self.rng,
         )
         for c in order.split()[1]:  # poke_env's mark for the four brought
             mons[int(c) - 1]._selected_in_teampreview = True

@@ -488,3 +488,99 @@ def test_no_protect_twice_in_a_row_for_a_support_pokemon():
 def test_unknown_attacks_still_end_in_an_attack():
     a, _ = plan("balance", view(mon("a", {"tackle"}), None))
     assert a[-1] == ("attack", False)
+
+
+# ---- mixing the plan as people do (fidelity run, 19 Dec: people of every
+# archetype Protect in 12-20% of their choices, lead the weather setter in
+# 25-49% of games and play the turn-1 move of the plan in 4-68%; the scripted
+# players never Protected and always opened the same way) -------------------
+
+
+class Dice:
+    """A stand-in for random.Random that always rolls the same number."""
+
+    def __init__(self, x: float) -> None:
+        self.x = x
+
+    def random(self) -> float:
+        return self.x
+
+
+HIGH, LOW = Dice(0.99), Dice(0.0)
+
+
+def test_every_style_has_people_rates():
+    from wpa.sparring_players import MIX
+
+    assert sorted(MIX) == sorted(STYLES)
+    for mix in MIX.values():
+        for q in (mix.lead, mix.key, mix.setup, mix.fakeout, mix.protect, mix.spread):
+            assert 0.0 <= q <= 1.0
+
+
+def test_with_no_dice_the_plan_is_the_same_every_time():
+    v = view(mon("a", {"trickroom", "protect"}, first_turn=True), None)
+    assert plan("room", v) == plan("room", v, None)
+    assert first(plan("room", v)[0]) == ("move", "trickroom")
+
+
+def test_a_high_roll_skips_the_first_turn_move_and_fake_out():
+    v = view(
+        mon("setter", {"trickroom", "tackle"}, first_turn=True),
+        mon("fo", {"fakeout", "tackle"}, first_turn=True),
+    )
+    a, b = plan("room", v, HIGH)
+    assert ("move", "trickroom") not in a
+    assert all(i[0] != "fakeout" for i in b)
+
+
+def test_after_its_first_turn_the_plan_move_is_always_played():
+    v = view(mon("setter", {"trickroom", "tackle"}), None)
+    a, _ = plan("room", v, HIGH)
+    assert first(a) == ("move", "trickroom")
+
+
+def test_a_low_roll_protects_first():
+    v = view(mon("a", {"protect", "tackle"}), mon("b", {"tackle"}))
+    a, b = plan("balance", v, LOW)
+    assert first(a) == ("protect",)
+    assert ("protect",) not in b  # it has no Protect
+
+
+def test_no_protect_twice_in_a_row_even_on_a_low_roll():
+    v = view(mon("a", {"protect", "tackle"}, protected_last=True), None)
+    a, _ = plan("offense", v, LOW)
+    assert ("protect",) not in a
+
+
+def test_offense_spread_move_only_on_a_low_roll():
+    v = view(
+        mon("a", {"heatwave", "tackle"}, spreads=frozenset({"heatwave"})),
+        mon("b", {"tackle"}),
+    )
+    assert ("spread", False) not in plan("offense", v, HIGH)[0]
+    a, _ = plan("offense", v, Dice(0.1))  # under the spread rate, over Protect's
+    assert first(a) == ("spread", False)
+
+
+def test_setup_mixes_the_redirect_and_the_setup_move_on_their_first_turn():
+    v = view(
+        mon("redir", {"followme", "tackle"}, first_turn=True),
+        mon("queen", {"nastyplot", "tackle"}, first_turn=True),
+    )
+    a, b = plan("setup", v, HIGH)
+    assert ("move", "followme") not in a
+    assert ("move", "nastyplot") not in b
+
+
+def test_weather_preview_leads_two_hitters_on_a_high_roll():
+    team = [
+        ("tank", frozenset({"tackle"}), "", 50, 80),
+        ("sweeper", frozenset({"tackle"}), "", 100, 140),
+        ("setter", frozenset({"tackle"}), "drought", 60, 90),
+        ("other", frozenset({"tackle"}), "", 70, 100),
+    ]
+    got = preview_order("sun", team, HIGH).removeprefix("/team ")
+    assert got[:2] == "24"  # the two hardest hitters lead
+    assert "3" in got  # the setter is still brought
+    assert preview_order("sun", team, LOW).startswith("/team 32")

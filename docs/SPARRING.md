@@ -12,8 +12,17 @@ tests are not run against one kind of opponent. Perish Trap is the Week 20
 | `snow` | snow | Ninetales-Alola, Rillaboom, Heatran, Latias, Greninja-Bond, Sneasler | same |
 | `room` | Trick Room | Farigiraf, Raichu, Kingambit, Sylveon, Arcanine-Hisui, Staraptor | room up when down, never re-used while up; Fake Out or redirect partner; fast Pokemon swap for slow bench ones |
 | `balance` | balance | Incineroar, Audino, Regice, Registeel, Glimmora, Absol | Fake Out; a hurt Pokemon pivots or leaves (Intimidate first) |
-| `offense` | hyper offense | Whimsicott, Gholdengo, Regidrago, Basculegion, Glimmora, Sneasler | Tailwind, Fake Out, spread moves; never Protects or switches unless forced |
+| `offense` | hyper offense | Whimsicott, Gholdengo, Regidrago, Basculegion, Glimmora, Sneasler | Tailwind, Fake Out, spread moves; no switch unless forced |
 | `setup` | protect the queen | Clefable, Gholdengo, Raichu, Regidrago, Registeel, Rillaboom | Follow Me / Rage Powder covers Nasty Plot until +2, then both attack |
+
+**Mixed as people mix it.** In a game each player rolls its own dice
+(`MIX` in `wpa/sparring_players.py`): it Protects, leads its weather setter,
+and plays its plan's turn-1 move (the weather move, Trick Room, Tailwind,
+Follow Me, the setup move, Fake Out) about as often as Reg M-D ladder players
+of its archetype did in the fidelity run below. Before this, the players never
+Protected and always opened the same way, which people never do: a sparring
+partner that always opens the same way is easy to beat and flatters the bot.
+Without dice (`plan(style, view)`), the plan is the same every time.
 
 Make the pool files (one per style, the bot's team 5 first, the partner's second):
 
@@ -64,6 +73,13 @@ people's interval is "like people", one whose interval does not overlap is
 "Like people" here means like ladder players of that archetype in these
 measures, not like elite players and not in the choices the measures miss
 (targets, timing, predictions).
+
+First run, 19 Dec (people 1100+; scripted: the one-game smoke run, too few to
+judge): people Protect in 12-20% of their choices (scripted 0%), lead the
+weather setter in 25-49% of games (scripted always), play Trick Room on turn 1
+in 41% of room games where a lead has it, Tailwind in 25-28%, Fake Out in
+36-54% (scripted always), and put rain back after it is replaced in 47% (the
+scripted rain player cannot). These rates are what `MIX` now uses.
 
 ## What this is not
 
