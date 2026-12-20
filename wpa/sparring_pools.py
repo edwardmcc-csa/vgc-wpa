@@ -102,7 +102,7 @@ def build(pool_path: Path, out: Path) -> dict[str, Path]:
 
 
 def main() -> None:  # pragma: no cover - the command line
-    p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    p = argparse.ArgumentParser(description=(__doc__ or "").split("\n\n")[0])
     p.add_argument("--pool", default="reports/bot/pool_regmd.json")
     p.add_argument("--out", default="reports/bot")
     a = p.parse_args()
