@@ -46,6 +46,25 @@ and the rain player had no way to bring it back (Pelipper has no Rain Dance
 and no other setter was on the bench). A person might switch Pelipper out and
 in again; the rules do not.
 
+## Do they play like people? (`wpa/sparring_fidelity.py`)
+
+The check the issue asks for. People: Reg M-D ladder sides rated 1100+ whose
+team `playstyles.team_tags` puts in the archetype (train and validation games;
+the test split stays closed; above 1300 most archetypes have too few games).
+For each, what it chose: Fake Out, the weather, Trick Room, Tailwind, Follow Me
+or a setup move on turn 1 when its leads could; the weather put back after it
+was replaced; Trick Room used while its own room was up; and how often it
+Protected, switched out, used other status moves or spread moves. Each rate
+has a 95% interval counting each game as one draw; a scripted rate inside the
+people's interval is "like people", one whose interval does not overlap is
+"differs".
+
+    python -m wpa.sparring_fidelity --scripted battle_logs_bot\sparring_w21 --out reports\sparring_w21\fidelity.txt
+
+"Like people" here means like ladder players of that archetype in these
+measures, not like elite players and not in the choices the measures miss
+(targets, timing, predictions).
+
 ## What this is not
 
 - **The teams are real strong-player teams, not the bot's own ladder
@@ -55,8 +74,7 @@ in again; the rules do not.
   not the game (no reading of their own speed tiers, no predicting Protect, no
   Tera or item play beyond what the engine's damage estimate sees). The issue
   and gate 5 of `COMPETITIVE-BENCHMARK.md` ask for the behaviour to be checked
-  against independent human games of each archetype; that check is not built.
-  Until it is, a result against these players is a result against these
-  players.
+  against independent human games of each archetype: `sparring_fidelity`
+  does it against ladder players (above), not elite ones.
 - The poke_env side (`view_of`, `_orders`, `SparringPlayer`) has no unit test;
   it needs a server. The smoke script plays a game of each first.
