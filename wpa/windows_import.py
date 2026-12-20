@@ -13,14 +13,14 @@ from wpa.video_import import capture
 from wpa.windows_frames import frames
 
 
-def messages(path):
+def messages(path, *, samples=frames):
     script = Path(__file__).with_name("windows_ocr.ps1").read_text(encoding="utf8")
     command = ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script]
     with subprocess.Popen(
         command, stdin=subprocess.PIPE, stdout=subprocess.PIPE
     ) as proc:
         assert proc.stdin and proc.stdout
-        with closing(frames(path)) as samples:
+        with closing(samples(path)) as samples:
             for ms, image in samples:
                 buffer = io.BytesIO()
                 image.save(buffer, format="PNG", compress_level=1)
