@@ -56,7 +56,7 @@ if (typeof document!=="undefined") {
   function open(input,index=0) {
     session=load(input);
     rows=project(session);
-    el("moment").replaceChildren(...rows.map((e,i)=>new Option(stamp(e.ms)+" � T"+(e.turn||"?")+" � "+(e.data.move||e.kind),i)));
+    el("moment").replaceChildren(...rows.map((e,i)=>new Option(stamp(e.ms)+" · T"+(e.turn||"?")+" · "+(e.data.move||e.kind),i)));
     el("moment").selectedIndex=index;
     el("panel").hidden=false;
     el("msg").textContent=session.history.length+" corrections. Export to keep changes.";
@@ -71,15 +71,15 @@ if (typeof document!=="undefined") {
     el("targets").value=e.targets?.join(", ")||"";
     el("move").disabled=el("targets").disabled=e.kind!=="move";
     const who=e.actor||(!e.dirty && d.actor_text)||"Unknown";
-    el("play").textContent=e.kind==="move" ? [d.phase||"Announced",who,d.move||"Unknown move","",e.targets?.join(", ")||"Target unknown"].join(" ") : who+" � "+e.kind+" � "+(d.text||d.status||d.value||"");
+    el("play").textContent=e.kind==="move" ? [d.phase||"Announced",who,d.move||"Unknown move","→",e.targets?.join(", ")||"Target unknown"].join(" ") : who+" · "+e.kind+" · "+(d.text||d.status||d.value||"");
     const original=session.original;
     const hints=(original.target_hints||[]).filter(h=>h.ms===e.ms);
-    el("hint").textContent=e.dirty?"":hints.map(h=>"Possible target � "+(h.target_text||h.positions.join(", "))).join(" / ");
-    const state=Object.entries(e.known).map(([slot,m])=>slot+" "+(m.hp?m.hp.map(h=>Math.round(100*h)).join("-")+"%":"")+" "+(m.status||""));
-    for (const r of original.opponent_hp||[]) if (Math.abs(e.ms-r.ms)<=2000) state.push("Nearby reading � "+r.position+" "+r.data.percent+"%");
-    el("state").textContent=state.join(" � ")||"No confirmed slot readings.";
+    el("hint").textContent=e.dirty?"":hints.map(h=>"Possible target · "+(h.target_text||h.positions.join(", "))).join(" / ");
+    const state=Object.entries(e.known).map(([slot,m])=>slot+" "+(m.hp?m.hp.map(h=>Math.round(100*h)).join("–")+"%":"")+" "+(m.status||""));
+    for (const r of original.opponent_hp||[]) if (Math.abs(e.ms-r.ms)<=2000) state.push("Nearby reading · "+r.position+" "+r.data.percent+"%");
+    el("state").textContent=state.join(" · ")||"No confirmed slot readings.";
     const lines=e.dirty?[]:(d.alternatives||[]).filter(a=>a.legal===true);
-    el("lines").textContent=lines.map(a=>a.move+" � "+(a.reply||"Opponent reply unknown")).join(" / ")||"No verified alternative supplied.";
+    el("lines").textContent=lines.map(a=>a.move+" · "+(a.reply||"Opponent reply unknown")).join(" / ")||"No verified alternative supplied.";
     el("uncertain").textContent=(e.dirty?"Earlier analysis invalidated. ":"")+(e.turn_source==="decision_clock"?"Turn estimated from the clock. ":"")+"Win estimate withheld. This view cannot verify mechanics or simulate a corrected play.";
     el("audit").textContent=JSON.stringify({raw:events(session)[i],history:session.history.filter(h=>h.index===i)},null,2);
   }
