@@ -209,3 +209,37 @@ def test_compare_lists_each_metric_with_a_verdict():
     row = next(r for r in rows if r[0] == "protect")
     assert row[3] == "differs"
     assert [r[0] for r in rows] == [m for m in METRICS]
+
+
+# ---- games downloaded after the corpus (wpa.fetch_replays, 20 Dec): every
+# one is independent of the models and of the corpus splits ------------------
+
+
+def test_fresh_games_are_read_from_the_downloads_and_skip_the_corpus(tmp_path):
+    import json
+
+    from wpa.sparring_fidelity import fresh_games
+
+    lines = [
+        {"id": "gen9championsvgc2026regmdbo3-1", "uploadtime": 2, "log": "a"},
+        {"id": "gen9championsvgc2026regmdbo3-2", "uploadtime": 1, "log": "b"},
+    ]
+    (tmp_path / "logs_gen9championsvgc2026regmdbo3.jsonl").write_text(
+        "".join(json.dumps(x) + "\n" for x in lines) + '{"id": "cut',  # a cut line
+        encoding="utf-8",
+    )
+    (tmp_path / "logs_gen9championsvgc2026regmd.jsonl").write_text(
+        json.dumps({"id": "gen9championsvgc2026regmd-3", "log": "c"}) + "\n",
+        encoding="utf-8",
+    )
+    got = fresh_games(tmp_path, skip={"gen9championsvgc2026regmdbo3-2"})
+    assert sorted(got) == [
+        ("gen9championsvgc2026regmd-3", "c"),
+        ("gen9championsvgc2026regmdbo3-1", "a"),
+    ]
+
+
+def test_no_fresh_folder_means_no_fresh_games(tmp_path):
+    from wpa.sparring_fidelity import fresh_games
+
+    assert fresh_games(tmp_path / "missing", skip=set()) == []

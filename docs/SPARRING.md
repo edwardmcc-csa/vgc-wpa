@@ -70,6 +70,10 @@ people's interval is "like people", one whose interval does not overlap is
 
     python -m wpa.sparring_fidelity --scripted battle_logs_bot\sparring_w21 --out reports\sparring_w21\fidelity.txt
 
+Add `--fresh reports\md_fresh` to compare with the Reg M-D games downloaded
+after the corpus too (`build\w21\w21_fetch_md.cmd`; the corpus holds only
+2-6 Dec). They are in no split and independent of the models.
+
 "Like people" here means like ladder players of that archetype in these
 measures, not like elite players and not in the choices the measures miss
 (targets, timing, predictions).

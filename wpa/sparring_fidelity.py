@@ -25,6 +25,12 @@ these measures, nothing more.
 
     python -m wpa.sparring_fidelity --scripted battle_logs_bot\\sparring_w21
         [--logs logs_md] [--min-rating 1100] [--out reports\\sparring_w21\\fidelity.txt]
+        [--fresh reports\\md_fresh]
+
+`--fresh` adds the games downloaded after the corpus (`wpa.fetch_replays`):
+they are in no split and independent of everything the models learnt from.
+In a best-of-three the same two players meet two or three times, so those
+games are not quite independent draws and the intervals are a little narrow.
 """
 
 from __future__ import annotations
@@ -348,12 +354,16 @@ def _pct(r: Rate) -> str:
 
 
 def report(
-    people: Mapping[str, list[dict]], bot: Mapping[str, list[dict]], min_rating: int
+    people: Mapping[str, list[dict]],
+    bot: Mapping[str, list[dict]],
+    min_rating: int,
+    fresh: bool = False,
 ) -> str:
     out = [
         "DO THE SCRIPTED SPARRING PLAYERS PLAY LIKE PEOPLE? (issue 13)",
         f"People: Reg M-D ladder sides rated {min_rating}+ whose team has the "
-        "archetype (train and validation games; the test split stays closed).",
+        "archetype (train and validation games; the test split stays closed"
+        + ("; and games downloaded after the corpus)." if fresh else ")."),
         "Scripted: the sparring player's side of the local games.",
         "Each row: rate (95% interval) n=games counted. like people = scripted "
         "rate inside the people's interval; differs = no overlap.",
@@ -381,16 +391,37 @@ def report(
     return "\n".join(out) + "\n"
 
 
-def _human(logs: Path, splits_path: Path, dex, min_rating: int) -> dict[str, list]:
+def fresh_games(folder: Path, skip: set[str]) -> list[tuple[str, str]]:
+    """Games downloaded after the corpus (`wpa.fetch_replays --out <folder>`:
+    its logs_<format>.jsonl files), less any already in the corpus. Every one
+    is independent of the models and of the splits. A line cut off by a
+    stopped download is left out."""
+    out = []
+    for path in sorted(Path(folder).glob("logs_*.jsonl")):
+        for line in path.read_text(encoding="utf-8").splitlines():
+            try:
+                r = json.loads(line)
+            except ValueError:
+                continue
+            if r.get("id") and r["id"] not in skip and r.get("log"):
+                out.append((r["id"], r["log"]))
+    return out
+
+
+def _human(
+    logs: Path, splits_path: Path, dex, min_rating: int, fresh: Path | None = None
+) -> dict[str, list]:
     from wpa import playstyles
     from wpa.team_pool import read_logs, sides
     from wpa.team_sheets import sheets_from_log
 
     split_of = json.loads(splits_path.read_text(encoding="utf-8"))["games"]
+    corpus = read_logs(logs)
+    games = [(t, g) for t, g in corpus if split_of.get(t) in SPLITS]
+    if fresh is not None:
+        games += fresh_games(fresh, {t for t, _ in corpus})
     out: dict[str, list] = {s: [] for s in STYLES}
-    for tag, log in read_logs(logs):
-        if split_of.get(tag) not in SPLITS:
-            continue
+    for _tag, log in games:
         sheets = sheets_from_log(log)
         for side in sides(log):
             if (side["rating"] or 0) < min_rating:
@@ -429,15 +460,21 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
     p.add_argument("--splits", type=Path, default=Path("splits.json"))
     p.add_argument("--showdown", type=Path, default=Path("pokemon-showdown"))
     p.add_argument("--min-rating", type=int, default=1100)
+    p.add_argument(
+        "--fresh",
+        type=Path,
+        help="also games downloaded after the corpus (wpa.fetch_replays --out)",
+    )
     p.add_argument("--out", type=Path)
     a = p.parse_args(argv)
     from wpa.team_sheets import load_dexes
 
     dex = load_dexes(a.showdown)["regmd"]
     text = report(
-        _human(a.logs, a.splits, dex, a.min_rating),
+        _human(a.logs, a.splits, dex, a.min_rating, a.fresh),
         _scripted(a.scripted, dex),
         a.min_rating,
+        a.fresh is not None,
     )
     if a.out:
         a.out.parent.mkdir(parents=True, exist_ok=True)
