@@ -118,31 +118,47 @@ class Style:
 @dataclass(frozen=True)
 class Mix:
     """How often people of the archetype play each part of the plan, so the
-    sparring player is not the same every game (fidelity run, 19 Dec: Reg M-D
-    ladder sides rated 1100+ of each archetype, train and validation games;
-    `sparring_fidelity.py`). The scripted players had never Protected and had
-    always opened the same way; people Protect in 12-20% of their choices,
-    lead the weather setter in 25-49% of games and play the plan's turn-1 move
-    in 4-68%."""
+    sparring player is not the same every game (`sparring_fidelity.py`).
+
+    19 Dec: set from Reg M-D ladder sides rated 1100+ of each archetype in the
+    corpus (2-6 Dec). The scripted players had never Protected and always
+    opened the same way; people Protect in 12-20% of their choices, lead the
+    weather setter in 25-49% of games and play the plan's turn-1 move in 4-68%.
+
+    20 Dec: reset from sides rated 1300+ in the corpus and the 30,813 games
+    downloaded since (139 to 2,176 games an archetype), against what the
+    players did in 40 games each: the 19 Dec turn-1 Follow Me rate (4%, 26
+    games) was 39% at 1300+; spread moves, switching and putting the weather
+    back were added (the players used spread moves in 0-2% of their attacks
+    where people use 13-20%, hyper offense 48% where people use 18%; switched
+    in 0-5% of choices where people switch in 8-11%; never put rain or sun
+    back where people do in 56-59% of games where it was replaced). Each rate
+    is scaled by what the players did with the last one."""
 
     lead: float = 1.0  # weather: the setter leads
     key: float = 1.0  # the plan's own move on a Pokemon's first turn
     setup: float = 1.0  # setup: the setup move on its first turn
     fakeout: float = 1.0  # Fake Out on a Pokemon's first turn
-    protect: float = 0.0  # Protect, each choice it can (people's share x 1.3:
-    #                       not every Pokemon has it, nor every turn)
-    spread: float = 1.0  # offense: a spread move before the strongest attack
+    protect: float = 0.0  # Protect, each choice it can (not every Pokemon has
+    #                       it, nor every turn, so above people's share)
+    spread: float = 0.0  # a spread move before the strongest attack
+    single: float = 0.0  # the strongest single-target attack before a spread
+    switch: float = 0.0  # switch to a healthy bench Pokemon, not on its first turn
+    back: float = 0.0  # weather: its setter leaves so it can come back and put
+    #                    the weather back (no other setter on the bench)
 
 
 MIX = {
-    "sun": Mix(lead=0.34, key=0.65, fakeout=0.55, protect=0.20),
-    "rain": Mix(lead=0.25, key=0.99, fakeout=0.36, protect=0.22),
-    "sand": Mix(lead=0.29, key=1.0, fakeout=0.41, protect=0.22),
-    "snow": Mix(lead=0.49, key=0.81, fakeout=0.54, protect=0.18),
-    "room": Mix(key=0.41, fakeout=0.46, protect=0.18),
-    "balance": Mix(fakeout=0.51, protect=0.16),
-    "offense": Mix(key=0.25, fakeout=0.94, protect=0.26, spread=0.22),
-    "setup": Mix(key=0.04, setup=0.48, fakeout=0.46, protect=0.16),
+    "sun": Mix(lead=0.36, key=0.77, fakeout=0.55, protect=0.23, spread=0.3, back=0.6),
+    "rain": Mix(lead=0.42, key=0.99, fakeout=1.0, protect=0.16, spread=0.2, back=0.6),
+    "sand": Mix(lead=0.25, key=1.0, fakeout=0.41, protect=0.16, back=0.5),
+    "snow": Mix(lead=0.62, key=0.82, fakeout=0.54, protect=0.21, switch=0.05, back=0.6),
+    "room": Mix(key=0.33, fakeout=0.48, protect=0.17, spread=0.25, switch=0.05),
+    "balance": Mix(fakeout=0.50, protect=0.21, spread=0.25, switch=0.09),
+    "offense": Mix(key=0.28, fakeout=0.94, protect=0.24, single=0.45, switch=0.08),
+    "setup": Mix(
+        key=0.45, setup=0.28, fakeout=0.46, protect=0.18, spread=0.15, switch=0.11
+    ),
 }
 
 
@@ -265,14 +281,21 @@ def _bench(st: Style, v: View) -> list[Spare]:
 
 
 class _Roll:
-    """Whether to play a part of the plan this time: always with no dice,
-    otherwise as often as people do (`MIX`)."""
+    """Whether to play a part of the plan this time: with no dice, always if
+    people ever do it (its rate is above 0); otherwise as often as people do
+    (`MIX`)."""
 
     def __init__(self, style: str, dice: Dice | None) -> None:
         self.mix, self.dice = MIX[style], dice
 
     def __call__(self, q: float) -> bool:
-        return self.dice is None or self.dice.random() < q
+        if self.dice is None:
+            return q > 0
+        return self.dice.random() < q
+
+    def chance(self, q: float) -> bool:
+        """A part people play only now and then: never with no dice."""
+        return self.dice is not None and self.dice.random() < q
 
     def first(self, m: Ours, q: float) -> bool:
         """A plan move on a Pokemon's first turn is mixed; later, it is played."""
@@ -317,6 +340,9 @@ def _weather(st: Style, v: View, p: int, m: Ours, roll: _Roll) -> list[Intent]:
             live = [q for q, x in enumerate(v.ours) if x is not None]
             if p == (plain or live)[0]:
                 out.extend(("switch", s.species) for s in _bench(st, v))
+        elif _sets(m.ability, w) and roll.chance(roll.mix.back):
+            # the setter on the field leaves, to come back and put it back
+            out.extend(("switch", s.species) for s in _bench(st, v) if s.hp >= HEALTHY)
     return out + _first_turn(m, v, roll)
 
 
@@ -368,14 +394,7 @@ def _offense(st: Style, v: View, p: int, m: Ours, roll: _Roll) -> list[Intent]:
         ]
         if users and p == users[0] and roll.first(m, roll.mix.key):
             out.append(("move", "tailwind"))
-    out += _first_turn(m, v, roll)
-    if (
-        m.spreads & m.moves
-        and all(f is not None for f in v.foes)
-        and roll(roll.mix.spread)
-    ):
-        out.append(("spread", m.can_mega))
-    return out
+    return out + _first_turn(m, v, roll)
 
 
 def _setup(st: Style, v: View, p: int, m: Ours, roll: _Roll) -> list[Intent]:
@@ -446,9 +465,18 @@ def plan(
             continue
         if roll.protect(m):
             out[p].append(("protect",))
+        elif not m.first_turn and roll.chance(roll.mix.switch):
+            out[p].extend(
+                ("switch", s.species) for s in _bench(st, v) if s.hp >= HEALTHY
+            )
         out[p].extend(_RULES[st.kind](st, v, p, m, roll))
         if m.attacks is not None and not m.attacks:
             out[p].extend(_support(v, m, out[p]))
+        if m.spreads & m.moves and all(f is not None for f in v.foes):
+            if roll.chance(roll.mix.spread):
+                out[p].append(("spread", m.can_mega))
+            elif roll.chance(roll.mix.single):
+                out[p].append(("single", m.can_mega))
         out[p].append(("attack", m.can_mega))
     return out
 
@@ -512,9 +540,8 @@ def preview_order(style: str, team: Sequence[Sheet], dice: Dice | None = None) -
     else:  # setup
         take(lambda t: bool(t[1] & set(REDIRECTS)))
         take(lambda t: bool(t[1] & SETUP_MOVES))
-    for i in range(len(team)):
-        if len(picked) < 4 and i not in picked:
-            picked.append(i)
+    while len(picked) < min(4, len(team)):  # the rest: the hardest hitters
+        take(anything, hardest)
     return "/team " + "".join(str(i + 1) for i in picked[:4])
 
 
@@ -622,6 +649,18 @@ def _orders(battle, place: int, intent: Intent) -> list:  # pragma: no cover
         return [
             o for o in valid if isinstance(o.order, Move) and o.order.id == intent[1]
         ]
+    if kind == "single":
+        got = [
+            (_score(battle, place, o), o)
+            for o in valid
+            if isinstance(o.order, Move) and not _is_spread(o.order)
+        ]
+        top = max((s for s, _ in got), default=0.0)
+        mega = bool(intent[1])
+        return sorted(
+            (o for s, o in got if s > 0 and s >= top - 1e-9),
+            key=lambda o: o.mega != mega,
+        )
     if kind == "spread":
         got = [
             (_score(battle, place, o), o)

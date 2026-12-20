@@ -312,13 +312,15 @@ def test_offense_does_not_use_tailwind_twice():
     assert ("move", "tailwind") not in a
 
 
-def test_offense_prefers_a_spread_move_with_two_foes_up():
+def test_without_dice_the_strongest_attack_decides_spread_or_not():
+    # 20 Dec recalibration: hyper offense players at 1300+ use spread moves in
+    # 18% of their attacks, so the plan no longer forces one
     v = view(
         mon("a", {"heatwave", "tackle"}, spreads=frozenset({"heatwave"})),
         mon("b", {"tackle"}),
     )
     a, _ = plan("offense", v)
-    assert first(a) == ("spread", False)
+    assert first(a) == ("attack", False)
 
 
 def test_offense_uses_the_single_target_attack_with_one_foe_up():
@@ -514,7 +516,17 @@ def test_every_style_has_people_rates():
 
     assert sorted(MIX) == sorted(STYLES)
     for mix in MIX.values():
-        for q in (mix.lead, mix.key, mix.setup, mix.fakeout, mix.protect, mix.spread):
+        for q in (
+            mix.lead,
+            mix.key,
+            mix.setup,
+            mix.fakeout,
+            mix.protect,
+            mix.spread,
+            mix.single,
+            mix.switch,
+            mix.back,
+        ):
             assert 0.0 <= q <= 1.0
 
 
@@ -553,14 +565,72 @@ def test_no_protect_twice_in_a_row_even_on_a_low_roll():
     assert ("protect",) not in a
 
 
-def test_offense_spread_move_only_on_a_low_roll():
+def test_a_spread_move_first_on_a_low_roll_where_people_use_more():
+    # sun, rain, room and balance players used spread moves in 0-2% of their
+    # attacks; people at 1300+ in 13-20%
     v = view(
         mon("a", {"heatwave", "tackle"}, spreads=frozenset({"heatwave"})),
         mon("b", {"tackle"}),
     )
-    assert ("spread", False) not in plan("offense", v, HIGH)[0]
-    a, _ = plan("offense", v, Dice(0.1))  # under the spread rate, over Protect's
-    assert first(a) == ("spread", False)
+    for style in ("sun", "rain", "room", "balance"):
+        assert first(plan(style, v, LOW)[0]) == ("spread", False), style
+        assert ("spread", False) not in plan(style, v, HIGH)[0], style
+
+
+def test_no_spread_move_with_one_foe_up_even_on_a_low_roll():
+    v = view(
+        mon("a", {"heatwave", "tackle"}, spreads=frozenset({"heatwave"})),
+        None,
+        foes=(Foe("f", 100), None),
+    )
+    assert ("spread", False) not in plan("sun", v, LOW)[0]
+
+
+def test_offense_prefers_a_single_target_attack_on_a_low_roll():
+    # the hyper offense player used spread moves in 48% of its attacks;
+    # people at 1300+ in 18%
+    v = view(
+        mon("a", {"heatwave", "tackle"}, spreads=frozenset({"heatwave"})),
+        mon("b", {"tackle"}),
+    )
+    a, _ = plan("offense", v, LOW)
+    assert first(a) == ("single", False)
+    assert ("single", False) not in plan("offense", v, HIGH)[0]
+
+
+def test_a_low_roll_switches_out_to_a_healthy_bench_pokemon():
+    # setup, offense and balance players switched in 0-2% of their choices;
+    # people at 1300+ in 8-11%
+    v = view(
+        mon("a", {"tackle"}),
+        mon("b", {"tackle"}),
+        spares=(Spare("hurt", hp=0.2), Spare("fresh")),
+    )
+    a, _ = plan("setup", v, LOW)
+    assert first(a) == ("switch", "fresh")
+    assert ("switch", "hurt") not in a
+    assert all(i[0] != "switch" for i in plan("setup", v, HIGH)[0])
+
+
+def test_no_mixed_switch_on_a_pokemon_s_first_turn():
+    v = view(mon("a", {"tackle"}, first_turn=True), None, spares=(Spare("c"),))
+    assert all(i[0] != "switch" for i in plan("setup", v, LOW)[0])
+
+
+def test_the_weather_setter_leaves_to_come_back_when_its_weather_is_replaced():
+    # people put their weather back after it was replaced in 41-59% of such
+    # games at 1300+; the scripted sun and rain players never did
+    v = view(
+        mon("pelipper", {"tackle"}, ability="drizzle"),
+        mon("b", {"tackle"}),
+        spares=(Spare("c"),),
+        field=Field(weather="snow"),
+    )
+    a, b = plan("rain", v, LOW)
+    assert first(a) == ("switch", "c")
+    assert all(i[0] != "switch" for i in b)
+    assert all(i[0] != "switch" for i in plan("rain", v, HIGH)[0])
+    assert all(i[0] != "switch" for i in plan("rain", v)[0])  # no dice: stays
 
 
 def test_setup_mixes_the_redirect_and_the_setup_move_on_their_first_turn():

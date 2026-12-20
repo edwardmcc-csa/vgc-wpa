@@ -24,6 +24,18 @@ Protected and always opened the same way, which people never do: a sparring
 partner that always opens the same way is easy to beat and flatters the bot.
 Without dice (`plan(style, view)`), the plan is the same every time.
 
+**Recalibrated 20 Dec** from sides rated 1300+ in the corpus and the 30,813
+Reg M-D games downloaded since (139 to 2,176 games an archetype), against
+what the players did in 40 games each. Fixed: the turn-1 Follow Me rate (4%
+from 26 games on 19 Dec; 39% at 1300+). Added: spread moves where the players
+used too few (sun, rain, Trick Room, balance, setup) and single-target attacks
+where they used too many (hyper offense); switching to a healthy bench
+Pokemon (snow, Trick Room, balance, offense, setup); and the weather setter
+leaving so it can come back and put its weather back (sun, rain, sand, snow).
+Team preview now brings the hardest hitters behind the leads, not the team's
+first Pokemon (the balance player had brought Audino, which used status moves
+in 46% of its choices where people use 7%).
+
 Make the pool files (one per style, the bot's team 5 first, the partner's second):
 
     python -m wpa.sparring_pools
