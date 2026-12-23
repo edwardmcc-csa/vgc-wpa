@@ -571,6 +571,8 @@ def run_name(a) -> str:
         name += f"-as-{to_id(a.opponent_is)}"
     if getattr(a, "no_answers", False):
         name += "-no-answers"
+    if getattr(a, "bring_for", False):
+        name += "-bringfor"
     return name
 
 
@@ -709,6 +711,7 @@ async def _play_bot(
                 two_turns=getattr(a, "two_turns", False),
                 fixed_preview=getattr(a, "fixed_preview", None),
                 answers=not getattr(a, "no_answers", False),
+                bring_for=getattr(a, "bring_for", False),
                 log_level=40,
             )
         else:
@@ -914,6 +917,12 @@ def parser() -> argparse.ArgumentParser:
         "--no-answers",
         action="store_true",
         help="team preview without the answers rule (Week 21: the before run)",
+    )
+    p.add_argument(
+        "--bring-for",
+        action="store_true",
+        help="against Regidrago, one of ours it cannot touch behind the leads "
+        "(`wpa.bring_for`; off by default)",
     )
     p.add_argument("--run", default=None, help=argparse.SUPPRESS)
     p.add_argument("--side", choices=("bot", "opponent"), help=argparse.SUPPRESS)

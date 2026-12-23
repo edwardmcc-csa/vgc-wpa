@@ -695,6 +695,7 @@ class EngineBot(_player_base()):  # type: ignore[misc]  # pragma: no cover
         two_turns: bool = False,
         fixed_preview: str | None = None,
         answers: bool = True,
+        bring_for: bool = False,
         **kw,
     ):
         kw.setdefault("battle_format", f"gen9championsvgc2026{fmt}")
@@ -715,6 +716,7 @@ class EngineBot(_player_base()):  # type: ignore[misc]  # pragma: no cover
         # 6th behind); none: the advice chooses
         self.fixed_preview = fixed_preview
         self.answers = answers  # Week 21: team preview's answers rule
+        self.bring_for = bring_for  # an answer to Regidrago behind the leads
         self.rng = random.Random()
         self.records: list[dict] = records if records is not None else []
         self.lines: dict[str, list[str]] = {}
@@ -832,10 +834,36 @@ class EngineBot(_player_base()):  # type: ignore[misc]  # pragma: no cover
             pass
         except Exception as e:
             note = (note + "; " if note else "") + f"answers rule failed: {e!r}"
+        if getattr(self, "bring_for", False):  # off unless the run asks for it
+            try:
+                choices, said = self._bring_for(choices, battle, species)
+            except Exception as e:  # the advice stands
+                said = f"bring for failed: {e!r}"
+            if said:
+                note = (note + "; " if note else "") + said
         pick = choices[0][0]
         if self.mix_leads:
             pick = pick_near(choices, self.rng)
         return pick, len(adv.choices), note
+
+    def _bring_for(self, choices, battle, theirs) -> tuple[list, str]:
+        """`wpa.bring_for`: the choices with an answer to their threats behind
+        the leads, and what it did for the game's record."""
+        from wpa import bring_for as BF
+        from wpa.advise import bring_odds
+        from wpa.answers import stone_holders
+        from wpa.team_sheets import to_id
+
+        dex = self.tools.dexes[self.fmt]
+        six = own_species(battle.last_request)
+        got = BF.answers(theirs, six, dex)
+        if not got:
+            return list(choices), ""
+        tools = self.tools.for_format(self.fmt)
+        odds = bring_odds(tools, self.fmt, [to_id(s) for s in six], theirs)
+        new = BF.bring_for(choices, got, odds, stone_holders(self.paste, dex))
+        changed = new[0][0] != choices[0][0]
+        return new, f"bring for: {'changed' if changed else 'already there'}"
 
     # turns and switches ---------------------------------------------------
 
