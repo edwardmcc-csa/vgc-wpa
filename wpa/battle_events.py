@@ -27,6 +27,36 @@ SOURCES = {"showdown", "switch", "iphone", "manual"}
 METHODS = {"protocol", "ocr", "vision", "manual"}
 MON = re.compile(r"p[12]:[1-6]\Z")
 
+# What each kind's data must say (payload_problems). A field nobody could read is
+# left out or None, and is then named as not known; it is never filled in.
+TEXT, WHOLE, FLAG = "text", "a whole number", "true or false"
+MUST: dict[str, dict[str, Any]] = {
+    "preview": {"details": TEXT},
+    "switch": {"details": TEXT},
+    "move": {"move": TEXT},
+    "status": {"status": TEXT},
+    "field": {"field": ("weather", "terrain", "room", "side", "other"), "name": TEXT},
+    "item": {"item": TEXT},
+    "ability": {"ability": TEXT},
+    "effect": {"effect": TEXT},
+}
+MAY: dict[str, dict[str, Any]] = {
+    "switch": {"illusion_possible": FLAG, "mistaken_since": TEXT},
+    "status": {"state": ("set", "cured")},
+    "boost": {
+        "stat": TEXT,
+        "change": WHOLE,
+        "to": WHOLE,
+        "cleared": ("all", "own", "raised", "lowered"),
+        "moved": ("copied", "swapped", "inverted"),
+    },
+    "field": {"side": ("p1", "p2"), "state": ("start", "end", "goes on")},
+    "item": {"state": ("shown", "gone")},
+    "ability": {"state": ("shown", "gone")},
+    "forme": {"forme": TEXT, "stone": TEXT, "lasts": FLAG},
+    "result": {"winner": ("p1", "p2"), "tie": FLAG},
+}
+
 
 def _require(condition: bool, message: str) -> None:
     if not condition:
@@ -113,6 +143,48 @@ def validate_capture(record: dict[str, Any]) -> None:
             last_turn = turn
         ids.add(eid)
         active[eid] = turn
+
+
+def _is(value: Any, want: Any) -> bool:
+    if want is TEXT:
+        return _text(value)
+    if want is WHOLE:
+        return type(value) is int
+    if want is FLAG:
+        return type(value) is bool
+    return value in want
+
+
+def payload_problems(record: dict[str, Any]) -> list[str]:
+    """What the events leave out or say wrongly, one line each, empty when there is
+    nothing. A capture with problems is still a valid record of what was seen;
+    whoever needs a complete game, such as the engine, asks this first."""
+    validate_capture(record)
+    problems = []
+    shown = {e["actor"] for e in record["events"] if e["kind"] == "preview"}
+    for event in record["events"]:
+        kind, data = event["kind"], event["data"]
+        where = f"event {event['id']} ({kind}): "
+        for mon in [event["actor"], *(event["targets"] or [])]:
+            if shown and mon and mon not in shown:
+                problems.append(where + f"{mon} was not in the team preview")
+        for name, want in {**MUST.get(kind, {}), **MAY.get(kind, {})}.items():
+            value = data.get(name)
+            if value is None:
+                over = kind == "field" and data.get("state") == "end"
+                if name in MUST.get(kind, {}) and not over:
+                    problems.append(where + f"{name} is not known")
+            elif not _is(value, want):
+                want = want if isinstance(want, str) else "one of " + ", ".join(want)
+                problems.append(where + f"{name} should be {want}, not {value!r}")
+        if kind == "boost" and not (
+            {"cleared", "moved"} & data.keys()
+            or ("stat" in data and {"change", "to"} & data.keys())
+        ):
+            problems.append(where + "what changed is not known")
+        if kind == "forme" and not {"forme", "stone"} & data.keys():
+            problems.append(where + "forme is not known")
+    return problems
 
 
 def project_capture(record: dict[str, Any]) -> dict[str, Any]:
