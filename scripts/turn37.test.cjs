@@ -1,0 +1,14 @@
+const assert=require("node:assert/strict");
+const {run,score}=require("./turn37.cjs");
+const {rows}=run(1);
+assert.equal(rows.length,41);
+assert(rows.every(row=>row.cells.length===8));
+const guard=rows.find(row=>row.action==="move protect, move trickroom");
+assert(guard);
+assert.equal(guard.cells[0].wins,4);
+assert.equal(guard.cells[1].wins,0);
+assert(guard.cells[1].trace.some(line=>line.includes("Pelipper")));
+assert(guard.cells[1].trace.some(line=>line.includes("faint")));
+assert.equal(score(guard,0,0),guard.cells[1].wins/4);
+assert.equal(score(guard,0,1),guard.cells[0].wins/4);
+console.log("41 openings and 8 replies passed");

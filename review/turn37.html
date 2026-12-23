@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Turn 6 · Endgame review</title>
+<style>
+*{box-sizing:border-box}body{background:#0d2130;color:#f2f7fa;max-width:1050px;margin:auto;padding:16px;font:16px/1.5 system-ui}
+h2,b,output{color:#92efd0}section{padding:18px;background:#18364a;border-radius:16px;margin:16px 0}
+select,input{width:100%;font:inherit;padding:10px;margin:6px 0 15px;border-radius:8px;accent-color:#92efd0}
+table{width:100%;border-collapse:collapse}th,td{text-align:left;border-bottom:1px solid #436379;padding:9px}
+button{font:inherit;color:#a9f7df;background:none;border:none;text-align:left;cursor:pointer;text-decoration:underline}
+.scroll{overflow:auto}tr.active{background:#27576a}small{color:#bdd0db}
+</style>
+<main><b>REG M-A · POSTGAME LAB</b>
+<h1>Turn 6 · Attack or Protect?</h1>
+<p>Meganium 26% and Farigiraf 38% face Archaludon at full health. Pelipper waits at 6%. Rain is active. Trick Room has expired.</p>
+<section>
+<label>Opponent attack<select id="reply"><option value="-1">All four moves equally likely</option><option>Electro Shot</option><option>Flash Cannon</option><option>Dragon Pulse</option><option>Aura Sphere</option></select></label>
+<label>Chance of targeting Meganium’s slot · <output id="weight"></output><input type="range" id="bias" value="50" min="0" max="100" step="5"></label>
+<div class="scroll"><table><thead><tr><th>Choose an opening</th><th>Fixed</th><th>Adaptive</th><th>Worst reply</th><th>Unresolved</th></tr></thead><tbody id="ranking"></tbody></table></div>
+<p id="summary"></p><small>Wins by Turn 8. The slider changes target weights for both policies. Worst reply uses the lowest adaptive win rate across all eight replies. Unresolved branches count as zero wins.</small>
+</section>
+<h2 id="chosen"></h2>
+<label>Inspect an individual response<select id="response"></select></label>
+<section><p id="stats"></p><b>One sample · balanced spread, first seed</b><ol id="trace"></ol></section>
+<h2>What the replay establishes</h2>
+<p>Meganium protected. Electro Shot knocked out Farigiraf before it could act. Farigiraf’s choice is unknown. Pelipper was the only replacement.</p>
+<p>The historical estimates were 80.0% before Turn 6, 48.8% afterward, 27.9% after the forced entry and 8.1% after Turn 7. The 20.9 percentage point drop on entry needs a same-information rerun. A forced switch gives the player no alternative. The −9.8 point choice component is not a regret estimate. The Turn 5 mismatch leaves the +53.1 point luck estimate unverified.</p>
+<details><summary>Assumptions and limits</summary><p id="limits"></p><p>After Turn 6 the fixed policy uses the first attack. The adaptive policy ranks damaging moves by weather, base power, same-type bonus, accuracy and type effectiveness. Both use the same scripted opposing responses on later turns. The simulator resolves actual speed, targets, Protect, damage, weather and forced entries. Only the four highlighted openings are displayed. Ally attacks and switches are included in the full benchmark. Small differences can be sampling noise.</p></details>
+</main>
+<script src="turn37-sample.js"></script>
+<script>
+const get=id=>document.getElementById(id);
+const pct=x=>(100*x).toFixed(1)+"%";
+const labels={"weatherball":"Weather Ball","trickroom":"Trick Room","psychic":"Psychic","protect":"Protect","dazzlinggleam":"Dazzling Gleam"};
+const title=row=>row.action.split(", ").map(cmd=>labels[cmd.split(" ")[1]]).join(" + ");
+let selected=results.rows.find(r=>r.action==="move protect, move trickroom");
+const replies=["Electro Shot","Flash Cannon","Dragon Pulse","Aura Sphere"];
+replies.forEach((m,i)=>["Meganium","Farigiraf"].forEach((p,j)=>get("response").add(new Option(m+" → "+p,2*i+j))));
+get("response").value="1";
+function show(){
+ const c=selected.cells[get("response").selectedIndex];
+ get("chosen").textContent=title(selected);
+ get("stats").textContent=[c.wins+" wins in "+c.n+" trials",c.low+"–"+c.high+" attacks attempted through Turn 8",c.min.toFixed(1)+"–"+c.max.toFixed(1)+"% damage on Turn 6",c.open+" unresolved"].join(" · ");
+ get("trace").replaceChildren();
+ for(const line of c.trace){
+  const [,kind,actor,move,target]=line.split("|");
+  const li=document.createElement("li");
+  li.textContent=kind==="turn"?"Turn "+actor:kind==="move"?actor+" used "+move+" → "+target:kind==="faint"?actor+" fainted":kind==="switch"?actor+" entered":line.slice(1).replaceAll("|"," ");
+  get("trace").append(li);
+ }
+}
+function render(){
+ const first=get("bias").value/100, move=get("reply").selectedIndex-1;
+ get("weight").textContent=pct(first);
+ const scores=results.rows.map(row=>{
+  const avg=field=>row.cells.reduce((s,c,i)=>s+(move<0||Math.floor(i/2)===move?c[field]/c.n*(i%2?1-first:first):0),0)/(move<0?4:1);
+  return {row,wins:avg("wins"),fixed:avg("baseline"),open:avg("open"),worst:Math.min(...row.cells.map(c=>c.wins/c.n))};
+ }).sort((a,b)=>b.wins-a.wins);
+ get("ranking").replaceChildren();
+ for(const s of scores){
+  const tr=document.createElement("tr"),btn=document.createElement("button");
+  btn.textContent=title(s.row);btn.onclick=()=>{selected=s.row;render()};
+  if(selected===s.row)tr.className="active";
+  tr.insertCell().append(btn);
+  for(const k of ["fixed","wins","worst","open"])tr.insertCell().textContent=pct(s[k]);
+  get("ranking").append(tr);
+ }
+ get("summary").textContent="Highest sampled win rate among these lines · "+scores.filter(s=>Math.abs(s.wins-scores[0].wins)<1e-8).map(s=>title(s.row)).join(" or ");
+ show();
+}
+get("limits").textContent="Four opposing spreads × "+results.n+" seeds per reply. Full paired run "+results.seconds+" seconds. These are conditional samples, not calibrated win probabilities.";
+get("response").onchange=show;get("bias").oninput=render;get("reply").onchange=()=>{if(get("reply").selectedIndex)get("response").selectedIndex=2*(get("reply").selectedIndex-1)+get("response").selectedIndex%2;render()};
+render();
+</script></html>
