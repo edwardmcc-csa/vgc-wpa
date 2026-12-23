@@ -2535,6 +2535,30 @@ our team 5, team 2 SunRainCoach's Regidrago team as their games showed it
 (Choice Scarf Regidrago, Mega Gengar, Charizard Y, Miracle Seed Rillaboom,
 Life Orb Kingambit, White Herb Sneasler; usual spreads).
 
+## 49. Issue 56: the Reg M-D games of 6 to 20 December
+
+The models learnt M-D from 2 to 6 December (4,392 games). The replays since
+then are added beside that corpus, in `data_md2`, so nothing the bot loads
+changes. `build\w21\w21_tonight.cmd` runs these steps; by hand (about 45 minutes):
+```
+python -m wpa.new_games --corpus battle_logs_md --new reports\md_fresh --out data_md2 --hold-from 2026-12-18
+python -m wpa.reparse --battle_logs_dir data_md2\battle_logs --out_dir data_md2\states --num_workers 6
+python -m wpa.splits --add-format regmd --keep --dir data_md2\states --into splits.json --out data_md2\splits.json
+python -m wpa.features --split-logs data_md2\logs --logs data_md2\battle_logs --splits data_md2\splits.json --shards 16
+```
+- The first step keeps each new game once, and holds back 18 to 20 December
+  for comparing the current and the retrained models. The held-back games are
+  in no split file: no model and no choice of settings may use them. It also
+  lists the held-back games whose exact team pairing was not trained on
+  (`data_md2\held_out\new_pairing.json`): by DEFINITIONS section 13 those are
+  the ones the comparison counts.
+- `--keep` is needed. The hash rule alone would have moved 8 games already
+  split, 2 of them from test to train, because a new game with a smaller id
+  renames its group. With it a new game follows its set or its pairing, and
+  the step stops if any game already split would move or is missing. Its last
+  line must read `moved: 0`.
+- `splits.json` itself is only read.
+
 ## If something goes wrong
 
 **`pip install -e ".[dev]"` fails because of `open-spiel`.**
