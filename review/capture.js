@@ -47,16 +47,40 @@ function project(s) {
     return {...e,known,dirty};
   });
 }
-if (typeof module!=="undefined") module.exports={load,correct,project};
+// Who is in each slot, from the team preview: {"p1:3": "Rex (Registeel)"}.
+function names(s) {
+  const out={};
+  for (const e of events(s)) {
+    if (e.kind!=="preview" || !e.actor) continue;
+    const {name,details}=e.data;
+    out[e.actor]=name && details && name!==details ? name+" ("+details+")" : name||details||e.actor;
+  }
+  return out;
+}
+const short=(who,slot)=>slot ? (who[slot]||slot).replace(/ \(.*/,"") : "";
+// One line for an event that is not a move.
+function says(e) {
+  const d=e.data;
+  if (e.kind==="turn") return "Turn "+e.turn+" begins";
+  if (e.kind==="hp") return "HP "+(d.display||Math.round(100*d.lower)+"–"+Math.round(100*d.upper)+"%");
+  if (e.kind==="preview") return "team preview";
+  return d.text||d.status||d.value||d.effect||d.name||e.kind;
+}
+if (typeof module!=="undefined") module.exports={load,correct,project,names,says};
 if (typeof document!=="undefined") {
   const el=id=>document.getElementById(id);
   const video=document.querySelector("video");
-  let session,rows,url;
+  let session,rows,url,who={};
+  const served=location.protocol!=="file:";
+  el("how").hidden=served;
   const stamp=ms=>Math.floor(ms/60000)+":"+String(Math.floor(ms/1000)%60).padStart(2,"0");
   function open(input,index=0) {
     session=load(input);
     rows=project(session);
-    el("moment").replaceChildren(...rows.map((e,i)=>new Option(stamp(e.ms)+" · T"+(e.turn||"?")+" · "+(e.data.move||e.kind),i)));
+    who=names(session);
+    el("moment").replaceChildren(...rows.map((e,i)=>new Option([stamp(e.ms),"T"+(e.turn||"?"),
+      short(who,e.actor),e.data.move||(e.kind==="hp"||e.kind==="turn"?says(e):e.kind)].filter(Boolean).join(" · "),i)));
+    el("names").textContent=Object.entries(who).map(([slot,name])=>slot+" "+name).join(" · ");
     el("moment").selectedIndex=index;
     el("panel").hidden=false;
     el("msg").textContent=session.history.length+" corrections. Export to keep changes.";
@@ -70,12 +94,14 @@ if (typeof document!=="undefined") {
     el("move").value=d.move||"";
     el("targets").value=e.targets?.join(", ")||"";
     el("move").disabled=el("targets").disabled=e.kind!=="move";
-    const who=e.actor||(!e.dirty && d.actor_text)||"Unknown";
-    el("play").textContent=e.kind==="move" ? [d.phase||"Announced",who,d.move||"Unknown move","→",e.targets?.join(", ")||"Target unknown"].join(" ") : who+" · "+e.kind+" · "+(d.text||d.status||d.value||"");
+    const slot=x=>who[x] ? who[x]+" "+x : x;
+    const user=e.actor ? slot(e.actor) : (!e.dirty && d.actor_text)||"Unknown";
+    const aimed=e.targets ? e.targets.map(slot).join(", ")||"no target" : "Target unknown";
+    el("play").textContent=e.kind==="move" ? [d.phase||"Announced",user,d.move||"Unknown move","→",aimed].join(" ") : [e.actor||d.actor_text?user:"",says(e)].filter(Boolean).join(" · ");
     const original=session.original;
     const hints=(original.target_hints||[]).filter(h=>h.ms===e.ms);
     el("hint").textContent=e.dirty?"":hints.map(h=>"Possible target · "+(h.target_text||h.positions.join(", "))).join(" / ");
-    const state=Object.entries(e.known).map(([slot,m])=>slot+" "+(m.hp?m.hp.map(h=>Math.round(100*h)).join("–")+"%":"")+" "+(m.status||""));
+    const state=Object.entries(e.known).map(([slot,m])=>(short(who,slot)||slot)+" "+(m.hp?[...new Set(m.hp.map(h=>Math.round(100*h)))].join("–")+"%":"")+" "+(m.status||""));
     for (const r of original.opponent_hp||[]) if (Math.abs(e.ms-r.ms)<=2000) state.push("Nearby reading · "+r.position+" "+r.data.percent+"%");
     el("state").textContent=state.join(" · ")||"No confirmed slot readings.";
     const lines=e.dirty?[]:(d.alternatives||[]).filter(a=>a.legal===true);
@@ -95,6 +121,38 @@ if (typeof document!=="undefined") {
     video.src=url=URL.createObjectURL(ev.target.files[0]);
     video.hidden=false;
     el("jump").disabled=false;
+    el("read").disabled=!served;
+  };
+  // The helper behind review_recording.cmd reads the video on this computer.
+  const wait=ms=>new Promise(done=>setTimeout(done,ms));
+  async function watch() {
+    for (;;) {
+      const now=await (await fetch("reading")).json();
+      if (now.state==="failed") throw Error(now.why);
+      if (now.state==="done") return now;
+      const at=now.ms||0;
+      if (video.duration) el("bar").value=at/1000/video.duration;
+      el("msg").textContent="Reading "+stamp(at)+(video.duration?" of "+stamp(video.duration*1000):"")+" …";
+      await wait(700);
+    }
+  }
+  el("read").onclick=async()=>{
+    const file=el("movie").files[0];
+    el("read").disabled=el("movie").disabled=true;
+    el("bar").hidden=false; el("bar").value=0;
+    el("msg").textContent="Opening the video …";
+    try {
+      const sent=await fetch("read",{method:"POST",headers:{"X-Name":encodeURIComponent(file.name)},body:file});
+      if (!sent.ok) throw Error((await sent.json()).why);
+      const got=await watch(), n=got.summary;
+      const first=got.record.events.findIndex(e=>e.turn>0);
+      open(got.record,Math.max(0,first));
+      el("msg").textContent="Read "+n.turns+" turns and "+n.moves+" moves."+
+        (n.moves_without_target||n.moves_without_user ? " Look at "+(n.moves_without_target+n.moves_without_user)+" with something unknown." : "")+
+        " Saved as "+got.kept;
+    } catch(err) {el("msg").textContent="Not read: "+err.message;}
+    el("bar").hidden=true;
+    el("read").disabled=el("movie").disabled=false;
   };
   video.onerror=()=>el("msg").textContent="Try a browser-compatible H.264 MP4.";
   el("jump").onclick=async()=>{

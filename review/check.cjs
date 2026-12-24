@@ -36,6 +36,8 @@ const assert = require("node:assert/strict");
       assert.equal(await p.textContent("#warning"), "");
       assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
       await p.goto(new URL("./capture.html",p.url()).href);
+      assert(await p.isDisabled("#read"));
+      assert.match(await p.textContent("#how"),/review_recording\.cmd/);
       await p.click("#demo");
       await p.fill("#targets","p2:2");
       await p.click("#save");

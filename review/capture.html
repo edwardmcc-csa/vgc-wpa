@@ -8,13 +8,17 @@ section,details{background:#183649;border-radius:16px;padding:16px;margin:12px 0
 input,select,button{font:inherit;width:100%;min-width:0;max-width:100%;border:0;border-radius:9px;padding:10px;margin:4px 0 10px}
 button{background:#92edcf;color:#102638;cursor:pointer;font-weight:600}label{display:block;min-width:0}
 .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}video{width:100%;max-height:42vh;border-radius:12px}
+progress{width:100%;accent-color:#92edcf}button:disabled{opacity:.45;cursor:default}
 pre{white-space:pre-wrap;overflow-wrap:anywhere}#msg{color:#ffda92}summary{cursor:pointer}
 @media(max-width:680px){.grid{display:block}h1{font-size:26px}}
 </style>
 <main><a href="index.html">← Match review</a><h1>Review a recording</h1>
-<p>Choose a capture or timeline. Add the matching video to replay a moment. Files stay on this device.</p>
-<div class="grid"><label>Capture or saved review<input type="file" id="file" accept=".json"></label>
-<label>Optional video<input type="file" id="movie" accept="video/*,.mov"></label></div>
+<p>Choose your recording and press "Read this video". Everything stays on this computer.</p>
+<div class="grid"><label>Recording · MP4 or MOV<input type="file" id="movie" accept="video/*,.mov"></label>
+<label>Or a capture you already have · JSON<input type="file" id="file" accept=".json"></label></div>
+<button id="read" disabled>Read this video</button>
+<p id="how" hidden>To read a video, open this page by double-clicking <b>review_recording.cmd</b> in the review folder.</p>
+<progress id="bar" max="1" value="0" hidden></progress>
 <button id="demo">Try a sample turn</button><p id="msg" role="status"></p>
 <video controls playsinline hidden></video>
 <div id="panel" hidden>
@@ -22,7 +26,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere}#msg{color:#ffda92}summary{curso
 <div class="grid"><button id="jump">Replay from evidence</button><button id="next">Next moment</button></div>
 <div class="grid"><section><h2>Observed play</h2><p id="play"></p><p id="hint"></p><h2>Last observed state</h2><div id="state"></div></section>
 <section><h2>Legal alternatives</h2><div id="lines"></div><h2>Uncertainty</h2><p id="uncertain"></p></section></div>
-<section><h2>Correct this observation</h2><p>Use team slots such as p1:1 or p2:3. Clear a field to mark it unknown.</p>
+<section><h2>Correct this observation</h2><p>Use team slots such as p1:1 or p2:3. Clear a field to mark it unknown.</p><p id="names"></p>
 <label>Actor slot<input id="actor"></label><label>Move<input id="move"></label><label>Target slots, separated by commas<input id="targets"></label>
 <button id="save">Apply correction</button><button id="export">Export review with history</button></section>
 <details><summary>Original observation and corrections</summary><pre id="audit"></pre></details>

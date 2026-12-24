@@ -1,5 +1,5 @@
 const assert=require("node:assert/strict")
-const {load,project,correct}=require("./capture.js")
+const {load,project,correct,names,says}=require("./capture.js")
 const input={game_id:"demo",events:[
  {kind:"hp",ms:500,actor:"p1:1",data:{lower:.5,upper:.6}},
  {kind:"move",ms:1000,data:{move:"Surf"},targets:null},
@@ -17,4 +17,11 @@ assert.equal(session.history.length,2)
 assert.throws(()=>correct(session,0,{actor:"unknown"}))
 assert.throws(()=>load({events:[]}))
 assert.equal(project(load({capture:{events:[{data:{},kind:"unknown",evidence:{ref:"ms:300"}}]}}))[0].ms,300)
+const team=load({events:[
+ {kind:"preview",ms:0,actor:"p1:3",data:{name:"Rex",details:"Registeel"}},
+ {kind:"preview",ms:0,actor:"p2:1",data:{name:"Latios",details:"Latios"}},
+ {kind:"hp",ms:9,turn:1,actor:"p1:3",data:{lower:.5,upper:.5,display:"95/187"}}
+]})
+assert.deepEqual(names(team),{"p1:3":"Rex (Registeel)","p2:1":"Latios"})
+assert.equal(says(project(team)[2]),"HP 95/187")
 console.log("Capture checks passed")
