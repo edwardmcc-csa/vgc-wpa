@@ -6,8 +6,8 @@ It is a Python object in one process. It opens no port, sends nothing anywhere a
 
 ## Try it
 
-    .venv\Scripts\python -m wpa.engine_api GAME.json --player NAME --turn 3 --out advice.json
-    .venv\Scripts\python -m wpa.engine_api GAME.json --player NAME --out review.json
+    python -m wpa.engine_api GAME.json --player NAME --turn 3 --out advice.json
+    python -m wpa.engine_api GAME.json --player NAME --out review.json
 
 `GAME.json` is a saved Showdown replay. The first takes about half a minute, the second about 8 minutes for an 11-turn game.
 
