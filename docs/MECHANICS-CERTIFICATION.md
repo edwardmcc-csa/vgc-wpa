@@ -17,3 +17,18 @@ Proposed gates: >=99.99% legal-action agreement and >=99.9% exact state/outcome 
 ## Current status
 
 Stage A reporter and isolated tests added. No actual differential run has been executed in this change. Stage B, source coverage reconciliation, exact test fixtures and certification remain open.
+
+## Reg M-D priority differential sample
+
+The VGC-3 follow-up ran 20 deterministic comparisons against the built Reg M-D simulator. The six original grounded cases were retained. All 20 passed locally with no skipped cases.
+
+| Sucker Punch target | Reply | No terrain | Psychic Terrain | Armor Tail on partner |
+|---|---|---|---|---|
+| Incineroar | Knock Off | Hit | Blocked | Blocked in both fields |
+| Incineroar | Swords Dance or Protect | No hit | No hit | No hit in both fields |
+| Skarmory | Iron Head | Hit | Hit | Blocked in both fields |
+| Skarmory | Protect | No hit | No hit | No hit in both fields |
+
+Each of the five target/reply pairs runs with and without Psychic Terrain and with and without an active ally carrying Armor Tail. Compare every resolver branch against the simulator for hit, remaining terrain duration, damage presence, faint, Attack boost and status on all four active slots. Reject partial branches, negative probabilities and non-unit probability mass. The dedicated Reg M-D workflow builds both dependencies and runs tests/test_md_priority.py.
+
+This is a hand-selected interaction matrix. Damage amounts, roll frequencies, full legal-action sets, final-turn terrain expiry and independent Champions observations remain unverified here. Do not include these 20 cases as independent games in the certification denominator.

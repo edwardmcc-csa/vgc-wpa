@@ -416,6 +416,13 @@ def parser() -> argparse.ArgumentParser:
         help="the bot's search goes the plays in the ranker's order (Week 20, "
         "Task 5; fitted with `python -m wpa.ranker fit`)",
     )
+    p.add_argument(
+        "--freeze",
+        type=Path,
+        default=None,
+        help="the run's manifest (`wpa.baseline_manifest`): written before the "
+        "first game; later runs play under it only while nothing has changed",
+    )
     return p
 
 
@@ -438,6 +445,29 @@ def settings(a: argparse.Namespace) -> argparse.Namespace:
 
         a.book = Path(DEFAULT.format(fmt=a.format))
     return a
+
+
+def frozen(a: argparse.Namespace) -> str | None:
+    """Issue 2: the id of the engine this run plays as, for each game's row
+    (None without `--freeze`). The manifest is written if it is not there yet;
+    if it is, the run stops unless everything is still as it says."""
+    if a.freeze is None:
+        return None
+    from wpa import baseline_manifest as BM
+
+    now = BM.snapshot(BM.settings_of("wpa.ladder", a))
+    if not a.freeze.exists():
+        BM.write_once(a.freeze, now)
+        print(f"Froze this engine in {a.freeze}")
+        return BM.freeze_id(a.freeze)
+    found = BM.differences(json.loads(a.freeze.read_text(encoding="utf-8")), now)
+    if found:
+        raise SystemExit(
+            f"Not the engine of {a.freeze}, so no game was played:\n  "
+            + "\n  ".join(found)
+            + "\nPut it back as it was, or give --freeze a new file."
+        )
+    return BM.freeze_id(a.freeze)
 
 
 async def _on(player, name: str, seconds: float = 60) -> None:  # pragma: no cover
@@ -493,6 +523,7 @@ async def _run(a) -> None:  # pragma: no cover - plays on a server
     if not 1 <= a.team <= len(pool):
         raise SystemExit(f"--team must be 1 to {len(pool)}")
     packed = pool[a.team - 1]["packed"]
+    engine = frozen(a)  # before the login: a changed engine plays no game
     if a.server == "showdown":
         import certifi
 
@@ -630,6 +661,8 @@ async def _run(a) -> None:  # pragma: no cover - plays on a server
         row.update(
             platform="showdown", format=a.format, season=a.season, match_format="bo1"
         )
+        if engine is not None:  # issue 2: which frozen engine played it
+            row["freeze"] = engine
         step = after_game(row, reconnects, most, played + 1 >= a.games)
         if step == "log in again":  # the connection dropped during the game
             reconnects += 1

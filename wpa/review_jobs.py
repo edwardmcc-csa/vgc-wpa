@@ -110,11 +110,13 @@ def _completed(text: str, player: str, model_version: str) -> tuple[str, str, st
     return tag, log, role
 
 
-def _recommend(tag: str, log: str, fmt: str, tools: object, role: str) -> dict:
+def _recommend(
+    tag: str, log: str, fmt: str, tools: object, role: str, own: set[int] | None
+) -> dict:
     from wpa.advise import advise
 
     with _MODEL_LOCK:
-        return {"advice": advise(tag, log, fmt, tools, role)}
+        return {"advice": advise(tag, log, fmt, tools, role, own_four=own)}
 
 
 def submit_advice(
@@ -129,6 +131,7 @@ def submit_advice(
 ) -> ReviewJob:
     """Review a past turn using caller-initialized tools for the sheet format."""
     from wpa.advise import up_to_turn
+    from wpa.bring import brought_from_log
 
     if type(turn) is not int or turn < 1:
         raise ValueError("Expected a positive turn")
@@ -136,7 +139,12 @@ def submit_advice(
     prefix = up_to_turn(log, turn)
     fmt = replay.format_for(tag, prefix)
     games, _ = replay.prepare([(tag, prefix, fmt)], player, team)
-    future = executor.submit(_recommend, tag, games[0][1], fmt, tools, role)
+    # the four the player brought, when the whole game shows them: they knew them
+    # at every turn. The opponent's are not passed on.
+    whole, _ = replay.prepare([(tag, log, fmt)], player, team)
+    seen = brought_from_log(whole[0][1]).get(role, set())
+    own = seen if len(seen) >= 4 else None
+    future = executor.submit(_recommend, tag, games[0][1], fmt, tools, role, own)
     return ReviewJob(model_version, future)
 
 

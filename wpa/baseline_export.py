@@ -3,6 +3,8 @@
 import argparse
 import hashlib
 import json
+from collections import Counter
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -10,12 +12,30 @@ from wpa.capture_context import require_showdown
 from wpa.ladder import DROPPED_IN_GAME
 from wpa.matches import LIMITS
 
+NOT_FROZEN = "not recorded"  # games from before a run could be frozen
 
-def summarize(rows: list[dict[str, Any]]) -> dict[str, Any]:
+
+def interval(wins: int, games: int) -> list[float] | None:
+    """The 95% interval of a win rate (Wilson), taking each game as one draw:
+    a little narrow when opponents come back."""
+    from wpa.matches import wilson
+
+    return [round(x, 4) for x in wilson(wins, games)] if games else None
+
+
+def summarize(rows: list[dict[str, Any]], freeze: str | None = None) -> dict[str, Any]:
+    """Totals without names. `freeze`: only the games played under that
+    manifest (issue 2)."""
+    if freeze is not None:
+        rows = [r for r in rows if r.get("freeze") == freeze]
+        if not rows:
+            raise ValueError(f"no games were played under the freeze {freeze}")
+    engines = Counter(r.get("freeze") or NOT_FROZEN for r in rows)
+    opponents = Counter(str(r["opponent"]) for r in rows if r.get("opponent"))
     tags = set()
     ratings = []
     wins = losses = undecided = 0
-    bands = {
+    bands: dict[str, dict[str, Any]] = {
         name: {"wins": 0, "losses": 0, "undecided": 0}
         for name in ("<1100", "1100-1299", "1300-1499", "1500+", "unknown")
     }
@@ -71,12 +91,18 @@ def summarize(rows: list[dict[str, Any]]) -> dict[str, Any]:
                 band = "1500+"
         bands[band][outcome] += 1
     crashes = sum(bool(r.get("crashed")) for r in rows)
+    for b in bands.values():
+        b["win_rate_95"] = interval(b["wins"], b["wins"] + b["losses"])
     return {
         "games": len(rows),
         "wins": wins,
         "losses": losses,
         "undecided": undecided,
         "win_rate_decided": wins / (wins + losses) if wins + losses else None,
+        "win_rate_95": interval(wins, wins + losses),
+        "games_by_freeze": dict(engines),
+        "distinct_opponents": len(opponents),
+        "most_games_against_one": max(opponents.values(), default=0),
         "peak_rating": max(ratings, default=None),
         "last_rating": ratings[-1] if ratings else None,
         "rated_games": len(ratings),
@@ -98,13 +124,21 @@ def summarize(rows: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
-def main() -> None:
+def main(argv: Sequence[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("games", type=Path)
     parser.add_argument("--format", required=True)
     parser.add_argument("--revision", required=True)
     parser.add_argument("--out", type=Path, required=True)
-    args = parser.parse_args()
+    parser.add_argument(
+        "--freeze", type=Path, help="only the games played under this manifest"
+    )
+    args = parser.parse_args(argv)
+    freeze = None
+    if args.freeze:
+        from wpa.baseline_manifest import freeze_id
+
+        freeze = freeze_id(args.freeze)
     raw = args.games.read_bytes()
     rows = [json.loads(line) for line in raw.splitlines() if line.strip()]
     report = {
@@ -113,7 +147,8 @@ def main() -> None:
         "format": args.format,
         "reporting_revision": args.revision,
         "source_sha256": hashlib.sha256(raw).hexdigest(),
-        "summary": summarize(rows),
+        "freeze": freeze,
+        "summary": summarize(rows, freeze),
     }
     args.out.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
 
