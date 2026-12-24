@@ -213,6 +213,8 @@ def single_file(docs: Sequence[Mapping], page: Path = PAGE) -> str:
         html,
     )
     html = re.sub(r'<link rel="(?:manifest|apple-touch-icon|icon)"[^>]*>\n?', "", html)
+    # the recordings page is a page of its own, which this one file can't hold
+    html = re.sub(r'\s*<p id="recordings">.*?</p>', "", html)
     # "<" can't close the script tag or open a comment inside it
     data = json.dumps(list(docs), allow_nan=False).replace("<", "\\u003c")
     spot = "<!-- games -->"

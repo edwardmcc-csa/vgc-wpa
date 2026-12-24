@@ -1,6 +1,7 @@
 // The page in a real browser, at an iPhone's size with touch and at a desktop's.
 const { chromium } = require("playwright-core");
 const assert = require("node:assert/strict");
+require("./capture.test.cjs");
 const page = process.argv[2] || "file://" + __dirname + "/index.html";
 const SIZES = [
   {name: "phone", viewport: {width: 375, height: 667}, isMobile: true, hasTouch: true},
@@ -116,6 +117,28 @@ const team = "Alcremie @ Leftovers\nAbility: Aroma Veil\nCalm Nature\n- Decorate
       await p.waitForTimeout(500);
       await p.reload();
       assert.equal(await p.locator("#games-list li").count(), 0);
+
+      // a recording of your own: a page beside this one, so not in the one file
+      if (!process.argv[2]) {
+        await p.click("#recordings a");
+        await p.waitForSelector("#how:not([hidden])");
+        assert(await p.isDisabled("#read"));
+        assert.match(await text("how"), /review_recording\.cmd/);
+        await p.click("#demo");
+        await p.fill("#targets", "p2:2");
+        await p.click("#save");
+        assert.match(await text("play"), /p2:2/);
+        const [download] = await Promise.all([p.waitForEvent("download"), p.click("#export")]);
+        const buffer = require("node:fs").readFileSync(await download.path());
+        await p.reload();
+        await p.setInputFiles("#file", {name: "capture.json", mimeType: "application/json", buffer});
+        await p.waitForSelector("#panel");
+        assert.match(await text("play"), /p2:2/);
+        assert.match(await text("audit"), /"targets": null/);
+        await fits();
+      } else {
+        assert.equal(await p.locator("#recordings").count(), 0);
+      }
       assert.deepEqual(wrong, [], name);
       await context.close();
     }
