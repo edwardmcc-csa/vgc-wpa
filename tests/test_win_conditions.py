@@ -23,6 +23,16 @@ def test_hits_needed_count_a_stat_drop_and_a_turn_to_recharge():
     assert hits_needed([(0.3, 1), (0.6, 1)], 1.0) == 2  # its best move
 
 
+def test_a_focus_sash_takes_one_more_attack_from_full_hit_points():
+    from wpa.duels import holds_on
+
+    assert holds_on({"item": "focussash", "hp": 1.0}, "blaze")
+    assert not holds_on({"item": "focussash", "hp": 0.99}, "blaze")
+    assert holds_on({"item": "", "hp": 1.0}, "sturdy")
+    assert hits_needed([(1.4, 1)], 1.0, holds=True) == 2
+    assert hits_needed([(0.6, 1)], 1.0, holds=True) == 2
+
+
 def test_the_faster_one_wins_an_even_race():
     assert settle(2, 2, 1.0) == 1.0 and settle(2, 2, 0.0) == 0.0
     assert settle(2, 2, 0.5) == 0.5
