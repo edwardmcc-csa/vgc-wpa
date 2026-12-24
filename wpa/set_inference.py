@@ -15,7 +15,7 @@ nature together), each with its chance, and every sign moves whole sets:
 A share is always kept for a set nobody was seen with. It is built from public
 games with open team sheets:
 
-    python -m wpa.set_inference build --logs FOLDER --out reports\\sets_regmd.json
+    python -m wpa.set_inference build --logs FOLDER --splits SPLITS.json
     python -m wpa.set_inference show GAME.json --player NAME --turn 4
     python -m wpa.set_inference check --logs OTHER_FOLDER
 
@@ -958,9 +958,15 @@ def knockout_questions(
 # --------------------------------------------------------------------------
 
 
-def read_logs(folders: Sequence[Path], since: str = "", until: str = "") -> list:
+def read_logs(
+    folders: Sequence[Path],
+    since: str = "",
+    until: str = "",
+    splits: Path | None = None,
+) -> list:
     """The games (tag, log) in these folders' `logs_*.json` and `logs_*.jsonl`,
-    uploaded from `since` on and before `until` (days, UTC)."""
+    uploaded from `since` on and before `until` (days, UTC). With `splits` (the
+    split file) only its training games: the test split stays closed."""
     from collections import Counter
 
     from wpa.fetch_replays import _date
@@ -979,6 +985,9 @@ def read_logs(folders: Sequence[Path], since: str = "", until: str = "") -> list
             for tag, (when, log) in json.loads(path.read_text("utf-8")).items():
                 if lo <= int(when) < hi:
                     out[tag] = log
+    if splits is not None:
+        where = json.loads(splits.read_text(encoding="utf-8"))["games"]
+        out = {t: log for t, log in out.items() if where.get(t) == "train"}
     return sorted(out.items())
 
 
@@ -1080,6 +1089,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     p.add_argument("--turn", type=int, default=1)
     p.add_argument("--team", help="show: your team paste, for a closed-sheet game")
     p.add_argument("--logs", nargs="+", type=Path, default=[])
+    p.add_argument("--splits", type=Path, help="learn from its training games only")
     p.add_argument("--since", default="", help="first day, e.g. 2026-12-06")
     p.add_argument("--until", default="", help="the day after the last")
     p.add_argument("--book", type=Path, default=DEFAULT)
@@ -1095,7 +1105,7 @@ def main(argv: Sequence[str] | None = None) -> None:
         return _show(a)
     if not a.logs:
         p.error(f"{a.what} needs --logs")
-    games = read_logs(a.logs, a.since, a.until)
+    games = read_logs(a.logs, a.since, a.until, a.splits)
     if a.what == "build":
         book = learn(games, _dex(a))
         save(book, a.out)

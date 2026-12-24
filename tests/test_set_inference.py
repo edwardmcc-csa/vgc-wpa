@@ -244,3 +244,15 @@ def test_the_commands_build_and_show(tmp_path, capsys, monkeypatch):
         I.main([*args[:3], "zed", *args[4:], "--book", str(out), "--fast"])
     with pytest.raises(SystemExit, match="build it first"):
         I.main([*args, "--book", str(tmp_path / "none.json"), "--fast"])
+
+
+def test_only_training_games_are_learned_from_when_the_splits_are_given(tmp_path):
+    from wpa.set_inference import read_logs
+
+    logs = {f"g-{k}": [100 + k, f"log {k}"] for k in range(4)}
+    (tmp_path / "logs_x.json").write_text(json.dumps(logs), encoding="utf-8")
+    splits = {"games": {"g-0": "train", "g-1": "test", "g-2": "val"}}
+    (tmp_path / "splits.json").write_text(json.dumps(splits), encoding="utf-8")
+    assert len(read_logs([tmp_path])) == 4
+    got = read_logs([tmp_path], splits=tmp_path / "splits.json")
+    assert [tag for tag, _log in got] == ["g-0"]  # g-3 is in no split: left out too
