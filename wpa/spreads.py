@@ -826,7 +826,11 @@ def damage_request(
             **{k: f.get(k) for k in ("fairyaura", "darkaura", *sorted(ALLY_BOOSTS))},
             # Week 13: only when up, so every other request stays as it was
             **({"gravity": True} if f.get("gravity") else {}),
-            **{k: True for k in ("tailwind_user", "tailwind_target") if f.get(k)},
+            **{
+                k: True
+                for k in ("tailwind_user", "tailwind_target", "fireboost")
+                if f.get(k)
+            },
         },
     )
 

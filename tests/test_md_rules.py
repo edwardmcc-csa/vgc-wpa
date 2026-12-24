@@ -1110,3 +1110,158 @@ def test_tatsugiri_goes_inside_before_it_can_mega_evolve(rules):
     out, _ = play(rules, (ME, sushi, fish), (FOE, FOE2), acts, p1_2=away)
     assert all(o.sides["p1"][1]["commanding"] for o in out)
     assert all(not o.sides["p1"][1]["mega"] for o in out)
+
+
+# ---- the seventh round -----------------------------------------------------
+
+
+def test_dragon_darts_hits_each_foe_once(rules):
+    me = sheet("dragapult", "clearbody", "dragondarts")
+    wall, other = sheet("snorlax", "gluttony"), sheet("snorlax", "gluttony", "protect")
+    darts = Action(0, "move", move="dragondarts", target=("foe", 0))
+
+    def lost(acts):
+        out, rv = play(rules, (me, ALLY), (wall, other), {"p1": [darts], **acts})
+        full = rv.max_hp("p2", 0)
+        return [sum(o.prob * (full - hp(o, rv, "p2", i)) for o in out) for i in (0, 1)]
+
+    left, right = lost(CALM)
+    assert left == pytest.approx(right, rel=0.01) and left > 0
+    guard = [Action(0, "move", move="splash"), Action(1, "move", move="protect")]
+    both = lost({"p2": guard})  # the other protects itself: both hit the first
+    assert both[1] == 0 and both[0] == pytest.approx(2 * left, rel=0.05)
+
+
+def test_a_fire_move_thaws(rules):
+    me = sheet("incineroar", "blaze", "flamethrower", "darkestlariat")
+    ice = {"status": "frz", "frz_n": 0}
+    foe = sheet("snorlax", "gluttony", "splash")
+    for move, thaws in (("flamethrower", True), ("darkestlariat", False)):
+        acts = {
+            "p1": [Action(0, "move", move=move, target=("foe", 0))],
+            "p2": [Action(0, "move", move="splash"), CALM["p2"][1]],
+        }
+        out, _ = play(rules, (me, ALLY), (foe, FOE2), acts, p2_0=ice)
+        frozen = sum(o.prob for o in out if o.sides["p2"][0]["status"] == "frz")
+        assert frozen == pytest.approx(0 if thaws else 0.75)
+
+
+def test_intimidate_stops_at_a_substitute(rules):
+    cat = sheet("incineroar", "intimidate")
+    away = {"active": False, "hp_fraction": 1.0}
+    acts = {"p1": [Action(0, "switch", switch_to=2)], **CALM}
+    out, _ = play(
+        rules, (ME, ALLY, cat), (FOE, FOE), acts, p1_2=away, p2_0={"sub_up": "full"}
+    )
+    assert all(o.sides["p2"][0]["boosts"] == {} for o in out)
+    assert all(o.sides["p2"][1]["boosts"] == {"atk": -1} for o in out)
+
+
+def test_a_pokemon_brought_back_is_not_fainted():
+    lines = ["|-damage|p1a: Sneasler|0 fnt", "|faint|p1a: Sneasler"]
+    assert read(*lines, "|turn|2")[0]["fainted"]
+    back = read(*lines, "|-heal|p1: Sneasler|50/100|[silent]", "|turn|2")[0]
+    assert not back["fainted"] and back["hp_fraction"] == 0.5
+
+
+# ---- the last rounds -------------------------------------------------------
+
+
+def test_only_a_pokemon_on_the_ground_is_kept_awake_by_electric_terrain(rules):
+    fld = R.Field(terrain="electricterrain", terrain_left=4)
+    me = sheet("amoonguss", "effectspore", "spore")
+    acts = {"p1": [Action(0, "move", move="spore", target=("foe", 0))], **CALM}
+    bird, cat = sheet("staraptor", "intimidate"), sheet("incineroar", "blaze")
+    for foe, sleeps in ((bird, True), (cat, False)):
+        out, _ = play(rules, (me, ALLY), (foe, FOE2), acts, fld)
+        assert all((o.sides["p2"][0]["status"] == "slp") == sleeps for o in out)
+
+
+def test_mega_heatran_keeps_the_fire_it_took_in(rules):
+    tran = sheet("heatran", "flashfire", "heatwave", item="heatranite")
+    acts = {"p1": [Action(0, "move", move="heatwave", mega=True)], **CALM}
+    lost = []
+    for state in ({}, {"flashfire": 1}):
+        foe = sheet("snorlax", "gluttony")
+        out, rv = play(rules, (tran, ALLY), (foe, FOE), acts, p1_0=state)
+        lost.append(max(rv.max_hp("p2", 0) - hp(o, rv, "p2", 0) for o in out))
+    assert lost[1] > 1.4 * lost[0]
+
+
+def test_unseen_fist_reaches_through_protect(rules):
+    me = sheet("golurk", "ironfist", "drainpunch", item="golurkite")
+    foe = sheet("snorlax", "gluttony", "protect")
+    hits = []
+    for mega in (False, True):
+        acts = {
+            "p1": [Action(0, "move", move="drainpunch", target=("foe", 0), mega=mega)],
+            "p2": [Action(0, "move", move="protect"), CALM["p2"][1]],
+        }
+        out, rv = play(rules, (me, ALLY), (foe, FOE2), acts)
+        hits.append(min(hp(o, rv, "p2", 0) for o in out) / rv.max_hp("p2", 0))
+    assert hits[0] == 1 and 0.6 < hits[1] < 1
+
+
+def test_expanding_force_at_one_foe_is_not_weakened(rules):
+    psychic = R.Field(terrain="psychicterrain", terrain_left=4)
+    me = sheet("armarouge", "weakarmor", "expandingforce")
+    acts = {"p1": [Action(0, "move", move="expandingforce", target=("foe", 0))]}
+    wall = sheet("snorlax", "gluttony")
+    most = []
+    for gone in (False, True):
+        state = {"p2_1": {"fainted": True, "active": False, "hp_fraction": 0.0}}
+        them = [Action(0, "move", move="splash")]
+        if not gone:
+            state, them = {}, CALM["p2"]
+        dex, moves, calc = rules
+        sheets = {"p1": (me, ALLY), "p2": (wall, FOE)}
+        sides = {
+            r: [dict(mon(m.species), item=m.item) for m in sheets[r]] for r in sheets
+        }
+        sides["p2"][1].update(state.get("p2_1", {}))
+        spreads = {(r, i): EVEN for r in sheets for i in (0, 1)}
+        rv = R.Resolver(dex, moves, calc, sheets, spreads)
+        ours = [*acts["p1"], Action(1, "move", move="protect")]
+        out = rv.resolve(sides, psychic, {"p1": ours, "p2": them})
+        most.append(max(rv.max_hp("p2", 0) - hp(o, rv, "p2", 0) for o in out))
+    assert most[1] == pytest.approx(most[0] / 0.75, rel=0.03)
+
+
+def test_moves_that_come_to_nothing(rules):
+    # Parting Shot at an ally that has fallen: it stays in
+    me = sheet("incineroar", "blaze", "partingshot", "healingwish")
+    away = {"active": False, "hp_fraction": 1.0, "_brought": True}
+    down = {"active": False, "fainted": True, "hp_fraction": 0.0}
+    acts = {"p1": [Action(0, "move", move="partingshot", target=("ally", 1))], **CALM}
+    dex, moves, calc = rules
+    sheets = {"p1": (me, ALLY, ME), "p2": (FOE, FOE2)}
+    sides = {r: [dict(mon(m.species), item=m.item) for m in sheets[r]] for r in sheets}
+    sides["p1"][1].update(down)
+    sides["p1"][2].update(away)
+    spreads = {(r, i): EVEN for r in sheets for i in range(len(sheets[r]))}
+    rv = R.Resolver(dex, moves, calc, sheets, spreads)
+    out = rv.resolve(sides, R.Field(), acts)
+    assert all(o.sides["p1"][0]["active"] for o in out)
+    # Healing Wish with nobody left to come in: it does not faint
+    sides["p1"][2].update(down)
+    wish = {"p1": [Action(0, "move", move="healingwish")], **CALM}
+    out = rv.resolve(sides, R.Field(), wish)
+    assert all(not o.sides["p1"][0]["fainted"] for o in out)
+
+
+def test_an_ability_the_log_says_was_changed():
+    line = "|-ability|p1a: Sneasler|Levitate|Unburden|[from] move: Doodle|[of] p2a: X"
+    assert read(line, "|turn|2")[0]["ability"] == "levitate"
+    shown = "|-ability|p1a: Sneasler|Intimidate|boost"
+    assert "ability" not in read(shown, "|turn|2")[0]
+
+
+def test_sucker_punch_finds_nothing_in_one_that_must_rest(rules):
+    me = sheet("kingambit", "defiant", "suckerpunch")
+    foe = sheet("snorlax", "gluttony", "hyperbeam")
+    acts = {
+        "p1": [Action(0, "move", move="suckerpunch", target=("foe", 0))],
+        "p2": [Action(0, "move", move="recharge"), CALM["p2"][1]],
+    }
+    out, _ = play(rules, (me, ALLY), (foe, FOE2), acts, p2_0={"recharge": 1})
+    assert all(o.sides["p2"][0]["hp_fraction"] == 1 for o in out)

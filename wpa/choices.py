@@ -228,7 +228,11 @@ def trapped(st: Mapping, foes: Sequence[Mapping], dex: Dex) -> bool:
         return True  # by Magma Storm, Infestation and the like (issue 3)
     own = _ability(st, form, dex)
     item = to_id(st.get("item") or "")
-    grounded = "flying" not in types and own != "levitate" and item != "airballoon"
+    grounded = (
+        "flying" not in types
+        and own not in ("levitate", "eelevate")
+        and item != "airballoon"
+    )
     for f in foes:
         if not f.get("active") or f.get("fainted"):
             continue

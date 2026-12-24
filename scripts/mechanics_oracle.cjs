@@ -48,6 +48,8 @@ function board(b) {
 				maxhp: mon.maxhp,
 				fainted: mon.fainted || !mon.hp,
 				active,
+				// it goes at the end of the turn (Emergency Exit) and has not gone yet
+				leaving: !!(active && mon.switchFlag),
 				slot: active ? 'ab'[side.active.indexOf(mon)] : '',
 				status: mon.fainted ? '' : mon.status,
 				boosts: active ? boosts : {},

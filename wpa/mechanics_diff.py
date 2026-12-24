@@ -347,7 +347,11 @@ def compare(
         k = our_key(o, rv, four)
         chances[k] = chances.get(k, 0.0) + o.prob
     seen: Counter = Counter()
+    apart = 0
     for b in boards:
+        if any(m and m.get("leaving") for r in ROLES for m in b["board"]["sides"][r]):
+            apart += b["n"]  # who comes in is chosen after the turn: not compared
+            continue
         seen[showdown_key(b["board"])] += b["n"]
     missing = [k for k in seen if k not in chances]
     rec: dict[str, Any] = {
@@ -358,6 +362,9 @@ def compare(
         "missing": sum(seen[k] for k in missing),
         "mass": round(sum(o.prob for o in outcomes), 9),
     }
+    if apart:
+        rec["not_compared"] = apart
+        odds = False
     if missing:
         worst = max(missing, key=lambda k: seen[k])
         near = min(chances, key=lambda k: (len(differences(k, worst)), -chances[k]))

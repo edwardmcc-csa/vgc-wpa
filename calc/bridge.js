@@ -237,6 +237,8 @@ function answer(req) {
   // Week 20: M-D's calculator reads Flash Fire's boost from the field, the
   // release from the attacker (`ability_on`); both are given
   if (attacker.abilityOn && attacker.hasAbility('Flash Fire')) f.attackerSide.isFireBoost = true;
+  // issue 3: in Champions it stays when Heatran Mega Evolves and loses the ability
+  if (req.field && req.field.fireboost) f.attackerSide.isFireBoost = true;
   let result = calculate(gen, attacker, defender, move, f);
   // Week 20: Payback's power comes from the engine, by the turn's real order
   // (`Resolver._turn_order`); the calculator doubles a power it is given when

@@ -593,17 +593,13 @@ class _Board:
                 other["ability"] = to_id(p[5])
         elif (
             t == "-ability"
-            and any(
-                x
-                in (
-                    "[from] move: Entrainment",
-                    "[from] move: Simple Beam",
-                    "[from] move: Worry Seed",
-                    "[from] ability: Trace",  # issue 3
-                )
-                for x in p[4:]
-            )
+            and len(p) > 5
+            and p[4]
+            and p[4] != "boost"
+            and not p[4].startswith("[")
         ):
+            # its ability changed: the line has the old one too (Entrainment, Simple
+            # Beam, and since issue 3 Trace, Doodle, Worry Seed, Mummy and the like)
             m["ability"] = to_id(p[3])
         elif t == "-start" and what == "curse":
             m["cursed"] = 1
@@ -883,6 +879,8 @@ class _Board:
                 if t == "-heal" and "[from] ability: Regenerator" in p[4:]:
                     m["regenerated"] = True
                 m["hp"], fainted = _hp(p[3])
+                if t == "-heal" and m["hp"] > 0:
+                    m["fainted"] = False  # by Revival Blessing (issue 3)
                 m["status"] = "" if fainted else _status(p[3])
                 paid = (
                     last is not None
