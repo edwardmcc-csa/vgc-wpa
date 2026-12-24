@@ -480,7 +480,7 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
     p = argparse.ArgumentParser(description=(__doc__ or "").split("\n\n")[0])
     p.add_argument("what", choices=("build", "next", "check"))
     p.add_argument("games", nargs="*", help="next: the set's games so far, saved")
-    p.add_argument("--player", default="", help="next: your Showdown name")
+    p.add_argument("--player", default="", help="next: your Showdown name (or p1, p2)")
     p.add_argument("--logs", type=Path)
     p.add_argument("--splits", type=Path, help="learn from its training games only")
     p.add_argument("--model", type=Path, default=DEFAULT)
@@ -531,6 +531,11 @@ def read(folder: Path, splits: Path | None = None) -> list[tuple[str, str]]:
     return sorted(out.items())
 
 
+def _points(chance: float) -> str:
+    """How far from even, in points."""
+    return f"{round(100 * (chance - 0.5)):+d}"
+
+
 def next_game(
     m: Model, logs: Sequence[tuple[str, str]], player: str, edges: Edges, dex: Dex
 ) -> str:
@@ -538,8 +543,9 @@ def next_game(
     data = examples(logs, edges)
     last = max(x.game for x in data)
     me = to_id(player)
-    mine = next((x for x in data if x.game == last and x.names[0] == me), None)
-    foe = next((x for x in data if x.game == last and x.names[1] == me), None)
+    now = [x for x in data if x.game == last]
+    mine = next((x for x in now if me in (x.names[0], x.role)), None)
+    foe = next((x for x in now if x is not mine), None)
     if mine is None or foe is None or mine.won is None:
         raise ValueError(f"{player} didn't finish a game in these files")
 
@@ -577,7 +583,7 @@ def next_game(
         out.append(
             f"  lead {names(mine.six, pick.lead)}, "
             f"behind {names(mine.six, pick.back)} "
-            f"(edge {pick.chance - 0.5:+.0%}, in the worse cases {pick.low - 0.5:+.0%})"
+            f"(edge {_points(pick.chance)}, in the worse cases {_points(pick.low)})"
         )
     return "\n".join(out)
 

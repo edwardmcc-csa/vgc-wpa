@@ -243,3 +243,46 @@ def test_only_training_games_are_learned_from_when_the_splits_are_given(tmp_path
     (tmp_path / "splits.json").write_text(json.dumps(splits), encoding="utf-8")
     assert len(read(tmp_path)) == 5
     assert [t for t, _ in read(tmp_path, tmp_path / "splits.json")] == ["g-0", "g-4"]
+
+
+def test_advice_for_the_next_game_names_their_likely_leads_and_your_plans():
+    from wpa.set_adapt import next_game
+    from wpa.team_sheets import Dex
+
+    dex = Dex({f"mon{i}": {"name": f"Mon {i}"} for i in range(6)}, {}, {})
+    one = game(1, (0, 1, 2, 3), (3, 4, 0, 1), "Bob")
+    m = fit(repeaters(100))
+    said = next_game(m, [("t1", one)], "Ann", lambda *a: EVEN, dex)
+    assert "Before game 2. They won the last one." in said
+    first = said.split("probably lead:\n")[1].split("\n")[0]
+    assert "Mon 3 + Mon 4" in first  # a winner leads the same again
+    assert said.count("behind") == 3
+    assert next_game(m, [("t1", one)], "p1", lambda *a: EVEN, dex) == said
+    with pytest.raises(ValueError, match="didn't finish a game"):
+        next_game(m, [("t1", one)], "Zed", lambda *a: EVEN, dex)
+
+
+@pytest.mark.skipif(
+    not (ROOT / "pokemon-showdown-md" / "dist").exists()
+    or not (ROOT / "damage-calc-md" / "calc" / "dist").exists(),
+    reason="needs Reg M-D's rules and calculator, built",
+)
+def test_real_matchups_are_the_two_sides_of_one_race():
+    from wpa.damage import Calc, for_format
+    from wpa.durations import FORMAT_MODS, showdown_for
+    from wpa.set_adapt import edges_from
+    from wpa.team_sheets import load_dex, sheets_from_log
+
+    name = "gen9championsvgc2026regmdbo3-2723356241"
+    path = ROOT / "tests" / "fixtures" / "md_games" / f"{name}.json"
+    log = json.loads(path.read_text("utf-8"))["log"]
+    dex = load_dex(
+        showdown_for("regmd", ROOT / "pokemon-showdown"), FORMAT_MODS["regmd"]
+    )
+    of = edges_from(dex, for_format(Calc(), "regmd"), lambda tag, log: {})
+    sheets = sheets_from_log(log)
+    ours, theirs = (of(name, log, sheets, r) for r in ("p1", "p2"))
+    assert np.allclose(ours, 1 - theirs.T)
+    assert 0 < ours.mean() < 1 and ours.std() > 0.2
+    # Latias against Rotom-Heat: levitating Dragon, resists what it throws
+    assert ours[3, 4] == 1.0
