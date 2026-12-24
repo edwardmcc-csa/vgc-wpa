@@ -132,6 +132,7 @@ WEEK13 = (
     "glaiverush",
     "flashfire",  # Week 14
     "bound_by",  # Week 14: who bound it (the bind ends when that one is gone)
+    "bound_for",  # issue 3: the ends of turn it has been held
 )
 # what leaving the field ends (Rage Fist's hits too, in Champions; the Toxic
 # count starts again; Leech Seed, Taunt, Yawn and Disable end)
@@ -496,12 +497,15 @@ class _Board:
             m["moved"] = True
             # nor did it protect itself: a run of Protects is over (issue 3)
             m["protect_streak"] = 0
+            m.pop("charging", None)  # nor does its charge go on
             if what == "recharge":
                 m.pop("recharge", None)
         if t == "-damage":
             # badly poisoned: each end of turn's damage counts one more
             if len(p) > 4 and "[from] psn" in p[4:] and p[3].endswith("tox"):
                 m["tox_n"] = m.get("tox_n", 0) + 1
+            if "[partiallytrapped]" in p[4:] and "bound_for" in m:
+                m["bound_for"] += 1  # it ends after four or five (issue 3)
             return
         if t in ("-status", "-curestatus"):
             m.pop("slp_n", None)  # a new status, or none, starts the count again
@@ -567,6 +571,7 @@ class _Board:
             m.pop("types", None)
         elif t == "-activate" and what in BINDING:
             m["bound"] = 8  # an eighth each end of turn (Week 12)
+            m["bound_for"] = 0
             # Week 14: who bound it (`[of]`), and a sixth with its Binding Band
             of = next((x[5:] for x in p[4:] if x.startswith("[of] ")), None)
             k = self._index(of[:2], of) if of and of[:2] in self.mons else None
@@ -576,6 +581,7 @@ class _Board:
                     m["bound"] = 6
         elif t == "-end" and "[partiallytrapped]" in p[4:]:
             m.pop("bound", None)
+            m.pop("bound_for", None)
         elif t == "-start" and what == "abilityslowstart":
             m["slowstart"] = 1  # Week 20 (Reg M-D): half Attack and Speed
         elif t == "-end" and what == "slowstart":
@@ -668,8 +674,9 @@ class _Board:
         released = m.get("charging") == move and "[still]" not in p[4:]
         if released:
             m.pop("charging", None)  # the charged move goes off
-        if move != "destinybond":
-            m.pop("destinybond", None)  # it ends when the Pokemon moves again
+        # it ends when the Pokemon moves again; one that works has its own line,
+        # and a second in a row fails (issue 3)
+        m.pop("destinybond", None)
         m.pop("glaiverush", None)  # so does Glaive Rush (its own line follows)
         called = any(x.startswith("[from]") and "lockedmove" not in x for x in p[4:])
         # the real-data check: Fake Out only before moving, and Choice locks

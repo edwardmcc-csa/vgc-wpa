@@ -108,6 +108,13 @@ CRIT_IMMUNE = {"battlearmor", "shellarmor"}
 # Week 11 Task 3: the Champions rules (`data/mods/champions/conditions.ts`)
 PARALYSED = 1 / 8  # the chance a paralysed Pokemon cannot move
 SLEEP_WAKE = {1: 0.0, 2: 1 / 3}  # waking on the n-th try (third and later: sure)
+HELD = ("bound", "bound_by", "bound_for")
+# issue 3: moves that break the other side's screens as they hit, that eat the
+# target's Berry, that do not see its evasion, and the abilities that do not either
+BREAKS_SCREENS = {"brickbreak", "psychicfangs", "ragingbull"}
+EATS_BERRY = {"bugbite", "pluck"}
+SEES_NO_EVASION = {"chipaway", "darkestlariat", "sacredsword"}
+KEEN = {"unaware", "keeneye", "mindseye", "illuminate"}
 CONFUSED_HIT = 0.33  # Showdown's randomChance(33, 100)
 LEAVING = (
     "confused",
@@ -140,6 +147,7 @@ LEAVING = (
     "glaiverush",
     "flashfire",  # Week 14
     "bound_by",
+    "bound_for",  # issue 3: the ends of turn it has been held
     "slowstart",  # Week 20: it starts again when it comes back in
     "bare",  # issue 3
     "throatchop",
@@ -654,6 +662,7 @@ MON_DETAILS: tuple[tuple[str, Any], ...] = (
     ("flashfire", 0),
     ("eaten", ""),
     ("bound_by", -1),
+    ("bound_for", -1),
     ("commanding", 0),
     ("commanded", -1),
     ("slowstart", 0),
@@ -1186,7 +1195,11 @@ class Resolver:
                                 end.add(
                                     [b]
                                     if b.winner
-                                    else [self._mirror(e) for e in self._end_of_turn(b)]
+                                    else [
+                                        self._mirror(e)
+                                        for c in self._let_go(b)
+                                        for e in self._end_of_turn(c)
+                                    ]
                                 )
                             continue
                         (role, act), tail = rest[0], rest[1:]
@@ -1410,7 +1423,9 @@ class Resolver:
                 j = a.switch_to if a.kind == "switch" else a.user
                 for b in worlds:
                     if a.kind == "switch":
-                        self._switch(b, r, a.user, a.switch_to)
+                        # (Tatsugiri just gone inside Dondozo stays: issue 3)
+                        if not b.sides[r][a.user].get("commanding"):
+                            self._switch(b, r, a.user, a.switch_to)
                         continue
                     st = b.sides[r][a.user]
                     if st["mega"] or st["fainted"] or not st["active"]:
@@ -1552,6 +1567,7 @@ class Resolver:
         o, n = w.sides[role][old], w.sides[role][new]
         if n["fainted"] or n["active"]:
             return False
+        nervous = o["active"] and self.ability(role, old, o) == "unnerve"
         if o["active"] and not o["fainted"]:
             if self.ability(role, old, o) == "regenerator":
                 full = self.max_hp(role, old)  # a third back on leaving
@@ -1598,6 +1614,8 @@ class Resolver:
                 x["seeded"] = new
             if x.get("attract") == old:
                 x.pop("attract")  # its cause left the field
+        if nervous:
+            self._calmed(w, _other(role))
         if entry:
             self._on_entry(w, role, new)
         return True
@@ -1992,6 +2010,7 @@ class Resolver:
         its first turn is over: no Fake Out or First Impression after (Week 20)."""
         w.acted.add((role, idx))
         w.sides[role][idx]["moved"] = True
+        w.sides[role][idx].pop("charging", None)  # nor does its charge go on
 
     def _requeued(self, w: _World, tail: tuple) -> tuple:
         """Encore in Champions (`data/mods/champions/moves.ts`) changes the
@@ -2673,7 +2692,7 @@ class Resolver:
             side[sc] = min(HAZARDS[sc], side.get(sc, 0) + 1)
             return [w]
         if sc in SIDE_TIMED:
-            if sc == "auroraveil" and w.fld.weather != "snowscape":
+            if sc == "auroraveil" and self._sky(w) != "snowscape":
                 return [w]
             sides = w.fld.sides[role]
             if sc in sides:
@@ -3416,10 +3435,14 @@ class Resolver:
             return 1.0
         st = w.sides[role][a.user]
         t = w.sides[tgt[0]][tgt[1]]
-        stage = st["boosts"].get("accuracy", 0) - t["boosts"].get("evasion", 0)
-        stage = max(-6, min(6, stage))
-        mult = (3 + stage) / 3 if stage >= 0 else 3 / (3 - stage)
         ab = self.ability(role, a.user, st)
+        up, away = st["boosts"].get("accuracy", 0), t["boosts"].get("evasion", 0)
+        if ab not in MOLD and self.ability(tgt[0], tgt[1], t) == "unaware":
+            up = 0  # issue 3
+        if ab in KEEN or a.move in SEES_NO_EVASION:
+            away = 0
+        stage = max(-6, min(6, up - away))
+        mult = (3 + stage) / 3 if stage >= 0 else 3 / (3 - stage)
         veil = {"snowscape": "snowcloak", "sandstorm": "sandveil"}.get(weather)
         if veil and ab not in MOLD and self.ability(tgt[0], tgt[1], t) == veil:
             mult *= 0.8  # issue 3
@@ -4278,29 +4301,30 @@ class Resolver:
         else:
             spread = False
         exits = self._exit_hp(w)  # Emergency Exit's hit points before the move
+        # a move at two or three is worked out for all of them before it does
+        # anything to one: the burn, the boost or the aura gone that the first
+        # brings does not change the others' hit (issue 3)
+        ready = {}
+        if spread and len(targets) > 1:
+            ready = {t: self._aimed(w, role, a, m, t, spread) for t in targets}
         out = [w]
         for tgt in targets:
             nxt = []
             for b in out:
-                tt = b.sides[tgt[0]][tgt[1]]
-                if (
-                    tt["fainted"]
-                    or not tt["active"]
-                    or self._blocked(b, role, a, m, tgt, spread)
-                ):
+                got = ready.get(tgt) or self._aimed(b, role, a, m, tgt, spread)
+                stopped, ab, acc, hits = got
+                if stopped:
                     self._touched_shield(b, role, a, m, tgt)
                     nxt.append(b)
                     continue
-                ab = self._absorbs(b, role, a, m, tgt)
                 if ab:
                     self._take_in(b, tgt, ab)  # before the accuracy check
                     nxt.append(b)
                     continue
-                acc = self._accuracy(b, role, a, m, tgt)
                 if acc < 1:
                     miss = b.clone(b.p * (1 - acc))
                     nxt.append(miss)
-                for pd, dmg in self._grouped(b, role, a, m, tgt, spread):
+                for pd, dmg in hits:
                     h = b.clone(b.p * acc * pd)
                     self._apply_hit(h, role, a, m, tgt, dmg)
                     nxt.append(h)
@@ -4336,6 +4360,20 @@ class Resolver:
         if mv in RAMPAGES:
             out = [x for b in out for x in self._rampage(b, role, a.user)]
         return out
+
+    def _aimed(
+        self, w: _World, role: str, a: Action, m: Mapping, tgt, spread: bool
+    ) -> tuple[bool, str, float, list[tuple[float, int]]]:
+        """What a move at this target comes to: whether something stops it, the
+        ability that takes it in, the chance it hits, and the damage it then does."""
+        t = w.sides[tgt[0]][tgt[1]]
+        if t["fainted"] or not t["active"] or self._blocked(w, role, a, m, tgt, spread):
+            return True, "", 0.0, []
+        ab = self._absorbs(w, role, a, m, tgt)
+        if ab:
+            return False, ab, 0.0, []
+        acc = self._accuracy(w, role, a, m, tgt)
+        return False, "", acc, self._grouped(w, role, a, m, tgt, spread)
 
     def _rampage(self, w: _World, role: str, idx: int) -> list[_World]:
         """Outrage and the like (issue 3): two or three turns, as likely, then
@@ -4487,6 +4525,9 @@ class Resolver:
         self, w: _World, role: str, a: Action, m: Mapping, tgt, dmg: int
     ) -> None:
         t = w.sides[tgt[0]][tgt[1]]
+        if a.move in BREAKS_SCREENS and dmg > 0:
+            for k in SCREENS:  # before the hit, which the calculator knows (issue 3)
+                w.fld.sides[tgt[0]].pop(k, None)
         if t.get("sub") and tgt != (role, a.user) and not self._bypasses(role, a, m):
             took = min(dmg, t["sub"])  # the substitute takes it, the Pokemon none
             t["sub"] -= took
@@ -4540,6 +4581,7 @@ class Resolver:
                 band = w.sides[role][a.user].get("item") == "bindingband"
                 t["bound"] = 6 if band else 8
                 t["bound_by"] = a.user  # Week 14: it ends when this one is gone
+                t["bound_for"] = 0
         if (
             dmg > 0
             and new
@@ -4578,7 +4620,8 @@ class Resolver:
                 u["bonded"] = 1
                 self._boost(u, {"atk": 1, "spa": 1, "spe": 1})
         else:
-            if a.move != "knockoff":  # which takes the Berry before it is eaten
+            # (Knock Off, Bug Bite and Pluck take the Berry before it is eaten)
+            if a.move != "knockoff" and a.move not in EATS_BERRY:
                 self._sitrus(w, t, new, max_hp)
             if dealt > 0 and tgt != (role, a.user):
                 self._on_hit(w, role, a, m, tgt, times)
@@ -4591,6 +4634,8 @@ class Resolver:
             # from the hit that knocks it out
             spikes = w.fld.sides[_other(tgt[0])]
             spikes["toxicspikes"] = min(2, spikes.get("toxicspikes", 0) + 1)
+        if dealt > 0 and a.move in EATS_BERRY:
+            self._eat_theirs(w, (role, a.user), tgt)
         # contact punishment
         if dealt > 0 and "contact" in (m.get("flags") or []):
             st = w.sides[role][a.user]
@@ -4602,8 +4647,12 @@ class Resolver:
                 frac = (1 / 6 if t.get("item") == "rockyhelmet" else 0) + (
                     1 / 8 if ab in ROUGH else 0
                 )
-                for _ in range(times if frac else 0):
+                for n in range(times if frac else 0):
                     self._lose(w, (role, a.user), frac)
+                    if st["fainted"]:
+                        if n < times - 1:  # the hits left never come (issue 3)
+                            w.partial.add("it faints between the hits of a move")
+                        break
         # what an ability does on a damaging hit (after Week 11): Spicy Spray
         # burns the attacker every time; the ones that act by chance are not
         # modelled, and say so
@@ -4703,9 +4752,10 @@ class Resolver:
         if not m.get("drain") or not dealt or st["fainted"] or st.get("healblock"):
             return
         n, d = m["drain"]
-        root = 1.3 if st.get("item") == "bigroot" else 1
         # (from a substitute, rounded up: Showdown's onTryPrimaryHit)
-        gain = -int(-dealt * n // d) if up else _round(dealt * n / d * root)
+        gain = -int(-dealt * n // d) if up else _round(dealt * n / d)
+        if st.get("item") == "bigroot":
+            gain = (gain * 5324 + 2047) // 4096  # of what is already rounded (issue 3)
         share = gain / self.max_hp(role, a.user)
         if self.ability(tgt[0], tgt[1], w.sides[tgt[0]][tgt[1]]) != "liquidooze":
             st["hp_fraction"] = min(1.0, st["hp_fraction"] + share)
@@ -4823,6 +4873,40 @@ class Resolver:
             for j, x in enumerate(w.sides[foe])
         )
 
+    def _calmed(self, w: _World, role: str) -> None:
+        """Unnerve has left the field: the Berries it held back (issue 3)."""
+        for j, x in enumerate(w.sides[role]):
+            if x["active"] and not x["fainted"] and x.get("item"):
+                full = self.max_hp(role, j)
+                self._sitrus(w, x, round(x["hp_fraction"] * full), full)
+
+    def _eat_theirs(self, w: _World, who, tgt) -> None:
+        """Bug Bite and Pluck (issue 3): the target's Berry goes, and does for the
+        user what it does when eaten; before Rocky Helmet and the like."""
+        t, me = w.sides[tgt[0]][tgt[1]], w.sides[who[0]][who[1]]
+        berry = t.get("item") or ""
+        if not berry.endswith("berry") or me["fainted"]:
+            return
+        if self.ability(tgt[0], tgt[1], t) == "stickyhold" and not t["fainted"]:
+            full = self.max_hp(*tgt)
+            self._sitrus(w, t, round(t["hp_fraction"] * full), full)
+            return
+        t["item"], t["rev_item"] = "", berry
+        full = self.max_hp(*who)
+        if berry == "sitrusberry":
+            self._heal(w, who[0], who[1], (full // 4) / full)
+        elif berry == "oranberry":
+            self._heal(w, who[0], who[1], 10 / full)
+        elif berry in CURE_BERRIES:
+            if me["status"] in CURE_BERRIES[berry]:
+                me["status"] = ""
+                for k in ("slp_n", "frz_n", "tox_n", "rest_sleep"):
+                    me.pop(k, None)
+            if berry == "lumberry":
+                me.pop("confused", None)
+        elif berry not in RESIST_BERRIES:
+            w.partial.add(f"item:{berry}")
+
     def _sitrus(self, w: _World, st: dict, hp: int, max_hp: int) -> None:
         """Sitrus Berry: a quarter back once the holder is at half or less, from
         any damage (Week 13: it was eaten only after a hit)."""
@@ -4897,8 +4981,8 @@ class Resolver:
             return [w]
         st["hp_fraction"] = (hp - quarter) / max_hp
         st["sub"] = quarter
-        st.pop("bound", None)  # it slips out of Infestation and the like (issue 3)
-        st.pop("bound_by", None)
+        for k in HELD:
+            st.pop(k, None)  # it slips out of Infestation and the like (issue 3)
         return [w]
 
     def _faint(self, w: _World, who) -> None:
@@ -4907,6 +4991,7 @@ class Resolver:
         last to faint wins its side the game, which is the side the first win
         went to, so that one stands."""
         st = w.sides[who[0]][who[1]]
+        nervous = self.ability(who[0], who[1], st) == "unnerve"
         inside = st.pop("commanded", None)  # Week 20: Tatsugiri comes out
         if inside is not None:
             w.sides[who[0]][inside].pop("commanding", None)
@@ -4917,6 +5002,8 @@ class Resolver:
                 x.pop("attract")  # its cause left the field
         if w.winner is None and not _left(w, who[0]):
             w.winner = _other(who[0])
+        if nervous:
+            self._calmed(w, _other(who[0]))
 
     def _after_attack(self, w: _World, role: str, a: Action, m: Mapping) -> None:
         st = w.sides[role][a.user]
@@ -5204,10 +5291,13 @@ class Resolver:
                 if st["fainted"]:
                     continue
                 if st.get("bound") and self._binder_gone(w, r, st):
-                    st.pop("bound")  # Week 14: Showdown ends it, with no damage
-                    st.pop("bound_by", None)
-                if st.get("bound") and ab != "magicguard":
-                    self._lose(w, (r, j), 1 / st["bound"])
+                    for k in HELD:  # Week 14: Showdown ends it, with no damage
+                        st.pop(k, None)
+                if st.get("bound"):
+                    if "bound_for" in st:
+                        st["bound_for"] += 1
+                    if ab != "magicguard":
+                        self._lose(w, (r, j), 1 / st["bound"])
                 if st.get("cursed") and ab != "magicguard" and not st["fainted"]:
                     self._lose(w, (r, j), 1 / 4)
                 if st.get("saltcure") and ab != "magicguard" and not st["fainted"]:
@@ -5291,6 +5381,31 @@ class Resolver:
         if len(out) == 1:
             return out
         return _merge(out, self.resolution, self.prune)
+
+    def _let_go(self, w: _World) -> list[_World]:
+        """Infestation and the like hold for four or five ends of turn, as likely
+        (seven with the user's Grip Claw), then end, with no damage (issue 3). One
+        whose start is not known is left as it is."""
+        out = [w]
+        for r in ROLES:
+            for j, x in enumerate(w.sides[r]):
+                n, by = x.get("bound_for"), x.get("bound_by")
+                if not x.get("bound") or n is None or not x["active"]:
+                    continue
+                foes = w.sides[_other(r)]
+                claw = isinstance(by, int) and foes[by].get("item") == "gripclaw"
+                if n < (7 if claw else 4):
+                    continue
+                nxt = []
+                for b in out:
+                    if n == 4 and not claw:
+                        nxt.append(b.clone(b.p / 2))
+                        b.p /= 2
+                    for k in HELD:
+                        b.sides[r][j].pop(k, None)
+                    nxt.append(b)
+                out = nxt
+        return out
 
     @staticmethod
     def _binder_gone(w: _World, r: str, st: Mapping) -> bool:

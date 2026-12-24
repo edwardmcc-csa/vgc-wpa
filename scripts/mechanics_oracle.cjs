@@ -142,6 +142,8 @@ function choice(b, side, actions) {
 			text += whose === 'foe' ? ` ${there + 1}` : ` -${there + 1}`;
 		} else if ((b.dex.moves.get(a.move) || {}).target === 'adjacentAlly') {
 			text += ` -${2 - side.active.indexOf(mon)}`; // its partner has fainted
+		} else if ((b.dex.moves.get(a.move) || {}).target === 'adjacentAllyOrSelf') {
+			text += ` -${1 + side.active.indexOf(mon)}`; // itself (Acupressure)
 		}
 		return text + (a.mega ? ' mega' : '');
 	}).join(', ');
