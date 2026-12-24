@@ -49,6 +49,7 @@ models_v4_full/
 features_v4_preview/
 models_v4_preview/
 wobble_v4/
+benchmark/
 reports/
 features_v4b_full/
 models_v4_avg/
@@ -67,6 +68,3 @@ models_v4_avg_w17/
 
 # Week 19: the Showdown password (kept outside the repo; never committed)
 showdown_password.txt
-
-# Issue 4: the frozen benchmark games, by replay id (docs/COMPETITIVE-BENCHMARK.md)
-benchmark/
