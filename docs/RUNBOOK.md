@@ -2539,7 +2539,8 @@ Life Orb Kingambit, White Herb Sneasler; usual spreads).
 
 The models learnt M-D from 2 to 6 December (4,392 games). The replays since
 then are added beside that corpus, in `data_md2`, so nothing the bot loads
-changes. `build\w21\w21_tonight.cmd` runs these steps; by hand (about 45 minutes):
+changes. The training that follows is in `docs/RETRAIN-REGMD.md`.
+`build\w21\w21_tonight.cmd` runs these steps; by hand (about 45 minutes):
 ```
 python -m wpa.new_games --corpus battle_logs_md --new reports\md_fresh --out data_md2 --hold-from 2026-12-18
 python -m wpa.reparse --battle_logs_dir data_md2\battle_logs --out_dir data_md2\states --num_workers 6
@@ -2558,36 +2559,6 @@ python -m wpa.features --split-logs data_md2\logs --logs data_md2\battle_logs --
   the step stops if any game already split would move or is missing. Its last
   line must read `moved: 0`.
 - `splits.json` itself is only read.
-
-## 50. Issue 56: the Reg M-D models trained again, and compared
-
-**When:** after section 49 (`data_md2\done.txt` is there) and after issue 3's
-corrected rules are on this computer, with no bot game running. **Double-click**
-`training\retrain_regmd.cmd`. It can be stopped; clicked again, it carries on with the
-step it was in. Finished steps are remembered in `reports\retrain_regmd\steps`; to do
-one again, delete its file there.
-
-| Part | What it does | Where it goes |
-|---|---|---|
-| 1 | tests; puts the games to compare on apart | `data_md2\compare` |
-| 2 | bring, win, choice, lead and forced-switch models, and the win model with their sheet hidden | `models_md2` |
-| 3 | the same games' features for the present models, then old against new | `reports\retrain_regmd\comparison.txt` |
-| 4 | how strongly players pick their better choices, all and by rating | `models_md2\regmd` |
-
-`models_v4`, `models_v4_avg` and `models_v4_preview` are only read. The bot goes on
-playing with them until the product owner decides.
-
-**The comparison** (`wpa.compare_models`) asks both sets of models about the same games:
-- the validation games of the new split. The new win model stopped its training by
-  them, which favours it a little;
-- the days held back, 18 to 20 December, and of those only the games whose pair of
-  teams nobody trained on. Nothing was chosen by them. The test split stays closed.
-
-Every difference is paired and has a 95% interval that draws whole sets. The rule is
-issue 56's: recommended when the win model's Brier score and log loss are both better on
-both groups, with the whole interval on the good side, and no measure over all games is
-worse with its whole interval on the bad side. Turns and ratings are printed beside it
-and decide nothing.
 
 ## If something goes wrong
 
