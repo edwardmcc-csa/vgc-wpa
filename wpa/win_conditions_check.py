@@ -194,6 +194,15 @@ def see(games: Iterable[tuple[str, str]], dex: Dex, durations, calc, usage_for) 
     return out
 
 
+def apart(train: Seen, test: Seen) -> Seen:
+    """The test games without those of a set that was learned from."""
+    known = {x.cluster for x in train.looks}
+    return Seen(
+        [x for x in test.looks if x.cluster not in known],
+        [f for f in test.falls if f[2].cluster not in known],
+    )
+
+
 def after_falls(train: Sequence[Look], seen: Seen):
     """`lost_pairs` with the win chance that Pokemon and hit points left give."""
     w = fit(_inputs(train, False), np.array([x.won for x in train], float))
@@ -276,7 +285,7 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
         games = games[: a.most] if a.most else games
         seen.append(see(games, dex, durations, calc, store.for_game))
         print(f"{folder}: {len(games)} games read", flush=True)
-    print(report(*seen))
+    print(report(seen[0], apart(*seen)))
 
 
 if __name__ == "__main__":  # pragma: no cover

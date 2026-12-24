@@ -39,3 +39,12 @@ def test_losing_the_only_answer_is_set_against_losing_another():
     )
     assert a["keep"][2] == 2 and a["other"][2] == 1
     assert abs(a["keep"][0] - (0.5 - 0.55)) < 1e-9  # won 1 of 2, expected 1.1
+
+
+def test_a_set_learned_from_is_never_tested_on():
+    from wpa.win_conditions_check import Seen, apart
+
+    a, b = looks(4, True), looks(6, True)
+    kept = apart(Seen(a, []), Seen(b, [("p1", True, b[0]), ("p2", True, b[5])]))
+    assert {x.cluster for x in kept.looks} == {"set2"}
+    assert [x.cluster for _s, _k, x in kept.falls] == ["set2"]
