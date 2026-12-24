@@ -1044,7 +1044,7 @@ def _show(a) -> None:
         text = team.read_text(encoding="utf-8")
         log = R.with_sheets(log, R.side_of(log, a.player), text)
     try:
-        role = R.side_of(log, a.player)
+        role = a.player if a.player in ROLES else R.side_of(log, a.player)
     except R.ReplayError as e:
         raise SystemExit(f"{a.player} is not in this game") from e
     book, dex = load(a.book), _dex(a)
@@ -1085,7 +1085,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     p = argparse.ArgumentParser(description=(__doc__ or "").split("\n\n")[0])
     p.add_argument("what", choices=("build", "show", "check"))
     p.add_argument("game", nargs="?", help="show: a saved replay")
-    p.add_argument("--player", default="", help="show: your Showdown name")
+    p.add_argument("--player", default="", help="show: your Showdown name (or p1, p2)")
     p.add_argument("--turn", type=int, default=1)
     p.add_argument("--team", help="show: your team paste, for a closed-sheet game")
     p.add_argument("--logs", nargs="+", type=Path, default=[])
