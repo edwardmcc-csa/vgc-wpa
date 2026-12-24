@@ -177,3 +177,16 @@ def test_showdown_says_what_is_not_allowed():
     text = "Sneasler @ White Herb\nAbility: Unburden\nLevel: 50\nEVs: 2 HP / 32 Atk / 32 Spe\nAdamant Nature\n- Close Combat\n- Surf\n- Protect\n- Rock Slide"
     said = not_allowed(text, "regmd", ROOT / "pokemon-showdown")
     assert any("Surf" in x for x in said)
+
+
+def test_only_training_games_make_the_field_when_the_splits_are_given(tmp_path):
+    import json
+
+    from wpa.team_change import read_logs
+
+    logs = {f"g-{k}": [100 + k, f"log {k}"] for k in range(3)}
+    (tmp_path / "logs_x.json").write_text(json.dumps(logs), encoding="utf-8")
+    splits = {"games": {"g-0": "train", "g-1": "test"}}
+    (tmp_path / "splits.json").write_text(json.dumps(splits), encoding="utf-8")
+    assert len(read_logs(tmp_path)) == 3
+    assert read_logs(tmp_path, tmp_path / "splits.json") == [("g-0", "log 0")]

@@ -1,6 +1,6 @@
 """Issue 17: what a change to your team gains, and what it gives up.
 
-    python -m wpa.team_change build --logs FOLDER
+    python -m wpa.team_change build --logs FOLDER --splits SPLITS.json
     python -m wpa.team_change compare my_team.txt new_team.txt
     python -m wpa.team_change points my_team.txt --mon Sneasler
 
@@ -317,6 +317,22 @@ def teams_from(
     return list(out.values())
 
 
+def read_logs(folder: Path, splits: Path | None = None) -> list[tuple[str, str]]:
+    """The games (tag, log) in a folder's `logs_*.jsonl` and `logs_*.json`. With
+    `splits` (the split file) only its training games: the test split stays
+    closed."""
+    from wpa.new_games import _records
+
+    out = {r["id"]: r["log"] for r in _records(folder, Counter())}
+    for path in sorted(folder.glob("logs_*.json")):
+        for tag, (_when, log) in json.loads(path.read_text("utf-8")).items():
+            out[tag] = log
+    if splits is not None:
+        where = json.loads(splits.read_text(encoding="utf-8"))["games"]
+        out = {t: log for t, log in out.items() if where.get(t) == "train"}
+    return sorted(out.items())
+
+
 def save_field(teams: Sequence[FieldTeam], path: Path) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     data = [{"kinds": t.kinds, "mons": [astuple(m) for m in t.mons]} for t in teams]
@@ -447,7 +463,6 @@ def say(got: Comparison, old, new, names: Callable[[str], str]) -> str:
 def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
     from wpa.damage import Calc, for_format
     from wpa.durations import FORMAT_MODS, showdown_for
-    from wpa.new_games import _records
     from wpa.playstyles import team_tags
     from wpa.spreads import UsageStore
     from wpa.team_sheets import load_dex
@@ -458,6 +473,7 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
     p.add_argument("--mon", default="", help="points: which Pokemon")
     p.add_argument("--speed", action="store_true", help="points: move Speed too")
     p.add_argument("--logs", type=Path, help="build: a folder of games")
+    p.add_argument("--splits", type=Path, help="build: from its training games only")
     p.add_argument("--field", type=Path, default=FIELD)
     p.add_argument("--most", type=int, default=300, help="opposing teams at most")
     p.add_argument("--format", default="regmd")
@@ -474,13 +490,7 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
         if a.logs is None or not a.logs.is_dir():
             p.error("build needs --logs with a folder of games")
 
-        def games():
-            yield from ((r["id"], r["log"]) for r in _records(a.logs, Counter()))
-            for path in sorted(a.logs.glob("logs_*.json")):
-                data = json.loads(path.read_text(encoding="utf-8"))
-                yield from ((tag, log) for tag, (_when, log) in data.items())
-
-        teams = teams_from(games(), lambda t: team_tags(t, dex))
+        teams = teams_from(read_logs(a.logs, a.splits), lambda t: team_tags(t, dex))
         save_field(teams, a.field)
         print(f"{a.field}: {len(teams)} teams")
         return

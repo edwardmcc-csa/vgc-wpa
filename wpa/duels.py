@@ -62,10 +62,20 @@ class Duel:
         return settle(self.ours, self.theirs, self.first, self.behind)
 
 
-def hits_needed(attacks: Sequence[tuple[float, int | str]], hp: float) -> int:
+def holds_on(state: Mapping, ability: str) -> bool:
+    """One attack can't knock it out from full hit points."""
+    return state["hp"] >= 1.0 and (
+        state.get("item") == "focussash" or ability == "sturdy"
+    )
+
+
+def hits_needed(
+    attacks: Sequence[tuple[float, int | str]], hp: float, holds: bool = False
+) -> int:
     """The fewest turns to take `hp` (a share of full hit points) with the best
     of these attacks, each (share taken, turns it takes; "drop" for one that
-    weakens its user by two stages each time)."""
+    weakens its user by two stages each time). `holds`: it is left with 1 hit
+    point by an attack that would have knocked it out at once (`holds_on`)."""
     best = NEVER
     for share, pace in attacks:
         if share <= 0:
@@ -78,6 +88,8 @@ def hits_needed(attacks: Sequence[tuple[float, int | str]], hp: float) -> int:
             turns = k if left <= 1e-9 else NEVER
         else:
             turns = (math.ceil(hp / share - 1e-9) - 1) * int(pace) + 1
+        if holds and turns == 1:
+            turns = 2 if pace in (1, "drop") else 1 + int(pace)
         if turns <= MOST:
             best = min(best, turns)
     return best
@@ -213,12 +225,16 @@ def table(
 
     mine, foes = speeds(ours, role), speeds(theirs, other)
     out = {}
-    for i, (_m, a_st, _s) in ours.items():
-        for j, (_m2, d_st, _s2) in theirs.items():
+    for i, (a_mon, a_st, _s) in ours.items():
+        for j, (d_mon, d_st, _s2) in theirs.items():
             gap = (mine[i] - foes[j]) * (-1 if s.trickroom else 1)
             out[(i, j)] = Duel(
-                hits_needed(hits.get((0, i, j), ()), d_st["hp"]),
-                hits_needed(hits.get((1, i, j), ()), a_st["hp"]),
+                hits_needed(
+                    hits.get((0, i, j), ()), d_st["hp"], holds_on(d_st, d_mon.ability)
+                ),
+                hits_needed(
+                    hits.get((1, i, j), ()), a_st["hp"], holds_on(a_st, a_mon.ability)
+                ),
                 1.0 if gap > 0 else 0.0 if gap < 0 else 0.5,
                 i in bench,
             )
