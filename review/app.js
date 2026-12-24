@@ -332,4 +332,7 @@ if (el("games")) {
   try { add(readGames(el("games").textContent)); } catch (e) { if (el("games").textContent !== "[]") complain([`The games in this page could not be read: ${e.message}.`]); }
 }
 showList();
-if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
+try {
+  // an offline copy, where the page has an https address of its own
+  if (location.protocol === "https:") navigator.serviceWorker?.register("sw.js").catch(() => {});
+} catch { /* not allowed inside another page */ }
