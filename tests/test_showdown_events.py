@@ -28,6 +28,7 @@ LOG = """|poke|p1|Sneasler, L50|
 |-damage|p2a: Song|89/173
 |-damage|p2a: Song|51/100
 |-crit|p2a: Song
+|-neverseen|p2a: Song
 |turn|2
 """
 
