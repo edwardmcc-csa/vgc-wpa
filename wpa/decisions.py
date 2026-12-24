@@ -443,6 +443,8 @@ class _Board:
         of = next((x[5:] for x in p[3:] if x.startswith("[of] ")), None)
         holder = self._mon(of) if of else own
         for x in p[3:]:
+            if x == "[from] ability: Trace":  # `[of]` is whose ability it took
+                holder = own
             if holder is not None and x.startswith("[from] item: "):
                 holder["rev_item"] = to_id(x[len("[from] item: ") :])
             elif holder is not None and x.startswith("[from] ability: "):
@@ -474,6 +476,14 @@ class _Board:
             m["recharge"] = 1  # Meteor Assault and the like: it rests next turn
             return
         if t == "cant":
+            if what.startswith("ability"):
+                # Armor Tail and the like: the line is about their holder, `[of]`
+                # is the one that could not use its move (issue 3)
+                of = next((x[5:] for x in p[4:] if x.startswith("[of] ")), "")
+                stopped = self._mon(of) if of else None
+                if stopped is None:
+                    return
+                m = stopped
             m.pop("glaiverush", None)  # it tried to move: Glaive Rush is over
             # Week 20: Showdown counts the try before flinch, sleep, paralysis
             # and the rest stop it (`runMove`'s activeMoveActions), so its
@@ -581,8 +591,18 @@ class _Board:
                 m["ability"] = to_id(p[4])
             if other is not None and p[5]:
                 other["ability"] = to_id(p[5])
-        elif t == "-ability" and any(
-            x in ("[from] move: Entrainment", "[from] move: Simple Beam") for x in p[4:]
+        elif (
+            t == "-ability"
+            and any(
+                x
+                in (
+                    "[from] move: Entrainment",
+                    "[from] move: Simple Beam",
+                    "[from] move: Worry Seed",
+                    "[from] ability: Trace",  # issue 3
+                )
+                for x in p[4:]
+            )
         ):
             m["ability"] = to_id(p[3])
         elif t == "-start" and what == "curse":
@@ -702,7 +722,8 @@ class _Board:
                     m.pop("failed_now", None)
                 self._trying = None
             if t == "cant" and len(p) > 3 and p[3] != "recharge":
-                m = self._mon(p[2])
+                of = next((x[5:] for x in p[4:] if x.startswith("[of] ")), p[2])
+                m = self._mon(of)
                 if m is not None:
                     m["failed_now"] = 1
             if t == "turn":

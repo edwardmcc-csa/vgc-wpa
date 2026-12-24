@@ -216,10 +216,12 @@ def test_the_toxic_counter(tools, n, lost):
     b["p1"][0]["status"] = "tox"
     if n is not None:
         b["p1"][0]["tox_n"] = n
-    _rv, outs = _run(tools, b, QUIET1, QUIET2)
+    rv, outs = _run(tools, b, QUIET1, QUIET2)
+    full = rv.max_hp("p1", 0)
     for o in outs:
         g = o.sides["p1"][0]
-        assert g["hp_fraction"] == pytest.approx(1 - lost / 16, abs=0.01)
+        # whole sixteenths, as Showdown counts them (issue 3)
+        assert g["hp_fraction"] == pytest.approx(1 - lost * (full // 16) / full)
         assert g["tox_n"] == lost
         assert "toxic counter" not in o.partial
 

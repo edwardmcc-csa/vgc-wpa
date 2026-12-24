@@ -792,5 +792,7 @@ def test_a_pokemon_back_in_the_same_turn_ends_the_chain_of_who_replaced_whom(too
     w = R._World(1.0, b, R.Field(), set())
     assert rv._switch(w, "p2", 0, 2) and rv._switch(w, "p2", 2, 0)
     assert rv._current(w, ("p2", 0)) == ("p2", 0)
-    assert rv._current(w, ("p2", 2)) == ("p2", 0)
+    # nothing can be aimed at the one that came in between: a move follows the
+    # place of whoever stood there as the turn began (issue 3)
+    assert set(w.replaced) == {("p2", 0)}
     assert ("p2", 0) in w.replaced.values()  # it came in this turn (Stakeout)

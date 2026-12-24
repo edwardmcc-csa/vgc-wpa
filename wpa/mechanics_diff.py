@@ -1,8 +1,9 @@
 """Issue 3, stage B: the resolver against Showdown itself, turn by turn, exactly.
 
-    python -m wpa.mechanics_diff --pool reports/bot/pool_regmd.json --turns 2000
+    python -m wpa.mechanics_diff --pool reports/bot/pool_regmd.json --turns 1000
         --out reports/mechanics
     python -m wpa.mechanics_diff --report --out reports/mechanics
+    python -m wpa.mechanics_diff --replay 4050 4
 
 It plays games between real teams with random legal choices. At the start of each turn
 it asks two questions:
@@ -517,6 +518,7 @@ def play_game(
         now = oracle.ask(
             cmd="go", actions=sent, seed=rng.randrange(1 << 30), roll=roll, crit=crit
         )
+        rec["log"] = now["log"]
         if now["board"]["ended"] or not now["legal"]:
             break
     return out
@@ -579,3 +581,318 @@ def on_the_board(board: Mapping, sheets, acts) -> list[str]:
                 if m["item"]:
                     out.add(f"item:{m['item']}")
     return sorted(out)
+
+
+# --------------------------------------------------------------------------
+# What it adds up to
+# --------------------------------------------------------------------------
+
+
+def verdict(rec: Mapping) -> str:
+    """`exact`; `marked` (the engine says itself that part is not modelled);
+    `silent` (a board Showdown reached is not among the engine's, and nothing
+    says so); or `left out` (too slow, or an error)."""
+    if "left_out" in rec:
+        return "left out"
+    if rec.get("partial"):
+        return "marked"
+    return "silent" if rec.get("missing") else "exact"
+
+
+def by_game(records: Iterable[Mapping]) -> dict[int, list[Mapping]]:
+    out: dict[int, list[Mapping]] = {}
+    for r in records:
+        out.setdefault(int(r["seed"]), []).append(r)
+    return out
+
+
+def game_interval(
+    records: Iterable[Mapping], good: Any, draws: int = 2000
+) -> list[float] | None:
+    """A 95% interval for the share of turns that pass, drawing whole games: turns
+    of one game share its teams, so they are not separate evidence."""
+    games = [
+        (sum(bool(good(r)) for r in rows), len(rows))
+        for rows in by_game(records).values()
+    ]
+    if not games:
+        return None
+    rng = random.Random(0)
+    shares = []
+    for _ in range(draws):
+        got = rng.choices(games, k=len(games))
+        shares.append(sum(a for a, _n in got) / sum(n for _a, n in got))
+    shares.sort()
+    return [round(shares[int(draws * q)], 5) for q in (0.025, 0.975 - 1 / draws)]
+
+
+def usage_of(teams: Iterable[Mapping]) -> dict[str, float]:
+    """The share of teams that have each move, ability and item: `teams` as
+    `wpa.team_pool` writes them (`packed`, `count`)."""
+    n, out = 0, Counter()
+    for t in teams:
+        k = int(t.get("count") or 1)
+        n += k
+        have = set()
+        for entry in t["packed"].split("]"):
+            f = entry.split("|")
+            have |= {f"move:{D.to_id(m)}" for m in f[4].split(",") if m}
+            have |= {f"ability:{D.to_id(f[3])}", f"item:{D.to_id(f[2])}"}
+        out.update({x: k for x in have})
+    return {k: v / n for k, v in out.items()} if n else {}
+
+
+ENOUGH = 20  # turns before an interaction counts as tried
+
+
+def report(
+    records: Sequence[Mapping], usage: Mapping[str, float] | None = None
+) -> dict[str, Any]:
+    """The run in numbers: every turn counts, passed or not."""
+    from wpa.matches import wilson
+
+    n = len(records)
+    kinds = Counter(verdict(r) for r in records)
+    choices = [
+        (r, side, not r["legal"][side])
+        for r in records
+        if "legal" in r
+        for side in ROLES
+    ]
+    read = [r for r in records if "reading" in r]
+    judged = [r for r in records if r.get("odds") is not None and verdict(r) == "exact"]
+    families: dict[str, Counter] = {}
+    for r in records:
+        for x in r.get("on", ()):
+            families.setdefault(x, Counter())[verdict(r)] += 1
+    out: dict[str, Any] = {
+        "games": len(by_game(records)),
+        "turns": n,
+        "exact": kinds["exact"],
+        "marked": kinds["marked"],
+        "silent": kinds["silent"],
+        "left_out": kinds["left out"],
+        "exact_rate": kinds["exact"] / n if n else None,
+        "exact_interval": game_interval(records, lambda r: verdict(r) == "exact"),
+        "not_silent_interval": game_interval(
+            records, lambda r: verdict(r) in ("exact", "marked")
+        ),
+        "choices": len(choices),
+        "choices_agree": sum(ok for *_x, ok in choices),
+        "choices_interval": [
+            round(x, 5) for x in wilson(sum(ok for *_x, ok in choices), len(choices))
+        ]
+        if choices
+        else None,
+        "positions_read": len(read),
+        "positions_agree": sum(not r["reading"] for r in read),
+        "chances_judged": len(judged),
+        # as many as this are expected by luck when every chance is right
+        "chances_off": sum(r["odds"] < 0.001 for r in judged),
+        "chances_expected": round(len(judged) * 0.001, 1),
+        "unsupported": dict(
+            Counter(x for r in records for x in r.get("partial", ())).most_common()
+        ),
+        "failures": [
+            {
+                "seed": r["seed"],
+                "turn": r["turn"],
+                "what": r.get("differs") or r.get("left_out"),
+                "moves": sorted(x for x in r.get("on", ()) if x.startswith("move:")),
+            }
+            for r in records
+            if verdict(r) in ("silent", "left out")
+        ],
+        "families": {
+            k: dict(v)
+            for k, v in sorted(
+                families.items(),
+                key=lambda kv: (-kv[1]["silent"], -sum(kv[1].values())),
+            )
+        },
+    }
+    if usage:
+        tried = {k: sum(v.values()) for k, v in families.items()}
+        carried = sum(usage.values())
+        out["inventory"] = {
+            "known": len(usage),
+            "tried": sum(tried.get(k, 0) >= ENOUGH for k in usage),
+            "share_tried": round(
+                sum(u for k, u in usage.items() if tried.get(k, 0) >= ENOUGH) / carried,
+                4,
+            ),
+            "least_tried": [
+                {"what": k, "teams": round(u, 4), "turns": tried.get(k, 0)}
+                for k, u in sorted(usage.items(), key=lambda ku: -ku[1])
+                if tried.get(k, 0) < ENOUGH
+            ][:60],
+        }
+    return out
+
+
+def as_text(s: Mapping) -> str:
+    """The report for a reader: what passed, what did not, what was not tried."""
+
+    def pct(x: float | None) -> str:
+        return "-" if x is None else f"{100 * x:.2f}%"
+
+    def between(x: Sequence[float] | None) -> str:
+        return "" if not x else f" (95% interval {pct(x[0])} to {pct(x[1])})"
+
+    n = s["turns"] or 1
+    lines = [
+        "The engine against Showdown's own battle, Reg M-D",
+        "",
+        f"Games {s['games']}, turns {s['turns']}.",
+        f"Every board Showdown reached, exact:  {s['exact']} of {s['turns']} turns, "
+        f"{pct(s['exact_rate'])}{between(s['exact_interval'])}",
+        f"Marked by the engine as not modelled: {s['marked']} ({pct(s['marked'] / n)})",
+        f"Wrong without saying so:              {s['silent']} ({pct(s['silent'] / n)})",
+        f"Too slow or an error:                 {s['left_out']}",
+        f"Legal choices, same list:             {s['choices_agree']} of {s['choices']}"
+        f"{between(s['choices_interval'])}",
+        f"Position read rightly from the log:   {s['positions_agree']} of "
+        f"{s['positions_read']}",
+        f"Chances off by more than luck:        {s['chances_off']} of "
+        f"{s['chances_judged']} turns ({s['chances_expected']} expected by luck)",
+        "",
+        "Not modelled, and marked:",
+        *([f"  {k}: {v} turns" for k, v in s["unsupported"].items()] or ["  none"]),
+        "",
+        "Turns that failed (replay one with --replay SEED TURN):",
+        *(
+            [
+                f"  {f['seed']} {f['turn']}: "
+                + ("; ".join(f["what"]) if isinstance(f["what"], list) else f["what"])
+                for f in s["failures"][:40]
+            ]
+            or ["  none"]
+        ),
+    ]
+    inv = s.get("inventory")
+    if inv:
+        lines += [
+            "",
+            f"Moves, abilities and items people bring: {inv['known']}; tried on at "
+            f"least {ENOUGH} turns: {inv['tried']}, {pct(inv['share_tried'])} of what "
+            "teams carry.",
+            "Most used of those tried less (share of teams, turns tried):",
+            *[
+                f"  {x['what']}: {pct(x['teams'])}, {x['turns']}"
+                for x in inv["least_tried"][:25]
+            ],
+        ]
+    return "\n".join(lines) + "\n"
+
+
+def pins(fmt: str, pool: Path) -> dict[str, Any]:
+    """What the run was made with, so another run can be the same."""
+    import hashlib
+
+    def commit(where: Path) -> str | None:
+        got = subprocess.run(
+            ["git", "-C", str(where), "rev-parse", "HEAD"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        return got.stdout.strip() or None
+
+    return {
+        "format": fmt,
+        "engine": commit(Path()),
+        "showdown": commit(SHOWDOWN),
+        "pool": hashlib.sha256(pool.read_bytes()).hexdigest(),
+    }
+
+
+def two_teams(teams: Sequence[Mapping], seed: int) -> dict[str, str]:
+    """Two different teams, each as likely as it is common (its `count`)."""
+    rng = random.Random(seed)
+    weights = [int(t.get("count") or 1) for t in teams]
+    a = b = rng.choices(range(len(teams)), weights)[0]
+    while b == a:
+        b = rng.choices(range(len(teams)), weights)[0]
+    return {"p1": teams[a]["packed"], "p2": teams[b]["packed"]}
+
+
+def main(argv: Sequence[str] | None = None) -> None:
+    import argparse
+
+    p = argparse.ArgumentParser(description=(__doc__ or "").split("\n\n")[0])
+    p.add_argument("--pool", type=Path, default=Path("reports/bot/pool_regmd.json"))
+    p.add_argument("--out", type=Path, default=Path("reports/mechanics"))
+    p.add_argument("--turns", type=int, default=1000, help="play until this many")
+    p.add_argument("--first", type=int, default=1, help="the first game's seed")
+    p.add_argument("--plays", type=int, default=60, help="replays of each turn")
+    p.add_argument("--free-rolls", action="store_true")
+    p.add_argument("--report", action="store_true", help="only add up what is there")
+    p.add_argument(
+        "--teams", type=Path, help="teams with their counts, for the inventory"
+    )
+    p.add_argument("--replay", nargs=2, type=int, metavar=("SEED", "TURN"))
+    args = p.parse_args(argv)
+    done = args.out / "turns.jsonl"
+    if args.replay:
+        seed, turn = args.replay
+        rules, oracle = Rules(), Oracle()
+        teams = two_teams(json.loads(args.pool.read_text("utf-8")), seed)
+        got = play_game(
+            oracle, rules, teams, seed, turn, args.plays, free_rolls=args.free_rolls
+        )
+        print("\n".join(got[-1].pop("log")[-60:]))
+        print(json.dumps(got[-1], indent=1))
+        return
+    if not args.report:
+        args.out.mkdir(parents=True, exist_ok=True)
+        now = pins("regmd", args.pool)
+        manifest = args.out / "manifest.json"
+        if manifest.exists() and json.loads(manifest.read_text("utf-8")) != now:
+            raise SystemExit(
+                f"{args.out} holds a run with other code, rules or teams. Use another "
+                "--out."
+            )
+        manifest.write_text(json.dumps(now, indent=1), encoding="utf-8")
+        have = (
+            [json.loads(x) for x in done.read_text("utf-8").splitlines()]
+            if done.exists()
+            else []
+        )
+        seen, n = {r["seed"] for r in have}, len(have)
+        teams = json.loads(args.pool.read_text("utf-8"))
+        rules, oracle, seed = Rules(), Oracle(), args.first
+        with done.open("a", encoding="utf-8") as f:
+            while n < args.turns:
+                if seed in seen:
+                    seed += 1
+                    continue
+                both = two_teams(teams, seed)
+                try:
+                    rows = play_game(
+                        oracle,
+                        rules,
+                        both,
+                        seed,
+                        plays=args.plays,
+                        free_rolls=args.free_rolls,
+                    )
+                except RuntimeError as e:  # Showdown refused: counted, not hidden
+                    rows = [{"seed": seed, "turn": 0, "left_out": f"error: {e}"[:200]}]
+                    oracle = Oracle()
+                for r in rows:
+                    r.pop("log", None)
+                    f.write(json.dumps(r) + "\n")
+                f.flush()
+                n, seed = n + len(rows), seed + 1
+                print(f"game {seed - args.first}, turns {n}", flush=True)
+    records = [json.loads(x) for x in done.read_text("utf-8").splitlines()]
+    usage = usage_of(json.loads(args.teams.read_text("utf-8"))) if args.teams else None
+    got = report(records, usage)
+    (args.out / "report.json").write_text(json.dumps(got, indent=1), encoding="utf-8")
+    text = as_text(got)
+    (args.out / "summary.txt").write_text(text, encoding="utf-8")
+    print(text)
+
+
+if __name__ == "__main__":  # pragma: no cover
+    main()

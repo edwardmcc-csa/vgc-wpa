@@ -142,12 +142,14 @@ function field(f) {
     isDarkAura: !!f.darkaura,
     isGravity: !!f.gravity,
     defenderSide: {
+      isTailwind: !!f.tailwind_target, // Electro Ball, Gyro Ball (issue 3)
       isReflect: !!f.reflect,
       isLightScreen: !!f.lightscreen,
       isAuroraVeil: !!f.auroraveil,
       isFriendGuard: !!f.friendguard,
     },
     attackerSide: {
+      isTailwind: !!f.tailwind_user,
       isHelpingHand: !!f.helpinghand,
       isBattery: !!f.battery,
       isPowerSpot: !!f.powerspot,

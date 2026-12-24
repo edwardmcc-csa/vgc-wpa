@@ -865,3 +865,129 @@ def test_choices_that_showdown_refuses(rules):
     team = [*me, sheet("incineroar", "blaze", "protect")]
     acts = C.options([mon("snorlax"), bench], [shown], team, dex)[0]
     assert all(a.kind != "switch" for a in acts)
+
+
+# ---- the fifth round: what the engine had never named ----------------------
+
+CALM = {"p2": [Action(i, "move", move="splash") for i in (0, 1)]}
+
+
+def test_trace_takes_either_foes_ability(rules):
+    gard = sheet("gardevoir", "trace", "protect")
+    rain, sun = sheet("pelipper", "drizzle"), sheet("torkoal", "drought")
+    acts = {"p1": [Action(0, "switch", switch_to=2)], **CALM}
+    out, _ = play(
+        rules,
+        (ME, ALLY, gard),
+        (rain, sun),
+        acts,
+        p1_2={"active": False, "hp_fraction": 1.0},
+    )
+    chance = {}
+    for o in out:
+        key = (o.sides["p1"][2]["ability"], o.field.weather)
+        chance[key] = chance.get(key, 0) + o.prob
+    assert chance == {
+        ("drizzle", "raindance"): pytest.approx(0.5),
+        ("drought", "sunnyday"): pytest.approx(0.5),
+    }
+    seen = read(
+        "|-ability|p1a: Sneasler|Drizzle|Trace|[from] ability: Trace|[of] p2a: Incin",
+        "|turn|2",
+    )
+    assert seen[0]["ability"] == "drizzle"
+
+
+def test_synchronize_gives_the_status_back(rules):
+    me = sheet("incineroar", "blaze", "thunderwave")
+    foe = sheet("umbreon", "synchronize")
+    acts = {"p1": [Action(0, "move", move="thunderwave", target=("foe", 0))], **CALM}
+    out, _ = play(rules, (me, ALLY), (foe, FOE2), acts)
+    for o in out:
+        assert o.sides["p1"][0]["status"] == o.sides["p2"][0]["status"]
+    assert any(o.sides["p1"][0]["status"] == "par" for o in out)
+
+
+def test_snow_cloak_dodges_in_snow(rules):
+    foe = sheet("froslass", "snowcloak")
+    acts = {"p1": [Action(0, "move", move="flashcannon", target=("foe", 0))], **CALM}
+    me = sheet("metagross", "clearbody", "flashcannon")
+    for weather, missed in (("", 0), ("snowscape", 0.2)):
+        fld = R.Field(weather=weather, weather_left=4 if weather else 0)
+        out, _ = play(rules, (me, ALLY), (foe, FOE2), acts, fld)
+        safe = sum(o.prob for o in out if o.sides["p2"][0]["hp_fraction"] == 1)
+        assert safe == pytest.approx(missed)
+
+
+def test_electro_ball_goes_by_both_speeds(rules):
+    me = sheet("raichu", "lightningrod", "electroball")
+    slow, fast = sheet("snorlax", "gluttony"), sheet("snorlax", "gluttony")
+    acts = {"p1": [Action(0, "move", move="electroball", target=("foe", 0))], **CALM}
+    lost = []
+    for tail in ({}, {"tailwind": 3}):
+        fld = R.Field(sides={"p1": {}, "p2": dict(tail)})
+        out, rv = play(rules, (me, ALLY), (slow, fast), acts, fld)
+        lost.append(max(rv.max_hp("p2", 0) - hp(o, rv, "p2", 0) for o in out))
+    assert lost[0] > 1.2 * lost[1]  # 80 power, then 60
+
+
+def test_a_nature_that_changes_both_stats_a_move_uses(rules):
+    from wpa.spreads import damage_request
+
+    dex, _, _ = rules
+    foe, me = sheet("snorlax", "gluttony"), sheet("umbreon", "innerfocus", "foulplay")
+    st = {"hp": 1.0, "boosts": {}, "item": ""}
+    bold = Spread("bold", (0, 0, 0, 0, 0, 0), 1.0)
+    req = damage_request(me, st, EVEN, foe, st, bold, "foulplay", dex)
+    assert req["defender"]["nature"] == "bold"  # Defense up and Attack down
+
+
+def test_small_rules_of_rarer_abilities(rules):
+    # Costar takes its ally's stat changes
+    bird = sheet("flamigo", "costar", item="whiteherb")
+    acts = {"p1": [Action(0, "switch", switch_to=2)], **CALM}
+    out, _ = play(
+        rules,
+        (ME, ALLY, bird),
+        (FOE, FOE2),
+        acts,
+        p1_1={"boosts": {"spa": 2, "def": -1}},
+        p1_2={"active": False, "hp_fraction": 1.0},
+    )
+    assert all(o.sides["p1"][2]["boosts"] == {"spa": 2} for o in out)
+    assert all(o.sides["p1"][2]["item"] == "" for o in out)
+    # Natural Cure leaves its status behind
+    bell = sheet("altaria", "naturalcure")
+    away = {"active": False, "hp_fraction": 1.0}
+    out, _ = play(
+        rules, (bell, ALLY, ME), (FOE, FOE2), acts, p1_0={"status": "par"}, p1_2=away
+    )
+    assert all(o.sides["p1"][0]["status"] == "" for o in out)
+    # Damp: nothing explodes
+    boom = {"p1": [Action(0, "move", move="explosion")], **CALM}
+    bomb = sheet("metagross", "clearbody", "explosion")
+    frog = sheet("politoed", "damp")
+    out, _ = play(rules, (bomb, ALLY), (frog, FOE2), boom)
+    assert all(not o.sides["p1"][0]["fainted"] for o in out)
+
+
+def test_clangorous_soul_costs_a_third(rules):
+    dragon = sheet("kommoo", "overcoat", "clangoroussoul")
+    acts = {"p1": [Action(0, "move", move="clangoroussoul")]}
+    out, rv = play(rules, (dragon, ALLY), (FOE, FOE2), acts)
+    full = rv.max_hp("p1", 0)
+    for o in out:
+        assert hp(o, rv, "p1", 0) == full - full * 33 // 100
+        assert o.sides["p1"][0]["boosts"] == dict.fromkeys(
+            ("atk", "def", "spa", "spd", "spe"), 1
+        )
+
+
+def test_armor_tail_stopping_a_move_is_not_its_holders_turn():
+    lines = [
+        "|move|p1a: Sneasler|Protect|p1a: Sneasler",
+        "|cant|p1a: Sneasler|ability: Armor Tail|Fake Out|[of] p2a: Incin",
+        "|upkeep",
+        "|turn|2",
+    ]
+    assert read(*lines)[0]["protect_streak"] == 1

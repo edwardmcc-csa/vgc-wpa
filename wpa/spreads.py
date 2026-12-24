@@ -675,6 +675,7 @@ HP_MOVES = {
 # these moves; else only a burn matters
 STATUS_ABILITIES = {"guts", "toxicboost", "flareboost"}
 STATUS_ON_USER = {"facade"}
+SPEED_MOVES = {"electroball", "gyroball"}  # their power comes from both Speeds
 # forms with other stats than the sheet's (issue 3)
 FORM_STATS = {"aegislashblade", "palafinhero"}
 STATUS_MOVES = {
@@ -715,9 +716,11 @@ def _damage_mon(
     else:
         sps = {k: v for k, v in spread.as_dict().items() if k in stats and v}
         nature = "serious"
-        for s in stats:
-            if s != "hp" and _nature_for(spread.nature, s) != "serious":
-                nature = _nature_for(spread.nature, s)
+        changed = [s for s in stats if _nature_for(spread.nature, s) != "serious"]
+        if len(changed) == 1:
+            nature = _nature_for(spread.nature, changed[0])
+        elif changed:
+            nature = spread.nature  # it raises one and lowers the other (issue 3)
     out = {
         "species": species,
         "nature": nature,
@@ -784,7 +787,11 @@ def damage_request(
             return round(h, 4)  # what it takes is what is left, halved (issue 3)
         return 1.0 if h >= 1.0 else 0.5
 
+    if move in SPEED_MOVES:
+        theirs = ("hp", defense, "spe")
     ours: tuple[str, ...] = (attack,)
+    if move in SPEED_MOVES:
+        ours = (attack, "spe")
     if move in HP_MOVES:
         ours = ("hp", attack)
     elif move in ("storedpower", "powertrip"):
@@ -795,9 +802,10 @@ def damage_request(
         a["status"] != "brn"
         and a["ability"] not in STATUS_ABILITIES
         and move not in STATUS_ON_USER
+        and move not in SPEED_MOVES
     ):
         a["status"] = ""
-    if move not in STATUS_MOVES and d["ability"] != "marvelscale":
+    if move not in {*STATUS_MOVES, *SPEED_MOVES} and d["ability"] != "marvelscale":
         d["status"] = ""
     f = field or {}
     return request(
@@ -818,6 +826,7 @@ def damage_request(
             **{k: f.get(k) for k in ("fairyaura", "darkaura", *sorted(ALLY_BOOSTS))},
             # Week 13: only when up, so every other request stays as it was
             **({"gravity": True} if f.get("gravity") else {}),
+            **{k: True for k in ("tailwind_user", "tailwind_target") if f.get(k)},
         },
     )
 

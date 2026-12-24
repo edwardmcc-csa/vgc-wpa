@@ -68,6 +68,11 @@ def _reference(m, hp):
         m.get("bonded", 0),
         m.get("rest_sleep", 0),
         m.get("healingwish", 0),
+        m.get("bare", 0),
+        m.get("throatchop", 0),
+        m.get("failed", 0),
+        m.get("form", ""),
+        m.get("futuresight", 0),
     )
 
 
@@ -107,7 +112,8 @@ OTHER = {
     "attract": 1, "transform": ["heatran", 4], "slot": "a", "recharge": 1,
     "glaiverush": 1, "flashfire": 1, "eaten": "sitrusberry", "bound_by": 2,
     "commanding": 1, "commanded": 3, "slowstart": 4, "bonded": 1,
-    "rest_sleep": 2, "healingwish": 1,
+    "rest_sleep": 2, "healingwish": 1, "bare": 1, "throatchop": 2,
+    "failed": 1, "form": "palafinhero", "futuresight": 1,
 }  # fmt: skip
 
 # the same details at their defaults, put in explicitly
@@ -120,7 +126,8 @@ DEFAULT = {
     "destinybond": 0, "attract": -1, "transform": None, "slot": "",
     "recharge": 0, "glaiverush": 0, "flashfire": 0, "eaten": "",
     "bound_by": -1, "commanding": 0, "commanded": -1, "slowstart": 0,
-    "bonded": 0, "rest_sleep": 0, "healingwish": 0,
+    "bonded": 0, "rest_sleep": 0, "healingwish": 0, "bare": 0,
+    "throatchop": 0, "failed": 0, "form": "", "futuresight": 0,
 }  # fmt: skip
 
 

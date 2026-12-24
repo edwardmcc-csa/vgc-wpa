@@ -74,18 +74,23 @@ class Action:
 
 
 def _targets(
-    move: str, dex: Dex, foes: Sequence[int], ally: int | None, ghost: bool = True
+    move: str,
+    dex: Dex,
+    foes: Sequence[int],
+    ally: int | None,
+    ghost: bool | None = None,
 ) -> list[tuple[str, int] | None]:
     kind = (dex.moves.get(move) or {}).get("target", "normal")
     out: list[tuple[str, int] | None] = []
-    if move == "curse" and not ghost:
+    if move == "curse" and ghost is False:
         return [None]  # on itself: Showdown refuses a target (issue 3)
     if kind in FOE_TARGETS:
         out += [("foe", j) for j in foes]
     if kind in ALLY_TARGETS and ally is not None:
         out.append(("ally", ally))
-    # itself (Acupressure), or no target to choose
-    if kind == "adjacentAllyOrSelf" or not out:
+    # itself (Acupressure; Curse by one of a type not known), or no target to choose
+    unknown = move == "curse" and ghost is None
+    if kind == "adjacentAllyOrSelf" or unknown or not out:
         out.append(None)
     return out
 
@@ -101,7 +106,7 @@ def options(
     """The actions each of our active Pokemon may take, by sheet position.
     `brought`: our four (we know them); None means any Pokemon not yet fainted.
     `their_sheet`: for Imprison, which stops the moves its user knows too."""
-    from wpa.features import _has_own_stone, _usable_moves
+    from wpa.features import _has_own_stone, _usable_moves, no_pp_left
 
     actives = [i for i, p in enumerate(ours) if p["active"] and not p["fainted"]]
     foes = [j for j, p in enumerate(theirs) if p["active"] and not p["fainted"]]
@@ -136,14 +141,18 @@ def options(
         # no status moves with an Assault Vest, or while taunted
         no_status = st.get("item") == "assaultvest" or bool(st.get("taunt"))
         types = st.get("types") or (dex.species.get(_form(st, dex)) or {}).get("types")
-        ghost = "Ghost" in [*(types or ()), st.get("typeadd")]
+        ghost = "Ghost" in [*types, st.get("typeadd")] if types else None
         for move in moves:
             m = dex.moves.get(move) or {}
             if no_status and m.get("category") == "Status":
                 continue
             if move == st.get("disabled") or move in held:
                 continue  # disabled (Disable, Cursed Body)
-            if move in FIRST_TURN and st.get("moved"):
+            if move in FIRST_TURN and m.get("disables") and st.get("moved"):
+                continue
+            if "cantusetwice" in (m.get("flags") or ()) and move == st.get("last_move"):
+                continue  # Gigaton Hammer
+            if no_pp_left(move, st.get("pp_used") or {}, dex.moves):
                 continue
             if st.get("throatchop") and "sound" in (m.get("flags") or ()):
                 continue
