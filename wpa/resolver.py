@@ -1195,7 +1195,7 @@ class Resolver:
                                     # the turn happen
                                     end.add([x])
                                     continue
-                                t = tail
+                                t, more = tail, []
                                 if x.requeue is not None:
                                     t = self._requeued(x, tail)
                                     x.requeue = None
@@ -1203,7 +1203,16 @@ class Resolver:
                                     t = self._reordered(x, tail)
                                     x.reorder = None
                                 elif t and self._speed_sig(x) != sig:
-                                    t = self._resorted(x, t)
+                                    t, *more = self._ties(x, self._resorted(x, t))
+                                for other in more:  # Speed ties: each order alike
+                                    if other not in pools:
+                                        pools[other] = _Pool(
+                                            self.resolution, self.prune, self.cap
+                                        )
+                                    share = x.p / (len(more) + 1)
+                                    pools[other].add([x.clone(share)])
+                                if more:
+                                    x.p /= len(more) + 1
                                 # merged, and capped, as they arrive: a step
                                 # never holds every board it makes at once
                                 if t not in pools:
@@ -1263,6 +1272,28 @@ class Resolver:
             ),
         )
         return tuple(ra for _i, ra in keyed)
+
+    def _ties(self, w: _World, tail: tuple) -> list[tuple]:
+        """The orders a sorted queue can come out in: those with the same priority
+        and Speed now are drawn again, each order alike (issue 3; Showdown's
+        speedSort)."""
+        if len(tail) < 2:
+            return [tail]
+        key = [
+            ((r, a.user) in w.last, self._priority(w, r, a), self._speed(w, r, a.user))
+            for r, a in tail
+        ]
+        if len(set(key)) == len(key):
+            return [tail]
+        out: list[tuple] = [()]
+        i = 0
+        while i < len(tail):
+            n = i + 1
+            while n < len(tail) and key[n] == key[i]:
+                n += 1
+            out = [(*o, *p) for o in out for p in permutations(tail[i:n])]
+            i = n
+        return out
 
     def _capped(self, worlds: list[_World]) -> list[_World]:
         """Over `cap` boards: merge on a coarser hit-point grid until under it.
@@ -1376,6 +1407,8 @@ class Resolver:
                     st = b.sides[r][a.user]
                     if st["mega"] or st["fainted"] or not st["active"]:
                         continue
+                    if st.get("commanding"):
+                        continue  # Tatsugiri that has just gone inside Dondozo
                     st["mega"] = True
                     # its new form's types, and its ability afresh (Protean can act
                     # again)
@@ -2511,10 +2544,10 @@ class Resolver:
     def _good_as_gold(
         self, w: _World, role: str, a: Action, m: Mapping, tgt: tuple[str, int]
     ) -> bool:
-        """Good as Gold: a status move a foe aims at it fails (Showdown's
-        onTryHit), unless the user's ability ignores it (Mold Breaker and the
-        like)."""
-        if tgt[0] == role or m.get("category") != "Status":
+        """Good as Gold: a status move aimed at it fails, an ally's too, as Helping
+        Hand and Coaching (Showdown's onTryHit; issue 3), unless the user's ability
+        ignores it (Mold Breaker and the like)."""
+        if tgt == (role, a.user) or m.get("category") != "Status":
             return False
         x = w.sides[tgt[0]][tgt[1]]
         if self.ability(tgt[0], tgt[1], x) != "goodasgold":
@@ -2605,6 +2638,7 @@ class Resolver:
                     and x["active"]
                     and not x["fainted"]
                     and (role, j) not in w.acted
+                    and not self._good_as_gold(w, role, a, m, (role, j))
                 ):
                     w.helped.add((role, j))
             return [w]
@@ -2676,7 +2710,8 @@ class Resolver:
             # Milk Drink in Champions: the user or its ally (Week 14)
             n, d = m["heal"]
             j = a.target[1] if a.target and a.target[0] == "ally" else a.user
-            self._heal(w, role, j, n / d, nearest=True)
+            if not self._good_as_gold(w, role, a, m, (role, j)):
+                self._heal(w, role, j, n / d, nearest=True)
             return [w]
         if mv == "revivalblessing":
             return self._revive(w, role)
@@ -2695,15 +2730,23 @@ class Resolver:
                 self._heal(w, role, a.user, n / d, nearest=True)
             else:  # Life Dew: the user and its ally (Week 13)
                 for j, x in enumerate(w.sides[role]):
-                    if x["active"] and not x["fainted"]:
+                    if (
+                        x["active"]
+                        and not x["fainted"]
+                        and not self._good_as_gold(w, role, a, m, (role, j))
+                    ):
                         self._heal(w, role, j, n / d, nearest=True)
             return [w]
         if m.get("boosts") and m.get("target") == "self":
             self._boost(st, m["boosts"])
             return [w]
         if m.get("boosts") and m.get("target") in ("allies", "allySide"):
-            for x in w.sides[role]:
-                if x["active"] and not x["fainted"]:
+            for j, x in enumerate(w.sides[role]):
+                if (
+                    x["active"]
+                    and not x["fainted"]
+                    and not self._good_as_gold(w, role, a, m, (role, j))
+                ):
                     self._boost(x, m["boosts"])
             return [w]
         handled = bool(
@@ -2882,7 +2925,7 @@ class Resolver:
         st.update(status="slp", hp_fraction=1.0, rest_sleep=1)
         for k in ("slp_n", "frz_n", "tox_n", "drowsy"):
             st.pop(k, None)
-        self._cure_berry(st)
+        self._cure_berry(w, st)
         return [w]
 
     def _healing_wish(self, w: _World, role: str, idx: int) -> list[_World]:
@@ -3112,6 +3155,10 @@ class Resolver:
         ):
             return
         me["item"], you["item"] = yours, mine
+        for who, x in ((user, me), (tgt, you)):  # a Berry got is eaten (issue 3)
+            full = self.max_hp(*who)
+            self._sitrus(w, x, round(x["hp_fraction"] * full), full)
+            self._cure_berry(w, x)
 
     def _instruct(self, w: _World, tgt: tuple[str, int]) -> None:
         """Instruct: the target uses the move it used last again, at the same
@@ -3409,11 +3456,12 @@ class Resolver:
             and move != "synchronize"
         ):
             self._inflict(w, by, status, "synchronize")  # the same back (issue 3)
-        self._cure_berry(t)
+        self._cure_berry(w, t)
 
-    @staticmethod
-    def _cure_berry(t: dict) -> None:
+    def _cure_berry(self, w: _World, t: dict) -> None:
         """The Berry that cures the status it now has is eaten at once (issue 3)."""
+        if "_who" in t and self._unnerved(w, t["_who"][0]):
+            return
         if t["status"] in CURE_BERRIES.get(t.get("item") or "", ()):
             t["eaten"] = t["rev_item"] = t["item"]
             t["item"], t["status"] = "", ""
@@ -3724,6 +3772,14 @@ class Resolver:
             crit=crit,
             field=f,
         )
+        if (
+            tgt[0] == role
+            and req["defender"].get("ability") in QUEENLY
+            and self._priority(w, role, a) > 0
+        ):
+            # Armor Tail and the like stop the other side's moves only, which the
+            # calculator does not know (issue 3)
+            req["defender"]["ability"] = "runaway"
         if raised:
             b = req["attacker"].setdefault("boosts", {})
             back = 1 if req["attacker"].get("ability") == "contrary" else -1
@@ -3820,7 +3876,10 @@ class Resolver:
         ]
         unseen = [j for j in range(len(side)) if j not in seen]
         left = max(0, min(len(unseen), 4 - len(seen)))
-        if left:
+        ours = [j for j in unseen if side[j].get("_brought")]
+        if left and len(ours) == left:
+            out += [power(j) for j in ours]  # we know our own four (issue 3)
+        elif left:
             out += [round(sum(power(j) for j in unseen) / len(unseen))] * left
         return tuple(sorted(out, reverse=True))
 
@@ -4066,6 +4125,8 @@ class Resolver:
             for j, x in enumerate(w.sides[r])
         ):
             return [w]  # Damp (issue 3)
+        if mv == "ficklebeam":
+            w.partial.add("move:ficklebeam")  # twice as strong three times in ten
         if mv == "fling":
             w.partial.add("move:fling")  # what the item does to its target
         if mv == "round" and any(
@@ -4365,7 +4426,7 @@ class Resolver:
                 self._boost(u, {"atk": 1, "spa": 1, "spe": 1})
         else:
             if a.move != "knockoff":  # which takes the Berry before it is eaten
-                self._sitrus(t, new, max_hp)
+                self._sitrus(w, t, new, max_hp)
             if dealt > 0 and tgt != (role, a.user):
                 self._on_hit(w, role, a, m, tgt, times)
         if (
@@ -4479,12 +4540,7 @@ class Resolver:
             return
         if self._move_type(w, role, a, m) != kind:
             return
-        if any(
-            x["active"]
-            and not x["fainted"]
-            and self.ability(_other(tgt[0]), j, x) == "unnerve"
-            for j, x in enumerate(w.sides[_other(tgt[0])])
-        ):
+        if self._unnerved(w, tgt[0]):
             return
         types = self.types(tgt[0], tgt[1], t)
         if kind == "Normal" or effectiveness(kind, types, a.move) > 1:
@@ -4577,16 +4633,24 @@ class Resolver:
         if new == 0:
             self._faint(w, who)
         else:
-            self._sitrus(st, new, max_hp)  # recoil, Rough Skin, the end of the turn
+            self._sitrus(w, st, new, max_hp)  # recoil, Rough Skin, the end of the turn
 
-    @staticmethod
-    def _sitrus(st: dict, hp: int, max_hp: int) -> None:
+    def _unnerved(self, w: _World, role: str) -> bool:
+        """A foe with Unnerve on the field: this side eats no Berries (issue 3)."""
+        foe = _other(role)
+        return any(
+            x["active"] and not x["fainted"] and self.ability(foe, j, x) == "unnerve"
+            for j, x in enumerate(w.sides[foe])
+        )
+
+    def _sitrus(self, w: _World, st: dict, hp: int, max_hp: int) -> None:
         """Sitrus Berry: a quarter back once the holder is at half or less, from
         any damage (Week 13: it was eaten only after a hit)."""
         if (
             st.get("item") == "sitrusberry"
             and hp <= max_hp / 2
             and not st.get("healblock")
+            and not ("_who" in st and self._unnerved(w, st["_who"][0]))
         ):
             st["hp_fraction"] = min(1.0, (hp + max_hp // 4) / max_hp)
             st["item"], st["rev_item"] = "", "sitrusberry"
@@ -4745,7 +4809,7 @@ class Resolver:
             sheet = dataclasses.replace(self.sheets[r][j], item=t["item"])
             if self.ability(r, j, t) == "stickyhold" or _has_own_stone(sheet, self.dex):
                 full = self.max_hp(r, j)
-                self._sitrus(t, round(t["hp_fraction"] * full), full)
+                self._sitrus(w, t, round(t["hp_fraction"] * full), full)
                 continue
             t["rev_item"], t["item"] = t["item"], ""
 
@@ -5076,7 +5140,7 @@ class Resolver:
                         b.p /= 2
                     y["item"] = y.pop("eaten")
                     full = self.max_hp(r, j)
-                    self._sitrus(y, round(y["hp_fraction"] * full), full)
+                    self._sitrus(b, y, round(y["hp_fraction"] * full), full)
                     nxt.append(b)
                 out = nxt
         return out

@@ -152,8 +152,11 @@ def options(
                 continue
             if "cantusetwice" in (m.get("flags") or ()) and move == st.get("last_move"):
                 continue  # Gigaton Hammer
-            if no_pp_left(move, st.get("pp_used") or {}, dex.moves):
+            used = st.get("pp_used") or {}
+            if no_pp_left(move, used, dex.moves):
                 continue
+            if st.get("transform") and used.get(move, 0) >= 5:
+                continue  # a copied move has five uses
             if st.get("throatchop") and "sound" in (m.get("flags") or ()):
                 continue
             for target in _targets(move, dex, foes, ally, ghost):

@@ -77,12 +77,9 @@ def test_a_move_with_no_pp_left_cannot_be_chosen():
     assert got == {"moonblast"}
     ours = [_st(pp_used={"protect": 7})]
     assert "protect" in {a.move for a in C.options(ours, foes, [WHIM], DEX)[0]}
-    # every move out: they stay offered (Struggle is not modelled)
+    # every move out: Struggle is all that is left (issue 3)
     ours = [_st(pp_used={"protect": 8, "moonblast": 12})]
-    assert {a.move for a in C.options(ours, foes, [WHIM], DEX)[0]} == {
-        "protect",
-        "moonblast",
-    }
+    assert {a.move for a in C.options(ours, foes, [WHIM], DEX)[0]} == {"struggle"}
 
 
 needs_showdown = pytest.mark.skipif(

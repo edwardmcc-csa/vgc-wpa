@@ -10,7 +10,7 @@ permissions:
 jobs:
   priority:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
@@ -30,8 +30,13 @@ jobs:
         working-directory: damage-calc-md
       - run: npm ci
         working-directory: damage-calc-md/calc
+      - run: npm ci && node build
+        working-directory: pokemon-showdown
+      - run: npm ci
+        working-directory: calc
       - name: Require built simulators and run differential cases
         run: |
           test -f pokemon-showdown-md/dist/sim/dex.js
           test -d damage-calc-md/calc/dist
-          python -m pytest tests/test_md_priority.py -v --tb=short
+          test -d pokemon-showdown/dist/sim
+          python -m pytest tests/test_md_priority.py tests/test_md_rules.py tests/test_mechanics_diff.py -v --tb=short

@@ -478,6 +478,8 @@ def play_game(
         try:
             sides, fld = position(with_sheets(now["log"], teams), rules.table, four)
             rec["reading"] = reading_gaps(sides, fld, now["board"], four)
+            if any(m.get("sub_up") == "hit" for r in ROLES for m in sides[r]):
+                rec["unknown"] = ["what is left of a substitute that was hit"]
             rec["legal"] = {
                 r: legal_gaps(
                     C.options(
@@ -589,14 +591,17 @@ def on_the_board(board: Mapping, sheets, acts) -> list[str]:
 
 
 def verdict(rec: Mapping) -> str:
-    """`exact`; `marked` (the engine says itself that part is not modelled);
-    `silent` (a board Showdown reached is not among the engine's, and nothing
-    says so); or `left out` (too slow, or an error)."""
+    """`exact`; `marked` (the engine says itself that part is not modelled, or the
+    log does not show what it would need: `unknown`); `silent` (a board Showdown
+    reached is not among the engine's, and nothing says so); or `left out` (too slow,
+    or an error)."""
     if "left_out" in rec:
         return "left out"
     if rec.get("partial"):
         return "marked"
-    return "silent" if rec.get("missing") else "exact"
+    if not rec.get("missing"):
+        return "exact"
+    return "marked" if rec.get("unknown") else "silent"
 
 
 def by_game(records: Iterable[Mapping]) -> dict[int, list[Mapping]]:
@@ -691,7 +696,12 @@ def report(
         "chances_off": sum(r["odds"] < 0.001 for r in judged),
         "chances_expected": round(len(judged) * 0.001, 1),
         "unsupported": dict(
-            Counter(x for r in records for x in r.get("partial", ())).most_common()
+            Counter(
+                x
+                for r in records
+                if verdict(r) == "marked"
+                for x in r.get("partial") or r.get("unknown", ())
+            ).most_common()
         ),
         "failures": [
             {

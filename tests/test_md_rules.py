@@ -991,3 +991,122 @@ def test_armor_tail_stopping_a_move_is_not_its_holders_turn():
         "|turn|2",
     ]
     assert read(*lines)[0]["protect_streak"] == 1
+
+
+def test_moves_with_no_uses_left_are_not_offered(rules):
+    dex, _, _ = rules
+    team = [sheet("ditto", "imposter", "transform", item="choicescarf")]
+    copied = dict(
+        mon("ditto"),
+        transform=[0, 0],
+        moves=["protect", "closecombat"],
+        item="choicescarf",
+        last_move="protect",
+        pp_used={"protect": 4},
+    )
+    foes = [mon("sneasler")]
+    acts = C.options([copied], foes, team, dex)[0]
+    assert {a.move for a in acts} == {"protect"}
+    spent = dict(copied, pp_used={"protect": 5})
+    assert {a.move for a in C.options([spent], foes, team, dex)[0]} == {"struggle"}
+    hammer = [sheet("tinkaton", "owntempo", "gigatonhammer", "protect")]
+    again = dict(mon("tinkaton"), last_move="gigatonhammer", moved=True)
+    acts = C.options([again], foes, hammer, dex)[0]
+    assert {a.move for a in acts} == {"protect"}
+
+
+# ---- the sixth round -------------------------------------------------------
+
+
+def test_good_as_gold_refuses_an_allys_help(rules):
+    gold = sheet("gholdengo", "goodasgold", "makeitrain")
+    lost = []
+    for ability in ("goodasgold", "pressure"):
+        me = sheet("gholdengo", ability, "makeitrain")
+        acts = {
+            "p1": [
+                Action(0, "move", move="makeitrain"),
+                Action(1, "move", move="helpinghand"),
+            ],
+            **CALM,
+        }
+        foe = sheet("snorlax", "gluttony")
+        out, rv = play(rules, (me, ALLY), (foe, FOE2), acts)
+        lost.append(max(rv.max_hp("p2", 0) - hp(o, rv, "p2", 0) for o in out))
+    assert lost[1] > 1.4 * lost[0]
+    lift = {"p1": [Action(1, "move", move="coaching", target=("ally", 0))], **CALM}
+    lift["p1"].append(Action(0, "move", move="makeitrain"))
+    out, _ = play(rules, (gold, ALLY), (FOE, FOE2), lift)
+    assert all("atk" not in o.sides["p1"][0]["boosts"] for o in out)
+
+
+def test_unnerve_keeps_a_berry_in_the_bag(rules):
+    eater = sheet("incineroar", "blaze", item="sitrusberry")
+    acts = {"p1": [Action(0, "move", move="earthquake")], **CALM}
+    for ability, eaten in (("roughskin", True), ("unnerve", False)):
+        me = sheet("garchomp", ability, "earthquake")
+        out, _ = play(rules, (me, ALLY), (eater, FOE2), acts, p2_0={"hp_fraction": 0.9})
+        alive = [o.sides["p2"][0] for o in out if not o.sides["p2"][0]["fainted"]]
+        assert alive and all((m["item"] == "") == eaten for m in alive)
+
+
+def test_a_berry_got_by_trick_is_eaten(rules):
+    me = sheet("gardevoir", "synchronize", "trick", item="choicescarf")
+    foe = sheet("incineroar", "blaze", item="sitrusberry")
+    acts = {"p1": [Action(0, "move", move="trick", target=("foe", 0))], **CALM}
+    out, rv = play(rules, (me, ALLY), (foe, FOE2), acts, p1_0={"hp_fraction": 0.4})
+    full = rv.max_hp("p1", 0)
+    for o in out:
+        assert o.sides["p1"][0]["item"] == ""
+        assert hp(o, rv, "p1", 0) == round(0.4 * full) + full // 4
+
+
+def test_armor_tail_does_not_stop_its_own_side(rules):
+    tail = sheet("farigiraf", "armortail")
+    hitter = sheet("incineroar", "blaze", "fakeout")
+    own = {"p1": [Action(1, "move", move="fakeout", target=("ally", 0))], **CALM}
+    own["p1"].append(Action(0, "move", move="splash"))
+    out, _ = play(rules, (tail, hitter), (FOE, FOE2), own)
+    assert all(o.sides["p1"][0]["hp_fraction"] < 1 for o in out)
+
+
+def test_a_speed_tie_that_comes_up_in_the_turn_is_drawn(rules):
+    """After each move the rest are sorted again: those as fast as each other then
+    go in either order."""
+    wind = sheet("whimsicott", "prankster", "tailwind")
+    slow = sheet("torkoal", "shellarmor", "bodypress")
+    acts = {
+        "p1": [
+            Action(0, "move", move="tailwind"),
+            Action(1, "move", move="bodypress", target=("foe", 0)),
+        ],
+        "p2": [Action(0, "move", move="splash"), Action(1, "move", move="splash")],
+    }
+    out, rv = play(rules, (wind, slow), (FOE, FOE2), acts)
+    w = R._World(
+        1.0,
+        {r: [dict(m) for m in out[0].sides[r]] for r in ("p1", "p2")},
+        R.Field(),
+        set(),
+    )
+    tail = (("p1", acts["p1"][1]), ("p2", acts["p2"][1]))
+    rv._speed = lambda _w, r, i, _s=None: 50.0
+    assert set(rv._ties(w, tail)) == {tail, tail[::-1]}
+    rv._speed = lambda _w, r, i, _s=None: {"p1": 50.0, "p2": 51.0}[r]
+    assert rv._ties(w, tail) == [tail]
+
+
+def test_tatsugiri_goes_inside_before_it_can_mega_evolve(rules):
+    fish = sheet("dondozo", "unaware", "wavecrash")
+    sushi = sheet("tatsugiri", "commander", "muddywater", item="tatsugirinite")
+    acts = {
+        "p1": [
+            Action(0, "switch", switch_to=2),
+            Action(1, "move", move="muddywater", mega=True),
+        ],
+        **CALM,
+    }
+    away = {"active": False, "hp_fraction": 1.0}
+    out, _ = play(rules, (ME, sushi, fish), (FOE, FOE2), acts, p1_2=away)
+    assert all(o.sides["p1"][1]["commanding"] for o in out)
+    assert all(not o.sides["p1"][1]["mega"] for o in out)
