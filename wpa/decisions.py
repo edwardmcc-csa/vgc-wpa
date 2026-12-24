@@ -584,7 +584,7 @@ class _Board:
             # Week 14: who bound it (`[of]`), and a sixth with its Binding Band
             of = next((x[5:] for x in p[4:] if x.startswith("[of] ")), None)
             k = self._index(of[:2], of) if of and of[:2] in self.mons else None
-            if of and k is not None:
+            if of and k is not None and of[:2] != p[2][:2]:
                 m["bound_by"] = k
                 if self.mons[of[:2]][k]["item"] == "bindingband":
                     m["bound"] = 6

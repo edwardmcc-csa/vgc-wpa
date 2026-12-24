@@ -719,6 +719,8 @@ def _damage_mon(
         changed = [s for s in stats if _nature_for(spread.nature, s) != "serious"]
         if len(changed) == 1:
             nature = _nature_for(spread.nature, changed[0])
+            if len([s for s in stats if s in NATURES.get(nature, ())]) > 1:
+                nature = spread.nature  # the stand-in would change another (issue 3)
         elif changed:
             nature = spread.nature  # it raises one and lowers the other (issue 3)
     out = {

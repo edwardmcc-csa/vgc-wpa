@@ -209,6 +209,7 @@ ON_HIT: dict[str, tuple[set[str] | None, str | None, dict[str, int]]] = {
 ROUGH = {"roughskin", "ironbarbs"}
 # moves that give back the damage of the last hit taken this turn, by its category
 # issue 3: what the move list Showdown gives leaves out
+CRASHES = {"highjumpkick", "jumpkick", "axekick", "supercellslam"}
 HALF_RECOIL = {"steelbeam", "mindblown", "chloroblast"}
 SPINS = {"mortalspin", "rapidspin"}
 LAYS = {"ceaselessedge": "spikes", "stoneaxe": "stealthrock"}
@@ -3637,6 +3638,7 @@ class Resolver:
             return [w]
         if st.get("commanded") is not None:
             return [w]  # Week 20: Dondozo with Tatsugiri inside stays
+        self._mirror(w)  # its Mirror Herb acts before it goes (issue 3)
         passed: dict = {}
         if how == "copyvolatile":
             passed = {
@@ -4631,7 +4633,8 @@ class Resolver:
                 # Band, else an eighth, at each end of turn (Week 12)
                 band = w.sides[role][a.user].get("item") == "bindingband"
                 t["bound"] = 6 if band else 8
-                t["bound_by"] = a.user  # Week 14: it ends when this one is gone
+                if tgt[0] != role:
+                    t["bound_by"] = a.user  # Week 14: it ends when this one is gone
                 t["bound_for"] = 0
         if (
             dmg > 0
@@ -5094,7 +5097,7 @@ class Resolver:
     def _after_attack(self, w: _World, role: str, a: Action, m: Mapping) -> None:
         st = w.sides[role][a.user]
         dealt = w.dealt
-        if a.move == "knockoff" and dealt > 0:
+        if a.move == "knockoff" and w.hit:  # through a Disguise too (issue 3)
             self._knocked_off(w)  # also when Rocky Helmet has felled it (issue 3)
         if st["fainted"]:
             return
@@ -5102,6 +5105,13 @@ class Resolver:
         ab = self.ability(role, a.user, st)
         if a.move in HALF_RECOIL and ab != "magicguard":  # a miss costs it too
             self._lose(w, (role, a.user), _round(max_hp / 2) / max_hp)
+        if (
+            a.move in CRASHES
+            and not (w.hit or w.subbed)
+            and ab != "magicguard"
+            and self._targets_all(w, role, a, m)
+        ):  # missed, blocked, taken in or at something immune (issue 3)
+            self._lose(w, (role, a.user), (max_hp // 2) / max_hp)
         if dealt > 0:
             if m.get("recoil") and ab not in {"rockhead", "magicguard"}:
                 n, d = m["recoil"]
@@ -5129,11 +5139,8 @@ class Resolver:
                 w.fld.sides[role].pop(k, None)
         if a.move in CLEARS_TERRAIN and landed and not st["fainted"]:
             w.fld.terrain, w.fld.terrain_left = "", 0
-        if a.move in SELF_STAGES and not st["fainted"]:
-            # these fall even when a Protect took the move (Showdown's selfBoost)
-            aimed = self._targets_all(w, role, a, m)
-            if landed or any(who in w.protected for who in aimed):
-                self._boost(st, SELF_STAGES[a.move])
+        if a.move in SELF_STAGES and landed and not st["fainted"]:
+            self._boost(st, SELF_STAGES[a.move])  # Showdown's selfBoost
         if m.get("self") and m["self"].get("boosts") and landed and not st["fainted"]:
             twice = ab == "parentalbond" and len(landed) == 1 and not m.get("multihit")
             for _ in range(2 if twice else 1):

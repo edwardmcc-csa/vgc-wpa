@@ -827,6 +827,9 @@ def test_what_a_move_costs_its_user(rules):
     dragon = sheet("kommoo", "overcoat", "clangingscales")
     acts = {"p1": [Action(0, "move", move="clangingscales")], **calm}
     out, _ = play(rules, (dragon, ALLY), (FOE, FOE2), acts)
+    assert all(o.sides["p1"][0]["boosts"] == {} for o in out)  # both protected
+    acts["p2"] = [Action(0, "move", move="splash"), calm["p2"][1]]
+    out, _ = play(rules, (dragon, ALLY), (FOE, FOE2), acts)
     assert all(o.sides["p1"][0]["boosts"] == {"def": -1} for o in out)
 
 
@@ -1703,3 +1706,75 @@ def test_storm_drain_takes_in_its_partners_life_dew(rules):
     out, rv = play(rules, (me, drain), (FOE, FOE2), acts, p1_1={"hp_fraction": 0.5})
     assert all(o.sides["p1"][1]["boosts"] == {"spa": 1} for o in out)
     assert {hp(o, rv, "p1", 1) for o in out} == {round(0.5 * rv.max_hp("p1", 1))}
+
+
+def test_knock_off_takes_the_item_through_a_disguise(rules):
+    me = sheet("incineroar", "blaze", "knockoff")
+    doll = sheet("mimikyu", "disguise", item="lifeorb")
+    acts = {"p1": [Action(0, "move", move="knockoff", target=("foe", 0))], **CALM}
+    out, _ = play(rules, (me, ALLY), (doll, FOE2), acts)
+    for o in out:
+        assert o.sides["p2"][0]["form"] == "mimikyubusted"
+        assert o.sides["p2"][0]["item"] == ""
+
+
+def test_mirror_herb_acts_before_its_holder_pivots_out(rules):
+    me = sheet("incineroar", "blaze", "partingshot", item="mirrorherb")
+    foe = sheet("kingambit", "defiant")
+    acts = {"p1": [Action(0, "move", move="partingshot", target=("foe", 0))], **CALM}
+    out, _ = play(
+        rules,
+        (me, ALLY, ME),
+        (foe, FOE2),
+        acts,
+        p1_2={"active": False, "hp_fraction": 1.0},
+    )
+    assert all(o.sides["p1"][2]["active"] for o in out)
+    assert all(o.sides["p1"][0]["item"] == "" for o in out)
+
+
+def test_a_partner_bound_by_its_own_side_is_held_by_it(rules):
+    # its binder's place is on its own side, not the foe's fainted Pokemon
+    lines = ["|-activate|p1a: Sneasler|move: Infestation|[of] p1b: Slowking", "|turn|2"]
+    got = read("|switch|p1b: Slowking|Slowking, L50|100/100", *lines)[0]
+    assert got["bound"] == 8 and "bound_by" not in got
+
+
+def test_a_crash_costs_half(rules):
+    # High Jump Kick and the like, missed, blocked or at something immune
+    for species, ability, move in (
+        ("lopunny", "limber", "highjumpkick"),
+        ("raichu", "static", "supercellslam"),
+    ):
+        me = sheet(species, ability, move)
+        acts = {
+            "p1": [Action(0, "move", move=move, target=("foe", 0))],
+            "p2": [Action(0, "move", move="protect"), CALM["p2"][1]],
+        }
+        out, rv = play(rules, (me, ALLY), (FOE, FOE2), acts)
+        full = rv.max_hp("p1", 0)
+        assert {hp(o, rv, "p1", 0) for o in out} == {full - full // 2}
+        acts["p2"] = CALM["p2"]
+        out, rv = play(rules, (me, ALLY), (FOE, FOE2), acts)
+        missed = [o for o in out if hp(o, rv, "p2", 0) == rv.max_hp("p2", 0)]
+        assert missed and {hp(o, rv, "p1", 0) for o in missed} == {full - full // 2}
+        landed = [o for o in out if hp(o, rv, "p2", 0) < rv.max_hp("p2", 0)]
+        assert landed and {hp(o, rv, "p1", 0) for o in landed} == {full}
+
+
+def test_a_nature_that_raises_speed_leaves_the_attack_alone(rules):
+    # Electro Ball's power comes from Speed: a Timid user's Special Attack is even
+    dex, moves, calc = rules
+    me = sheet("regieleki", "transistor", "electroball", "thunderbolt")
+    wall = sheet("snorlax", "gluttony")
+    sheets = {"p1": (me, ALLY), "p2": (wall, FOE2)}
+    top = {}
+    for nature in ("timid", "jolly"):
+        spreads = {(r, i): EVEN for r in sheets for i in range(2)}
+        spreads["p1", 0] = Spread(nature, (0, 0, 0, 0, 0, 0), 1.0)
+        rv = R.Resolver(dex, moves, calc, sheets, spreads)
+        sides = {r: [mon(m.species) for m in sheets[r]] for r in sheets}
+        w = R._World(1.0, sides, R.Field(), set())
+        a = Action(0, "move", move="electroball", target=("foe", 0))
+        top[nature] = max(rv._damage(w, "p1", a, ("p2", 0), False, False)["rolls"])
+    assert top["timid"] > top["jolly"]
