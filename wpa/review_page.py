@@ -12,7 +12,7 @@ The second gives a phone on the same Wi-Fi that page, at an address nobody can g
 until the window is closed. Nothing goes to the internet.
 
 `document` is the one place that turns the engine's answer into what the page shows, in
-the words of the written report (`wpa.replay`): "you" and "they", never a player's name."""
+the words of the written report (`wpa.replay`): "you" and "they", no player's name."""
 
 from __future__ import annotations
 
@@ -74,7 +74,9 @@ def doubts(r: Mapping) -> list[str]:
     """Why a decision's numbers are less sure than others, in words."""
     out = []
     if r.get("skipped"):
-        out.append(f"This change could not be split into choices and luck: {r['skipped']}.")
+        out.append(
+            f"This change could not be split into choices and luck: {r['skipped']}."
+        )
     if r.get("found") is False:
         out.append(
             "The engine did not have what really happened among its outcomes, so how "
@@ -320,7 +322,9 @@ def home_address() -> str:  # pragma: no cover - this computer's network
 
 
 def main(argv: Sequence[str] | None = None) -> None:
-    p = argparse.ArgumentParser(description="Review a game, or open the page on a phone")
+    p = argparse.ArgumentParser(
+        description="Review a game, or open the page on a phone"
+    )
     p.add_argument("game", type=Path, nargs="?", help="a saved replay (.json) or log")
     p.add_argument("--player", help="whose game it is, by Showdown name")
     p.add_argument("--lines", type=int, default=3, help="turns to list choices for")

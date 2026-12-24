@@ -1,1 +1,14 @@
-{"name":"Match review","short_name":"Review","start_url":"./index.html","display":"standalone","background_color":"#102536","theme_color":"#102536"}
+{
+  "name": "Match review",
+  "short_name": "Review",
+  "description": "Turn by turn, what moved your win chance in a finished game",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#E9EEF4",
+  "theme_color": "#E9EEF4",
+  "icons": [
+    {"src": "icon-192.png", "sizes": "192x192", "type": "image/png"},
+    {"src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"}
+  ]
+}

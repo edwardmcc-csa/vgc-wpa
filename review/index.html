@@ -1,43 +1,110 @@
 <!doctype html>
-<html lang="en"><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Match review</title>
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#E9EEF4" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#10171F" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Match review">
 <link rel="manifest" href="manifest.webmanifest">
-<style>
-*{box-sizing:border-box}body{background:#102536;color:#eef6fa;font:17px/1.5 system-ui;margin:0}
-main{max-width:760px;margin:auto;padding:5vw 5%}h1,h2,p{margin:.4em 0}
-section,details{background:#1a3749;border-radius:18px;padding:18px;margin:18px 0;overflow-wrap:anywhere}
-input,select,button{display:block;width:100%;font:inherit;min-height:46px;margin:8px 0;border:0;border-radius:9px;padding:8px}
-nav{display:flex;gap:12px}button{background:#94efd0;color:#112837}button:disabled{opacity:.45}
-strong{color:#94efd0;font-size:clamp(24px,6vw,40px)}pre{white-space:pre-wrap;font:inherit}
-</style>
-<main>
-<h1>Match review</h1>
-<p>Postgame only · Files stay on this device</p>
-<button id="demo">Review example battle · 8 turns</button>
-<label>Import games · JSON or JSONL<input id="files" type="file" multiple></label>
-<p role="alert" id="error"></p>
-<details><summary>Team sheet</summary><input aria-label="Team text" id="team" type="file" accept=".txt"><pre id="sheet"></pre></details>
-<details>
-<summary>History on this device</summary>
-<p>Saving keeps all imported games in this browser until cleared. Team text is excluded. Use a private device.</p>
-<nav><button id="save" disabled>Save games</button><button id="clear">Clear saved games</button></nav>
-<p id="storage" role="status"></p>
-</details>
-<section id="panel" hidden>
-<label>Game<select id="game"></select></label>
-<label>Perspective<select id="side"></select></label>
-<label>Decision<select id="point"></select></label>
-<div aria-live="polite">
-<h2 id="turn"></h2>
-<h3>Observed actions and outcomes</h3>
-<a id="replay" style="color:#94efd0" target="_blank" rel="noopener noreferrer" hidden>Watch on Pokémon Showdown ↗</a>
-<p id="evidence"></p><ol id="events"></ol>
-<h3>Estimated win probability</h3>
-<p id="warning" style="color:#ffd38c"></p><strong id="wp"></strong>
-<p id="parts"></p><p id="uncertainty"></p>
-<p id="regret"></p><h3>Model comparison</h3><pre id="best"></pre>
-</div>
-<nav><button id="prev">Previous</button><button id="next">Next</button></nav>
-</section></main>
-<script src="records.js"></script><script src="example.js"></script><script src="app.js"></script></html>
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>Match review</h1>
+  <button id="back" class="quiet" hidden>All games</button>
+</header>
+<p id="error" role="alert" hidden></p>
+
+<main id="home">
+  <section aria-labelledby="games-title">
+    <div class="row">
+      <h2 id="games-title">Games</h2>
+      <label class="button" for="files">Add games<input id="files" type="file" multiple accept=".json,.jsonl,.txt,application/json"></label>
+    </div>
+    <ul id="games-list"></ul>
+    <p id="empty">No games yet. Add a file the engine made, or <button id="demo" class="link">open the example game</button>.</p>
+  </section>
+
+  <section aria-labelledby="team-title">
+    <h2 id="team-title">Your team</h2>
+    <ul id="team-list" class="team"></ul>
+    <p id="team-games"></p>
+    <details id="team-edit">
+      <summary>Add your team</summary>
+      <label for="team-text">Paste it as Showdown's teambuilder exports it</label>
+      <textarea id="team-text" rows="8" spellcheck="false" autocapitalize="off"></textarea>
+      <div class="row"><button id="team-save">Show team</button><button id="team-clear" class="quiet">Remove team</button></div>
+    </details>
+  </section>
+
+  <section aria-labelledby="keep-title">
+    <h2 id="keep-title">On this device</h2>
+    <p>For games that are over. Nothing you open here is sent anywhere.</p>
+    <p>Keep the games and team in this browser until you clear them. Do that on your own device only.</p>
+    <div class="row"><button id="save" disabled>Keep games</button><button id="clear" class="quiet">Clear kept games</button></div>
+    <p id="storage" role="status"></p>
+  </section>
+</main>
+
+<main id="game" hidden>
+  <p id="result"></p>
+  <div id="line">
+    <div id="chart" role="slider" tabindex="0" aria-label="Decision" aria-valuemin="1"></div>
+  </div>
+
+  <article id="decision" aria-live="polite">
+    <nav aria-label="Decisions">
+      <button id="prev" aria-label="Previous decision">Back</button>
+      <h2 id="turn"></h2>
+      <button id="next" aria-label="Next decision">Next</button>
+    </nav>
+    <p id="wp"></p>
+    <p id="moved"></p>
+
+    <h3>What happened</h3>
+    <ul id="happened"></ul>
+
+    <div id="split">
+      <h3>What moved your win chance</h3>
+      <dl id="parts"></dl>
+      <details><summary>What these four mean</summary>
+        <p><b>Your choice</b> against what players usually choose there. <b>Their choice</b> against their likely choices. <b>Luck</b> is damage rolls, critical hits, misses and other chance. <b>The position</b> is what the turn held whatever you chose, and is credited to nobody.</p>
+      </details>
+    </div>
+
+    <div id="choices">
+      <h3>Other choices</h3>
+      <p id="best"></p>
+      <ol id="others"></ol>
+      <p id="typical"></p>
+      <p id="replies"></p>
+    </div>
+
+    <h3>How sure this is</h3>
+    <ul id="doubts"></ul>
+  </article>
+
+  <section id="whole">
+    <h2>The whole game</h2>
+    <ul id="lessons"></ul>
+    <details><summary>Every decision in a table</summary><div class="wide"><table id="table"></table></div></details>
+    <details id="sheets"><summary>Both team sheets</summary><h3>You</h3><ul id="you" class="team"></ul><h3>They</h3><ul id="they" class="team"></ul></details>
+    <p id="source"></p>
+    <div class="row">
+      <a id="replay" target="_blank" rel="noopener noreferrer" hidden>Watch it on Pokémon Showdown</a>
+      <button id="remove" class="quiet">Remove this game</button>
+    </div>
+  </section>
+</main>
+<!-- games -->
+<script src="records.js"></script>
+<script src="example.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
