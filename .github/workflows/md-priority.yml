@@ -30,7 +30,7 @@ jobs:
         working-directory: damage-calc-md
       - run: npm ci
         working-directory: damage-calc-md/calc
-      - run: npm ci && node build
+      - run: npm install && node build  # this copy has no lock file
         working-directory: pokemon-showdown
       - run: npm ci
         working-directory: calc
