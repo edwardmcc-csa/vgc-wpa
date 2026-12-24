@@ -6,7 +6,7 @@ In a game without team sheets the engine guesses each hidden set: the likeliest 
 
 **Once,** to collect the sets (about a minute, from training games only; no player's name is kept):
 
-    .venv\Scripts\python -m wpa.set_inference build --logs data_md2\battle_logs --splits data_md2\splits.json
+    python -m wpa.set_inference build --logs data_md2\battle_logs --splits data_md2\splits.json
 
 **Then** drag a saved replay onto `review\their_sets.cmd` and type your Showdown name and a turn. A game without team sheets needs your team in `my_team.txt`.
 
