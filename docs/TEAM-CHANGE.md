@@ -6,13 +6,13 @@ Change a move, an item, a nature, stat points or a whole Pokemon, and see what i
 
 **Once,** to collect the opposing teams (a few seconds, from training games only; no player's name is kept):
 
-    .venv\Scripts\python -m wpa.team_change build --logs data_md2\battle_logs --splits data_md2\splits.json
+    python -m wpa.team_change build --logs data_md2\battle_logs --splits data_md2\splits.json
 
 **Compare two versions:** save both as text files, as Showdown exports them, and drag both onto `review\compare_teams.cmd`. It shows which is the old and which the new one.
 
 **Look for better stat points** for one Pokemon:
 
-    .venv\Scripts\python -m wpa.team_change points my_team.txt --mon Kingambit
+    python -m wpa.team_change points my_team.txt --mon Kingambit
 
 A team that Showdown's own team check refuses isn't compared; it says why.
 
