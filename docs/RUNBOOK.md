@@ -2559,6 +2559,20 @@ python -m wpa.features --split-logs data_md2\logs --logs data_md2\battle_logs --
   line must read `moved: 0`.
 - `splits.json` itself is only read.
 
+## 50. Issue 57: an answer to Regidrago behind the leads (a switch, off)
+
+`--bring-for` on `wpa.matches`: against a team with Regidrago, a four without
+a Pokemon that Dragon Energy cannot touch takes one (our Primarina) in place
+of one of its back two. The leads never change. Which of the pool's teams it
+matters against (about 10 minutes, plays nothing):
+```
+python -m wpa.bring_for --pool reports\bot\pool_regmd.json --team 5 --cores 3 --out reports\bring_for
+```
+On 23 December it changed the four against 5 of 13; the bot already brought
+Primarina against the rest. `build\w21\w21_tonight.cmd` then plays the three most
+played of the 5 against the engine, 60 games with the switch and 60 without on
+each. The rule for making it the default is in issue 57, set before the games.
+
 ## If something goes wrong
 
 **`pip install -e ".[dev]"` fails because of `open-spiel`.**
