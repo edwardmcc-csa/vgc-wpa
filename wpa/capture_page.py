@@ -25,8 +25,8 @@ FILES = {
     "/measure.js": ("measure.js", "text/javascript; charset=utf-8"),
     "/capture.js": ("capture.js", "text/javascript; charset=utf-8"),
 }
-# the measurements a result may hold, each a small table of numbers and words
 LOCAL = ("127.0.0.1", "localhost")
+# the measurements a result may hold, each a small table of numbers and words
 PARTS = {"picture", "frames", "delay", "losses", "crop"}
 
 
