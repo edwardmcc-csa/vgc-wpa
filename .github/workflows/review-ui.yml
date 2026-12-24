@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - "review/**"
+      - "wpa/review_page.py"
       - ".github/workflows/review-ui.yml"
 permissions:
   contents: read
@@ -25,3 +26,6 @@ jobs:
           export CHROME="$(command -v google-chrome)"
           test -x "$CHROME"
           node review/check.cjs
+          # and as the one file that wpa.review_page makes
+          python3 -c "from wpa.review_page import single_file; print(single_file([]))" > "$RUNNER_TEMP/page.html"
+          node review/check.cjs "file://$RUNNER_TEMP/page.html"
