@@ -125,6 +125,54 @@ def changes(old: Sequence[SheetMon], new: Sequence[SheetMon]) -> dict[int, list[
     return out
 
 
+# what these do isn't in a duel (`wpa.duels`): healing, and things that work once
+NOT_IN_A_DUEL = {
+    "sitrusberry",
+    "leftovers",
+    "lumberry",
+    "whiteherb",
+    "mentalherb",
+    "blacksludge",
+    "rockyhelmet",
+    "safetygoggles",
+    "covertcloak",
+    "clearamulet",
+    "ejectbutton",
+    "ejectpack",
+    "redcard",
+    "shedshell",
+    "powerherb",
+    "throatspray",
+    "weaknesspolicy",
+    "electricseed",
+    "grassyseed",
+    "mistyseed",
+    "psychicseed",
+}
+
+
+def unseen(
+    old: Sequence[SheetMon],
+    new: Sequence[SheetMon],
+    category: Callable[[str], str],
+    names: Callable[[str], str] = str,
+) -> list[str]:
+    """What changes that a duel can't see: support moves (Protect among them) and
+    items that heal or work once."""
+    out = []
+    for i in changes(old, new):
+        a, b = old[i], new[i]
+        for word, x, y in (("gives up", a, b), ("gains", b, a)):
+            out += [
+                f"{names(b.species)} {word} {m}"
+                for m in x.moves
+                if m not in y.moves and category(m) == "Status"
+            ]
+            if x.item != y.item and x.item in NOT_IN_A_DUEL:
+                out.append(f"{names(b.species)} {word} {x.item}")
+    return out
+
+
 def interval(values: Sequence[float], draws: int = 2000, seed: int = 17) -> Interval:
     """The mean, and a 95% interval that draws whole opposing teams."""
     a = np.asarray(values, float)
@@ -414,7 +462,13 @@ def _points(sps: Sequence[int] | None) -> str:
     return " / ".join(f"{n} {SHORT[k]}" for k, n in zip(STATS, sps or NONE) if n)
 
 
-def say(got: Comparison, old, new, names: Callable[[str], str]) -> str:
+def say(
+    got: Comparison,
+    old,
+    new,
+    names: Callable[[str], str],
+    not_counted: Sequence[str] = (),
+) -> str:
     def few(c: Counter) -> list[str]:
         same: Counter = Counter()
         for m, n in c.items():
@@ -440,7 +494,13 @@ def say(got: Comparison, old, new, names: Callable[[str], str]) -> str:
             if c:
                 out += [f"  {title}:", *few(c)]
     d, lo, hi = got.team
-    verdict = "better" if lo > 0 else "worse" if hi < 0 else "no clear difference"
+    verdict = (
+        "more good matchups"
+        if lo > 0
+        else "fewer good matchups"
+        if hi < 0
+        else "no clear difference"
+    )
     for row in got.mons.values():
         quicker = row.first_after - row.first_before
         if abs(quicker) >= TRADE and quicker * d < 0:
@@ -457,6 +517,11 @@ def say(got: Comparison, old, new, names: Callable[[str], str]) -> str:
         for k, (m, a, b, n) in got.kinds.items()
         if n >= 20
     ]
+    if not_counted:
+        out.append(
+            "\nNot counted, because a duel can't see it, so weigh it yourself: "
+            + "; ".join(not_counted)
+        )
     return "\n".join(out)
 
 
@@ -515,7 +580,10 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
         new = read_team(texts[1])
         if not changes(old, new):
             raise SystemExit("the two teams are the same")
-        print(say(compare(old, new, teams, judge), old, new, names))
+        blind = unseen(
+            old, new, lambda m: dex.moves.get(m, {}).get("category", ""), names
+        )
+        print(say(compare(old, new, teams, judge), old, new, names, blind))
         return
     mon = next((m for m in old if m.species == to_id(a.mon)), None)
     if mon is None:

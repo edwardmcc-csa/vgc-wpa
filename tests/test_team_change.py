@@ -20,6 +20,7 @@ from wpa.team_change import (
     read_team,
     say,
     teams_from,
+    unseen,
 )
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -190,3 +191,27 @@ def test_only_training_games_make_the_field_when_the_splits_are_given(tmp_path):
     (tmp_path / "splits.json").write_text(json.dumps(splits), encoding="utf-8")
     assert len(read_logs(tmp_path)) == 3
     assert read_logs(tmp_path, tmp_path / "splits.json") == [("g-0", "log 0")]
+
+
+def test_what_a_duel_cannot_see_is_named_and_nothing_is_called_better():
+    old = read_team(PASTE)
+    kinds = {
+        "tackle": "Physical",
+        "bite": "Physical",
+        "surf": "Special",
+        "protect": "Status",
+        "crunch": "Physical",
+    }
+    new = [
+        replace(old[0], item="assaultvest", moves=("tackle", "crunch", "bite", "surf")),
+        *old[1:],
+    ]
+    old = [replace(old[0], item="sitrusberry"), *old[1:]]
+    got = unseen(old, new, lambda m: kinds[m])
+    assert got == ["mon0 gives up protect", "mon0 gives up sitrusberry"]
+    # and the other way round it isn't counted either
+    assert unseen(new, old, lambda m: kinds[m])[0] == "mon0 gains protect"
+    assert unseen(old, old, lambda m: kinds[m]) == []
+    said = say(compare(old, new, FIELD, speed_judge), old, new, str, got)
+    assert "Not counted" in said and "gives up protect" in said
+    assert "better" not in said and "worse" not in said
