@@ -3,6 +3,7 @@ engine getting wrong. Each is what Showdown's Reg M-D does."""
 
 from __future__ import annotations
 
+import copy
 from dataclasses import replace
 from pathlib import Path
 
@@ -1519,3 +1520,186 @@ def test_binding_moves_end(rules):
     hurt = "|-damage|p1a: Sneasler|80/100|[from] move: Infestation|[partiallytrapped]"
     got = read(*lines, hurt, "|turn|2", hurt, "|turn|3")[0]
     assert (got["bound"], got["bound_for"]) == (8, 2)
+
+
+def test_a_failed_last_move_counts_before_the_end_of_the_turn():
+    # the blank line ends the move: the rain going on is not something it did
+    lines = ["|move|p1a: Sneasler|Stomping Tantrum|p2a: X", "|-immune|p2a: X", "|"]
+    lines += ["|-weather|RainDance|[upkeep]", "|upkeep", "|turn|2"]
+    assert read(*lines)[0]["failed"] == 1
+
+
+def test_spiky_shield_does_nothing_to_a_move_the_terrain_stopped(rules):
+    me = sheet("basculegion", "adaptability", "aquajet", "liquidation")
+    foe = sheet("glimmora", "toxicdebris", "spikyshield")
+    shield = [Action(0, "move", move="spikyshield"), CALM["p2"][1]]
+    field = R.Field(terrain="psychicterrain", terrain_left=3)
+    for move, hurt in (("aquajet", False), ("liquidation", True)):
+        acts = {"p1": [Action(0, "move", move=move, target=("foe", 0))], "p2": shield}
+        out, rv = play(rules, (me, ALLY), (foe, FOE2), acts, field=field)
+        full = rv.max_hp("p1", 0)
+        assert {hp(o, rv, "p1", 0) for o in out} == {full - (full // 8 if hurt else 0)}
+
+
+def test_mortal_spin_and_rapid_spin_clear_the_way(rules):
+    held = {"bound": 8, "bound_by": 0, "bound_for": 1, "seeded": 0}
+    for move in ("mortalspin", "rapidspin"):
+        me = sheet("glimmora", "toxicdebris", move)
+        acts = {"p1": [Action(0, "move", move=move, target=("foe", 0))], **CALM}
+        field = R.Field(sides={"p1": {"spikes": 2, "stealthrock": 1}, "p2": {}})
+        wall = sheet("snorlax", "gluttony")
+        out, _ = play(rules, (me, ALLY), (wall, FOE2), acts, field=field, p1_0=held)
+        for o in out:
+            st = o.sides["p1"][0]
+            assert not st.get("bound") and "seeded" not in st
+            assert not o.field.sides["p1"]
+
+
+def test_heal_pulse_rounds_up(rules):
+    me = sheet("blastoise", "torrent", "healpulse")
+    ally = sheet("kingambit", "defiant")
+    pulse = Action(0, "move", move="healpulse", target=("ally", 1))
+    acts = {"p1": [pulse, CALM["p2"][1]], **CALM}
+    out, rv = play(rules, (me, ally), (FOE, FOE2), acts, p1_1={"hp_fraction": 0.01})
+    full = rv.max_hp("p1", 1)
+    assert full % 2 == 1
+    assert {hp(o, rv, "p1", 1) for o in out} == {round(0.01 * full) + (full + 1) // 2}
+
+
+def test_a_mega_without_regenerator_gets_nothing_back():
+    out = ["|switch|p1a: Slowking|Slowking, L50|40/100", "|turn|2", "|"]
+    mega = ["|-mega|p1a: Slowking|Slowking|Slowkingite", "|turn|3", "|"]
+    back = ["|switch|p1a: Sneasler|Sneasler, L50|100/100", "|turn|4"]
+    assert read(*out, *mega, *back)[1]["hp_fraction"] == pytest.approx(0.4)
+
+
+def test_illusion_over_gives_each_its_own_back():
+    table = load_all(ROOT / "pokemon-showdown")["regmd"]
+    head = [
+        "|player|p1|A|1|",
+        "|player|p2|B|2|",
+        "|poke|p1|Zoroark-Hisui, L50|",
+        "|poke|p1|Slowking, L50|",
+        "|poke|p1|Sneasler, L50|",
+        "|poke|p2|Garchomp, L50|",
+        "|teampreview",
+        "|showteam|p1|Zoroark-Hisui||LifeOrb|Illusion|Protect||||||50|]"
+        "Slowking||Leftovers|Oblivious|SolarBeam||||||50|]"
+        "Sneasler||WhiteHerb|Unburden|Protect||||||50|",
+        "|showteam|p2|Garchomp|||RoughSkin|Protect||||||50|",
+        "|",
+        "|start",
+        "|switch|p1a: Sneasler|Sneasler, L50|100/100",
+        "|switch|p1b: Slowking|Slowking, L50|100/100",
+        "|switch|p2a: Garchomp|Garchomp, L50|100/100",
+        "|turn|1",
+        "|",
+        "|move|p2a: Garchomp|Protect|p2a: Garchomp",
+        "|move|p1a: Sneasler|Nasty Plot|p1a: Sneasler",
+        "|-boost|p1a: Sneasler|spa|2",
+        "|-item|p1a: Sneasler|Life Orb|[from] ability: Frisk|[of] p2a: Garchomp",
+        "|-damage|p1a: Sneasler|30/100",
+        "|replace|p1a: Zoroark|Zoroark-Hisui, L50",
+        "|-end|p1a: Zoroark|Illusion",
+        "|",
+        "|upkeep",
+        "|turn|2",
+        "|",
+        "|t:|0",
+    ]
+    game = D.build_game("\n".join(head), table)
+    states = [s for s in game.states["p1"] if s["moment"] == "turn_start"]
+    fox, _, real = states[-1]["our_pokemon"]
+    assert fox["active"] and fox["hp_fraction"] == pytest.approx(0.3)
+    assert fox["boosts"] == {"spa": 2} and fox["last_move"] == "nastyplot"
+    assert fox["item"] == "lifeorb"
+    assert not real["active"] and real["item"] == "whiteherb"
+    assert real["hp_fraction"] == 0  # it has not been in
+    assert real["boosts"] == {} and real["rev_moves"] == []
+
+
+def test_magnet_rise_lifts_off_the_ground(rules):
+    me = sheet("regieleki", "transistor", "magnetrise")
+    foe = sheet("garchomp", "roughskin", "earthquake")
+    acts = {
+        "p1": [Action(0, "move", move="magnetrise")],
+        "p2": [Action(0, "move", move="earthquake"), CALM["p2"][1]],
+    }
+    grass = R.Field(terrain="grassyterrain", terrain_left=3)
+    out, rv = play(rules, (me, ALLY), (foe, FOE2), acts, field=grass)
+    full = rv.max_hp("p1", 0)
+    assert {hp(o, rv, "p1", 0) for o in out} == {full}
+    assert all(o.sides["p1"][0]["afloat"] == 4 and not o.partial for o in out)
+    out, _ = play(rules, (me, ALLY), (FOE, FOE2), {}, p1_0={"afloat": 1})
+    assert not any(o.sides["p1"][0].get("afloat") for o in out)
+    lines = ["|-start|p1a: Sneasler|Magnet Rise", "|", "|upkeep", "|turn|2", "|"]
+    assert read(*lines)[0]["afloat"] == 4
+    assert "afloat" not in read(*lines, "|-end|p1a: Sneasler|Magnet Rise", "|turn|3")[0]
+
+
+def test_follow_me_draws_a_move_at_a_random_foe(rules):
+    me = sheet("garchomp", "infiltrator", "outrage")
+    drawer = sheet("clefable", "magicguard", "followme")
+    wall = sheet("snorlax", "gluttony")
+    acts = {
+        "p1": [Action(0, "move", move="outrage")],
+        "p2": [CALM["p2"][0], Action(1, "move", move="followme")],
+    }
+    out, rv = play(rules, (me, ALLY), (wall, drawer), acts)
+    assert {hp(o, rv, "p2", 0) for o in out} == {rv.max_hp("p2", 0)}
+
+
+def test_each_hit_can_set_off_flame_body(rules):
+    me = sheet("staraptor", "reckless", "dualwingbeat")
+    hot = sheet("volcarona", "flamebody")
+    tough = {"p2_0": {"hp_fraction": 1.0, "boosts": {"def": 6}}}
+    acts = {"p1": [Action(0, "move", move="dualwingbeat", target=("foe", 0))], **CALM}
+    out, _ = play(rules, (me, ALLY), (hot, FOE2), acts, **tough)
+    burned = sum(o.prob for o in out if o.sides["p1"][0]["status"] == "brn")
+    assert burned == pytest.approx(0.9 * (1 - 0.7**2))
+    axel = sheet("weavile", "pressure", "tripleaxel")
+    acts["p1"] = [Action(0, "move", move="tripleaxel", target=("foe", 0))]
+    out, _ = play(rules, (axel, ALLY), (hot, FOE2), acts, **tough)
+    assert any(o.partial for o in out)  # how many of the three land is not listed
+
+
+def test_a_berry_eaten_between_two_hits(rules):
+    dex, moves, calc = rules
+    me = sheet("staraptor", "reckless", "dualwingbeat")
+    foe = sheet("snorlax", "gluttony", item="sitrusberry")
+    sheets = {"p1": (me, ALLY), "p2": (foe, FOE2)}
+    spreads = {(r, i): EVEN for r in sheets for i in range(2)}
+    rv = R.Resolver(dex, moves, calc, sheets, spreads)
+    full = rv.max_hp("p2", 0)
+    sides = {r: [dict(mon(m.species), item=m.item) for m in sheets[r]] for r in sheets}
+    a = Action(0, "move", move="dualwingbeat", target=("foe", 0))
+    half = full // 2
+    for start, damage, left in (
+        (half + 20, half + 30, 20 - 30 + full // 4),  # eaten after the first
+        (half + 20, 2 * half + 60, 0),  # the first is not enough, the two are too much
+    ):
+        w = R._World(1.0, copy.deepcopy(sides), R.Field(), set())
+        w.sides["p2"][0]["hp_fraction"] = start / full
+        rv._apply_hit(w, "p1", a, moves["dualwingbeat"], ("p2", 0), damage)
+        assert round(w.sides["p2"][0]["hp_fraction"] * full) == max(0, left)
+
+
+def test_a_resist_berry_does_not_help_a_substitute(rules):
+    me = sheet("garchomp", "roughskin", "earthpower")
+    acts = {"p1": [Action(0, "move", move="earthpower", target=("foe", 0))], **CALM}
+    left = {}
+    for item in ("shucaberry", ""):
+        foe = sheet("heatran", "flamebody", item=item)
+        out, _ = play(rules, (me, ALLY), (foe, FOE2), acts, p2_0={"sub": 5000})
+        left[item] = {o.sides["p2"][0].get("sub") for o in out}
+        assert all(o.sides["p2"][0]["item"] == item for o in out)
+    assert left["shucaberry"] == left[""]
+
+
+def test_storm_drain_takes_in_its_partners_life_dew(rules):
+    me = sheet("milotic", "competitive", "lifedew")
+    drain = sheet("swampert", "stormdrain")
+    acts = {"p1": [Action(0, "move", move="lifedew"), CALM["p2"][1]], **CALM}
+    out, rv = play(rules, (me, drain), (FOE, FOE2), acts, p1_1={"hp_fraction": 0.5})
+    assert all(o.sides["p1"][1]["boosts"] == {"spa": 1} for o in out)
+    assert {hp(o, rv, "p1", 1) for o in out} == {round(0.5 * rv.max_hp("p1", 1))}

@@ -186,9 +186,8 @@ def test_stockpile_raises_both_defences_three_times_at_most(tools):
 
 
 @needs_showdown
-def test_salt_cure_takes_an_eighth_each_end_of_turn_a_quarter_from_water_or_steel(
-    tools,
-):
+def test_salt_cure_takes_a_sixteenth_an_eighth_from_water_or_steel(tools):
+    # Champions' own rule; the test had the main games' until issue 3
     rv = _with(tools)
     b = board()
     b["p2"][0]["saltcure"] = 1  # Incineroar: Fire/Dark
@@ -196,8 +195,8 @@ def test_salt_cure_takes_an_eighth_each_end_of_turn_a_quarter_from_water_or_stee
     outs = _go(rv, b, SD2, SD_PROTECT)
     assert _no_partial(outs)
     for o in outs:
-        assert o.sides["p2"][0]["hp_fraction"] == pytest.approx(7 / 8, abs=0.01)
-        assert o.sides["p1"][1]["hp_fraction"] == pytest.approx(3 / 4, abs=0.01)
+        assert o.sides["p2"][0]["hp_fraction"] == pytest.approx(15 / 16, abs=0.01)
+        assert o.sides["p1"][1]["hp_fraction"] == pytest.approx(7 / 8, abs=0.01)
     hit = (
         Action(0, "move", move="saltcure", target=("foe", 0)),
         Action(1, "move", move="protect"),

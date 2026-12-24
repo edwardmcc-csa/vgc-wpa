@@ -24,6 +24,7 @@ old log reader also took a snapshot.
 
 from __future__ import annotations
 
+import copy
 import re
 from collections import Counter
 from dataclasses import dataclass, field
@@ -133,6 +134,7 @@ WEEK13 = (
     "flashfire",  # Week 14
     "bound_by",  # Week 14: who bound it (the bind ends when that one is gone)
     "bound_for",  # issue 3: the ends of turn it has been held
+    "afloat",  # issue 3: Magnet Rise, the turns left
 )
 # what leaving the field ends (Rage Fist's hits too, in Champions; the Toxic
 # count starts again; Leech Seed, Taunt, Yawn and Disable end)
@@ -265,6 +267,8 @@ class _Board:
         # Week 13: hazards on each side (layers); the timers keep only what
         # has a length
         self.hazards: dict[str, dict[str, int]] = {r: {} for r in ROLES}
+        # who came in at each place, and as what (Illusion: `_unmasked`)
+        self._came: dict[tuple[str, str], tuple[int, dict]] = {}
 
     def sheet(self, line: str) -> None:
         role, mons = parse_showteam_message(line)
@@ -368,7 +372,8 @@ class _Board:
             if len(p) > 3 and "[eat]" in p[4:]:
                 m["eaten"] = to_id(p[3])  # Week 14: Harvest can bring it back
         elif t == "-item" and len(p) > 3:
-            if to_id(p[3]) != m["item"]:
+            seen = "[from] ability: Frisk" in p[4:]  # shown, not changed (issue 3)
+            if to_id(p[3]) != m["item"] and not seen:
                 m["last_move"] = ""  # a new Choice item locks from the next move
             m["item"] = to_id(p[3])
             if "[from] ability: Harvest" in p[4:]:
@@ -533,6 +538,10 @@ class _Board:
             m.pop("charging", None)
         elif t == "-enditem" and what == "powerherb":
             m.pop("charging", None)  # it went off at once
+        elif t == "-start" and what == "magnetrise":
+            m["afloat"] = 5  # off the ground for five turns (issue 3)
+        elif t == "-end" and what == "magnetrise":
+            m.pop("afloat", None)
         elif t == "-start" and what == "throatchop":
             m["throatchop"] = 1  # to the end of the next turn (issue 3)
         elif t == "-end" and what == "throatchop":
@@ -746,6 +755,8 @@ class _Board:
                 for side in self.mons.values():
                     for m in side:
                         m.pop("failed", None)
+                        if m.get("afloat"):
+                            m["afloat"] -= 1
                         if m.pop("failed_now", None) and m["active"]:
                             m["failed"] = 1
             return
@@ -869,11 +880,14 @@ class _Board:
                 # Regenerator heals a third on switching out. The older formats'
                 # logs do not print it (the stored states apply it too); Reg M-D's
                 # do, just before the switch (issue 3)
+                o = self.mons[role][old]
+                shown = o.pop("regenerated", None)
                 if self.abilities.get(role, [""] * 6)[old] == "regenerator":
-                    o = self.mons[role][old]
-                    if not o["fainted"] and not o.pop("regenerated", None):
+                    if not (o["fainted"] or shown or o["mega"]):
                         o["hp"] = min(1.0, round(o["hp"] + 1 / 3, 2))
             m = self.mons[role][idx]
+            # as it was, if this turns out to be Illusion (issue 3)
+            self._came[role, slot] = (idx, copy.deepcopy(m))
             m.update(moved=False, last_move="", protect_streak=0)
             if not m["item"]:
                 m["bare"] = 1  # came in with nothing to lose: no Unburden (issue 3)
@@ -972,10 +986,34 @@ class _Board:
             old = self.slots[role].get(slot)
             if idx is not None and slot in ("a", "b"):
                 if old is not None and old != idx:
-                    self.mons[role][idx]["hp"] = self.mons[role][old]["hp"]
-                    self.mons[role][old]["active"] = False
+                    self._unmasked(role, slot, old, idx)
                 self.mons[role][idx].update(active=True, seen=True)
                 self.slots[role][slot] = idx
+
+    def _unmasked(self, role: str, slot: str, old: int, idx: int) -> None:
+        """Illusion is over (issue 3): what was written down for the Pokemon it
+        looked like happened to this one, and the other is as it was."""
+        seemed, me = self.mons[role][old], self.mons[role][idx]
+        was = self._came.get((role, slot))
+        if was is None or was[0] != old:
+            me["hp"] = seemed["hp"]
+            seemed["active"] = False
+            return
+        before = was[1]
+        if before["item"] and not seemed["item"]:
+            me["item"] = ""  # used up, or knocked off
+        for k in ("hp", "status", "boosts", "moved", "last_move", "protect_streak"):
+            me[k] = seemed[k]
+        for k in ("perish", "sub_up", *TRACKED, *LEAVING):
+            if k in seemed:
+                me[k] = seemed[k]
+        me["rev_moves"] |= seemed["rev_moves"] - before["rev_moves"]
+        used, already = seemed.get("pp_used") or {}, before.get("pp_used") or {}
+        for mv, n in used.items():
+            if n > already.get(mv, 0):
+                pp = me.setdefault("pp_used", {})
+                pp[mv] = pp.get(mv, 0) + n - already.get(mv, 0)
+        self.mons[role][old] = {**before, "active": False}
 
     def hazard_spans(self) -> tuple[tuple[str, str, int, int], ...]:
         """The hazards as timer spans (no length: 99 turns), with their layers
@@ -1119,6 +1157,7 @@ def build_game(log: str, table: Durations) -> Game:
     for i, block in enumerate(log.split("\n|\n")):
         if i > 0:
             walker.feed("|")
+            board.handle(["", ""])  # it ends the move before it (issue 3)
         lines = block.split("\n")
         if i == 1:
             for r in ROLES:

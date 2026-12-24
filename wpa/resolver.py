@@ -148,6 +148,7 @@ LEAVING = (
     "flashfire",  # Week 14
     "bound_by",
     "bound_for",  # issue 3: the ends of turn it has been held
+    "afloat",  # issue 3: Magnet Rise, the turns left
     "slowstart",  # Week 20: it starts again when it comes back in
     "bare",  # issue 3
     "throatchop",
@@ -209,6 +210,7 @@ ROUGH = {"roughskin", "ironbarbs"}
 # moves that give back the damage of the last hit taken this turn, by its category
 # issue 3: what the move list Showdown gives leaves out
 HALF_RECOIL = {"steelbeam", "mindblown", "chloroblast"}
+SPINS = {"mortalspin", "rapidspin"}
 LAYS = {"ceaselessedge": "spikes", "stoneaxe": "stealthrock"}
 CLEARS_TERRAIN = {"icespinner", "steelroller"}
 SELF_STAGES = {"clangingscales": {"def": -1}, "scaleshot": {"def": -1, "spe": 1}}
@@ -663,6 +665,7 @@ MON_DETAILS: tuple[tuple[str, Any], ...] = (
     ("eaten", ""),
     ("bound_by", -1),
     ("bound_for", -1),
+    ("afloat", 0),
     ("commanding", 0),
     ("commanded", -1),
     ("slowstart", 0),
@@ -2475,6 +2478,14 @@ class Resolver:
             and self.ability(*tgt, w.sides[tgt[0]][tgt[1]]) == "soundproof"
         ):
             return True  # Soundproof: any sound move but its own, an ally's too
+        if (
+            w.sides[tgt[0]][tgt[1]].get("afloat")
+            and m.get("category") != "Status"
+            and a.move != "thousandarrows"
+            and not w.fld.gravity
+            and self._move_type(w, role, a, m) == "Ground"
+        ):
+            return True  # Magnet Rise (issue 3)
         # Protect, Wide Guard and Quick Guard block an ally's moves too
         # (Showdown's onTryHit for each has no ally check; Week 16)
         if (
@@ -2523,6 +2534,15 @@ class Resolver:
             or self.ability(role, a.user, st) == "longreach"
         ):
             return
+        if self._priority(w, role, a) > 0 and (
+            (tgt[0], "quickguard") in w.guards
+            or (
+                tgt[0] != role
+                and w.fld.terrain == "psychicterrain"
+                and self._grounded(tgt, w.sides[tgt[0]][tgt[1]], w.fld)
+            )
+        ):
+            return  # these stop it first
         for guard in w.guards:
             if guard[0] != tgt[0] or guard[1] not in SHIELDS or guard[2] != tgt[1]:
                 continue
@@ -2599,6 +2619,7 @@ class Resolver:
             "Flying" not in self.types(who[0], who[1], st)
             and self.ability(who[0], who[1], st) not in AIRBORNE
             and st.get("item") != "airballoon"
+            and not st.get("afloat")
         )
 
     def _queenly(self, w: _World, role: str, a: Action, m: Mapping) -> bool:
@@ -2775,6 +2796,10 @@ class Resolver:
                         and not x["fainted"]
                         and not self._good_as_gold(w, role, a, m, (role, j))
                     ):
+                        ab = self._absorbs(w, role, a, m, (role, j))
+                        if ab:  # Storm Drain takes in its partner's (issue 3)
+                            self._take_in(w, (role, j), ab)
+                            continue
                         self._heal(w, role, j, n / d, nearest=True)
             return [w]
         if m.get("boosts") and m.get("target") == "self":
@@ -2805,6 +2830,12 @@ class Resolver:
             or vol == "healblock"
             or mv in ("painsplit", "doodle", "defog")  # Week 20
         )
+        if mv == "splash":
+            return [w]  # nothing at all
+        if mv == "magnetrise":
+            if not w.fld.gravity:
+                st["afloat"] = st.get("afloat") or 5  # issue 3
+            return [w]
         if not handled:
             w.partial.add(f"move:{mv}")
             return [w]
@@ -3367,10 +3398,14 @@ class Resolver:
             return
         if a.move == "healpulse":
             mega = self.ability(role, a.user, st) == "megalauncher"
-            self._heal(w, tgt[0], tgt[1], 3 / 4 if mega else 1 / 2)
+            full = self.max_hp(*tgt)  # half is rounded up (issue 3)
+            half = (full + 1) // 2 / full
+            self._heal(w, tgt[0], tgt[1], 3 / 4 if mega else half)
         elif a.move == "floralhealing":
             grassy = w.fld.terrain == "grassyterrain"
-            self._heal(w, tgt[0], tgt[1], 2 / 3 if grassy else 1 / 2)
+            full = self.max_hp(*tgt)
+            half = (full + 1) // 2 / full
+            self._heal(w, tgt[0], tgt[1], 2 / 3 if grassy else half)
         elif a.move == "psychup":
             st["boosts"] = dict(x["boosts"])
         elif a.move == "strengthsap":
@@ -3981,6 +4016,14 @@ class Resolver:
         `spread_hits` over the likely spreads where they decide whether the
         target is knocked out (Task 4; damage then in the likeliest spread's hit
         points, so the board keeps one scale); the accuracy check is separate."""
+        t = w.sides[tgt[0]][tgt[1]]
+        berry = t.get("item") or ""
+        if t.get("sub") and berry in RESIST_BERRIES and not self._bypasses(role, a, m):
+            t["item"] = ""  # it does not help a substitute (issue 3)
+            try:
+                return self._hit_distribution(w, role, a, m, tgt, spread)
+            finally:
+                t["item"] = berry
         hk = self._hit_key(w, role, a, tgt, spread)
         if hk not in self._hits:
             before = set(w.partial)
@@ -4280,6 +4323,10 @@ class Resolver:
                 for j, x in enumerate(w.sides[foe])
                 if x["active"] and not x["fainted"]
             ]
+            red = w.redirect.get(foe)
+            if red is not None and self._redirectable(w, role, a, red):
+                foes = []  # Follow Me draws these too (issue 3)
+                targets = [(red[0], red[1])]
             if len(foes) == 2:  # a random opposing target: luck
                 out = []
                 for j in foes:
@@ -4448,7 +4495,7 @@ class Resolver:
         hp = round(t["hp_fraction"] * max_hp)
         groups: dict[tuple, list] = {}
         for pd, dmg in self._hit_distribution(w, role, a, m, tgt, spread):
-            new = max(0, hp - dmg)
+            new = max(0, hp + self._between(w, m, tgt, hp, dmg) - dmg)
             if new == 0 and hp == max_hp and dmg > 0 and not m.get("multihit"):
                 new = (
                     1
@@ -4547,8 +4594,12 @@ class Resolver:
             if not dmg or t["fainted"]:
                 w.hit.add(tgt)
                 return
-        new = max(0, hp - dmg)
         times = self._times(w, m, tgt, hp, dmg)
+        back = self._between(w, m, tgt, hp, dmg)
+        if back:
+            t["item"], t["rev_item"], t["eaten"] = "", "sitrusberry", "sitrusberry"
+            hp += back
+        new = max(0, hp - dmg)
         if dmg > 0:
             self._weakened(w, role, a, m, tgt)
         if new == 0 and hp == max_hp and dmg > 0 and not m.get("multihit"):
@@ -4687,9 +4738,9 @@ class Resolver:
             elif ab == "cutecharm" and contact:
                 self._charm(w, tgt, (role, a.user))
             elif ab == "cursedbody" or (contact and ab in CONTACT_CHANCE):
-                w.chances.append((ab, tgt, (role, a.user)))
+                w.chances += [(ab, tgt, (role, a.user))] * times  # each hit
             if contact and self.ability(role, a.user, st) == "poisontouch":
-                w.chances.append(("poisontouch", (role, a.user), tgt))
+                w.chances += [("poisontouch", (role, a.user), tgt)] * times
 
     def _disguised(self, w: _World, role: str, a: Action, tgt) -> bool:
         t = w.sides[tgt[0]][tgt[1]]
@@ -4713,6 +4764,32 @@ class Resolver:
         w.partial.add("each hit of a two-to-five-hit move")
         return dmg - dmg // (hits if isinstance(hits, int) else 3)
 
+    def _between(self, w: _World, m: Mapping, tgt, hp: int, dmg: int) -> int:
+        """What a Sitrus Berry eaten between the hits of one move gives back, where
+        all of them together would knock out (issue 3)."""
+        t = w.sides[tgt[0]][tgt[1]]
+        hits = m.get("multihit") or 1
+        if (
+            hits == 1
+            or t.get("item") != "sitrusberry"
+            or dmg < hp
+            or t.get("sub")
+            or t.get("healblock")
+            or self._unnerved(w, tgt[0])
+        ):
+            return 0
+        if not isinstance(hits, int):
+            w.partial.add("each hit of a two-to-five-hit move")
+            return 0
+        full = self.max_hp(*tgt)
+        for k in range(1, hits):
+            left = hp - dmg * k // hits
+            if left <= 0:
+                return 0
+            if left <= full / 2:
+                return full // 4
+        return 0
+
     def _times(self, w: _World, m: Mapping, tgt, hp: int, dmg: int) -> int:
         """How many hits what answers each hit answers (issue 3): a fixed number, up
         to the one that knocks out; for two to five, which the damage has already
@@ -4729,8 +4806,17 @@ class Resolver:
         t = w.sides[tgt[0]][tgt[1]]
         ab = self.ability(tgt[0], tgt[1], t)
         touches = "contact" in (m.get("flags") or [])
-        if ab in ON_HIT or (
-            touches and (t.get("item") == "rockyhelmet" or ab in ROUGH)
+        if (
+            ab in ON_HIT
+            or ab == "cursedbody"
+            or (
+                touches
+                and (
+                    t.get("item") == "rockyhelmet"
+                    or ab in ROUGH
+                    or ab in CONTACT_CHANCE
+                )
+            )
         ):
             w.partial.add("each hit of a two-to-five-hit move")
         return 1
@@ -5036,6 +5122,11 @@ class Resolver:
             for r in {who[0] for who in landed}:
                 side = w.fld.sides[r]
                 side[layer] = min(HAZARDS[layer], side.get(layer, 0) + 1)
+        if a.move in SPINS and landed and not st["fainted"] and ab != "sheerforce":
+            for k in (*HELD, "seeded"):  # free, and its side is clear (issue 3)
+                st.pop(k, None)
+            for k in HAZARDS:
+                w.fld.sides[role].pop(k, None)
         if a.move in CLEARS_TERRAIN and landed and not st["fainted"]:
             w.fld.terrain, w.fld.terrain_left = "", 0
         if a.move in SELF_STAGES and not st["fainted"]:
@@ -5271,11 +5362,7 @@ class Resolver:
                         self._lose(w, (r, j), -gain)
                 if st["fainted"]:
                     continue
-                if (
-                    fld.terrain == "grassyterrain"
-                    and "Flying" not in types
-                    and ab not in AIRBORNE
-                ):
+                if fld.terrain == "grassyterrain" and self._grounded((r, j), st, fld):
                     self._heal(w, r, j, 1 / 16)
                 if st.get("item") == "leftovers":
                     self._heal(w, r, j, 1 / 16)
@@ -5370,6 +5457,10 @@ class Resolver:
             for x in w.sides[r]:
                 x.pop("roost", None)
                 x.pop("failed", None)
+                if x.get("afloat"):
+                    x["afloat"] -= 1
+                    if not x["afloat"]:
+                        x.pop("afloat")
                 if x.get("throatchop"):
                     x["throatchop"] -= 1
                     if not x["throatchop"]:

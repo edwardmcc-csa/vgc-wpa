@@ -20,6 +20,17 @@ let order = {}; // side -> set name -> place on the sheet
 
 const place = mon => order[mon.side.id][mon.set.name];
 const seedOf = n => [n & 0xffff, (n >>> 16) & 0xffff, 0x1234, 0x4321];
+// who comes in when a side must pick: a stream of its own. Showdown's generator gives
+// nearby seeds nearby draws, so a neighbour's seed would tie the pick to the turn's luck
+const pickSeed = n => {
+	const words = [];
+	for (let i = 1; i <= 4; i++) {
+		let x = Math.imul((n + Math.imul(i, 0x9e3779b9)) | 0, 0x85ebca6b);
+		x = Math.imul(x ^ (x >>> 13), 0xc2b2ae35);
+		words.push((x ^ (x >>> 16)) & 0xffff);
+	}
+	return words;
+};
 
 function log(b) {
 	const out = [];
@@ -220,7 +231,7 @@ const commands = {
 			const b = State.deserializeBattle(saved);
 			b.prng = new PRNG(seedOf(n));
 			fix(b, q.roll, q.crit);
-			play(b, q.actions, new PRNG(seedOf(n + 7)));
+			play(b, q.actions, new PRNG(pickSeed(n)));
 			const key = JSON.stringify(board(b));
 			const got = seen.get(key);
 			if (got) got.n++;
@@ -231,7 +242,7 @@ const commands = {
 	go(q) {
 		battle.prng = new PRNG(seedOf(q.seed));
 		fix(battle, q.roll, q.crit);
-		const rng = new PRNG(seedOf(q.seed + 7));
+		const rng = new PRNG(pickSeed(q.seed));
 		const from = log(battle).length;
 		play(battle, q.actions, rng);
 		const end = board(battle);
