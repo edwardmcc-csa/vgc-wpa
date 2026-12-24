@@ -28,3 +28,11 @@ python -m wpa.baseline_manifest --check reports\baseline_regmd.json
 It records the commit; every code file that is not as the commit has it, with its hash; the submodules; hashes of the models, the usage statistics, the damage calculator and the team pool; the run's settings with every default filled in, read from the command line itself; the bot's limits on its own thinking; every installed package; and the machine. The password file and the account's name are left out. The opponent book is noted but not compared, because it grows with every game.
 
 `--check` lists what has changed since, or says that nothing has. A manifest speaks for runs made while it checks clean, and for no earlier one.
+
+## A ladder run tied to one engine (#2)
+
+`wpa.ladder --freeze FILE` writes the manifest above before the first game and puts its id in every game's row. Run again with the same file, it plays only while nothing has changed: a new commit, an edited code file, other models or another option stops it before the login and says what differs. The number of games is not part of it, so a run can be done in parts.
+
+`python -m wpa.baseline_export games.jsonl --freeze FILE ...` then counts only that engine's games. Without `--freeze` the export still counts every game, and `games_by_freeze` shows how many come from each engine; the 223 games of 9 to 14 December are all "not recorded", and stay that way.
+
+Win rates have 95% intervals that take each game as one draw. Read them with `distinct_opponents` and `most_games_against_one`: in the December games there were 82 opponents, one of them met 17 times, so the true uncertainty is wider.
