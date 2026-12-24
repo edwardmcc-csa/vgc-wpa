@@ -67,3 +67,6 @@ models_v4_avg_w17/
 
 # Week 19: the Showdown password (kept outside the repo; never committed)
 showdown_password.txt
+
+# Issue 4: the frozen benchmark games, by replay id (docs/COMPETITIVE-BENCHMARK.md)
+benchmark/
