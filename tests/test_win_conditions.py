@@ -274,6 +274,7 @@ def test_the_plan_reads_nothing_after_the_turn(tools):
     g = log(six, [REGIDRAGO, FILL, SNEASLER, SALAMENCE, POLITOED, GENGAR])
     more = (
         g
-        + "\n|move|p2a: Regidrago|Draco Meteor|p1a: Salamence\n|faint|p1a: Salamence\n|\n|turn|2\n|"
+        + "\n|move|p2a: Regidrago|Draco Meteor|p1a: Salamence"
+        + "\n|faint|p1a: Salamence\n|\n|turn|2\n|"
     )
     assert plan(g, "p1", 1, dex, table, calc) == plan(more, "p1", 1, dex, table, calc)
