@@ -256,3 +256,40 @@ def test_only_training_games_are_learned_from_when_the_splits_are_given(tmp_path
     assert len(read_logs([tmp_path])) == 4
     got = read_logs([tmp_path], splits=tmp_path / "splits.json")
     assert [tag for tag, _log in got] == ["g-0"]  # g-3 is in no split: left out too
+
+
+@pytest.mark.skipif(
+    not (ROOT / "pokemon-showdown-md" / "dist").exists()
+    or not (ROOT / "damage-calc-md" / "calc" / "dist").exists(),
+    reason="needs Reg M-D's rules and calculator, built",
+)
+def test_real_damage_moves_a_real_belief_and_reads_nothing_later():
+    from wpa.damage import Calc, for_format
+    from wpa.durations import FORMAT_MODS, showdown_for
+    from wpa.set_inference import _shown_by_turn, battle_evidence
+    from wpa.spreads import UsageStore
+    from wpa.team_sheets import load_dex
+
+    name = "gen9championsvgc2026regmdbo3-2723672443"
+    path = ROOT / "tests" / "fixtures" / "md_games" / f"{name}.json"
+    log = json.loads(path.read_text("utf-8"))["log"]
+    dex = load_dex(
+        showdown_for("regmd", ROOT / "pokemon-showdown"), FORMAT_MODS["regmd"]
+    )
+    calc, store = for_format(Calc(), "regmd"), UsageStore("no such folder")
+    b = learn([(name, log)], dex)
+    # every Pokemon could also hold an item that nobody in this game has
+    for sets in b.counts.values():
+        for s in list(sets):
+            sets[FullSet(s.moves, "choiceband", s.ability, s.nature)] = 1.0
+
+    def at(turn: int, text: str):
+        ask = battle_evidence(name, text, dex, calc, store)
+        rows = _shown_by_turn(text, dex)["p2"][turn]
+        got = side_beliefs(text, "p2", turn, b, dex, ask("p2", turn, rows))
+        return [x.items() for x in got]
+
+    plain = [x.items() for x in side_beliefs(log, "p2", 7, b, dex)]
+    assert at(7, log) != plain
+    cut = log[: log.index("|turn|8")]
+    assert at(7, cut) == at(7, log)
