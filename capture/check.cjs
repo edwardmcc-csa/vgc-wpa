@@ -19,6 +19,15 @@ function devices(late) {
     if (card.mode === "frozen") return;
     tick++;
     pen.fillStyle = "#000"; pen.fillRect(0, 0, W, H);
+    if (card.mode === "phone") {  // a phone's browser: its bars, and the clock page between them
+      const M = window.Measure, X = 0.06 * W, Y = 48 + 0.2 * 444, PW = 0.88 * W, PH = 0.78 * 444, ex = PW * M.EDGE, ey = PH * M.EDGE, cw = (PW - 2 * ex) / M.COLUMNS, ch = (PH - 2 * ey) / M.ROWS;
+      pen.fillStyle = "#c8c8d0"; pen.fillRect(0, 48, W, 444); pen.fillStyle = "#fff"; pen.fillRect(X, Y, PW, PH);
+      M.code(performance.timeOrigin + performance.now() - late).forEach((on, i) => {
+        pen.fillStyle = on ? "#fff" : "#000";
+        pen.fillRect(X + ex + (i % M.COLUMNS) * cw, Y + ey + Math.floor(i / M.COLUMNS) * ch, cw + 1, ch + 1);
+      });
+      return;
+    }
     if (card.mode === "clock") {
       const M = window.Measure, ex = W * M.EDGE, ey = H * M.EDGE, cw = (W - 2 * ex) / M.COLUMNS, ch = (H - 2 * ey) / M.ROWS;
       pen.fillStyle = "#fff"; pen.fillRect(0, 0, W, H);
@@ -140,6 +149,15 @@ const recording = (page, blur) => page.evaluate(async blur => {
       const delay = Number(/^(\d+) ms/.exec(await text("delay"))[1]);
       assert(delay >= LATE && delay < LATE + 120, "delay " + delay);
 
+      // the same from a phone, whose browser has bars of its own
+      await p.route("**/phone", r => r.fulfill({json: {url: null, size: {w: 0.88, h: 0.78}}}));
+      await p.evaluate(() => { window.card.mode = "phone"; document.getElementById("delay").textContent = ""; });
+      await p.waitForTimeout(300);
+      await p.click("#time");
+      await p.waitForFunction(() => /readings/.test(document.getElementById("delay").textContent), null, {timeout: 15000});
+      const far = Number(/^(\d+) ms/.exec(await text("delay"))[1]);
+      assert(far >= LATE && far < LATE + 150, "a phone's delay " + far);
+
       const result = await text("result");
       assert.match(result, /It went away 1 time,/);
       assert.match(result, /only 44\d lines high/);  // the game's picture, not the clock's
@@ -163,5 +181,25 @@ const recording = (page, blur) => page.evaluate(async blur => {
       return shown === null ? null : M.behind(shown, performance.timeOrigin + performance.now());
     });
     assert(back !== null && back < 500, "clock " + back);
+
+    // the phone's clock, when the page was started with --phone
+    const {url: at} = await (await fetch(url + "phone")).json();
+    if (at) {
+      const f = await (await browser.newContext({viewport: {width: 740, height: 320}, screen: {width: 844, height: 390}, isMobile: true, hasTouch: true, deviceScaleFactor: 2})).newPage();
+      await f.goto(at.replace(/\/\/[^:/]+/, "//127.0.0.1"));
+      await f.waitForFunction(() => document.getElementById("say").hidden);
+      const shown = await f.evaluate(() => {
+        const M = window.Measure, k = document.getElementById("code"), w = k.width, h = k.height, d = k.getContext("2d").getImageData(0, 0, w, h).data;
+        const g = new Uint8Array(w * h); for (let i = 0; i < g.length; i++) g[i] = d[4 * i];
+        const s = M.search(g, w, h, {w: 1, h: 1});
+        return s === null ? null : M.behind(s, Date.now());
+      });
+      assert(shown !== null && (shown < 500 || shown > 2 ** 24 - 50), "the phone's clock " + shown);
+      const {size} = await (await fetch(url + "phone")).json();
+      assert(Math.abs(size.w - 740 / 844) < 0.01 && Math.abs(size.h - 320 / 390) < 0.01, JSON.stringify(size));
+      await f.setViewportSize({width: 390, height: 740});
+      await f.waitForFunction(() => /on its side/.test(document.getElementById("say").textContent));
+      console.log("phone clock: ok");
+    }
   } finally { await browser.close(); fs.rmSync(folder, {recursive: true}); }
 })().catch(e => { console.error(e); process.exit(1); });

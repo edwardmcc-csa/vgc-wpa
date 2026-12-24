@@ -103,6 +103,26 @@
     return number(bits.slice(8 + BITS)) === sum(v) ? v : null;
   }
 
+  // The clock somewhere in a phone's screen, among its browser's own bars. `size`: the
+  // clock page's share of the screen, which the phone says itself.
+  function search(g, w, h, size) {
+    const STEP = 0.02, places = most => { const p = []; for (let v = 0; v < most; v += STEP) p.push(v); return [...p, most]; };
+    for (const y of places(1 - size.h)) for (const x of places(1 - size.w)) {
+      const box = {x: (x + EDGE * size.w) * w, y: (y + EDGE * size.h) * h, w: size.w * w * (1 - 2 * EDGE), h: size.h * h * (1 - 2 * EDGE)};
+      const shown = read(g, w, h, box);
+      if (shown !== null) return shown;
+    }
+    return null;
+  }
+
+  // How far another computer's clock is ahead, from [sent, its time, received]: the
+  // quickest answer has the least room for error.
+  function offset(asked) {
+    if (!asked.length) return null;
+    const [sent, theirs, back] = asked.reduce((a, b) => b[2] - b[0] < a[2] - a[0] ? b : a);
+    return theirs - (sent + back) / 2;
+  }
+
   const behind = (shown, now) => ((Math.floor(now) - shown) % TURN + TURN) % TURN;
 
   function delay(readings) {
@@ -166,5 +186,5 @@
     ];
   }
 
-  return {picture, shape, sharpness, frames, code, read, behind, delay, watch, same, order, changed, crisp, judge, COLUMNS, ROWS, TURN, EDGE};
+  return {picture, shape, sharpness, frames, code, read, search, offset, behind, delay, watch, same, order, changed, crisp, judge, COLUMNS, ROWS, TURN, EDGE};
 });

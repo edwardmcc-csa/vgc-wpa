@@ -28,6 +28,6 @@ jobs:
           export NODE_PATH="$RUNNER_TEMP/ui/node_modules"
           export CHROME="$(command -v google-chrome)"
           test -x "$CHROME"
-          python -m wpa.capture_page --no-open --port 8046 &
+          python -m wpa.capture_page --no-open --port 8046 --phone &
           sleep 3
           node capture/check.cjs http://localhost:8046/

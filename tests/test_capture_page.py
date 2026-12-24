@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import threading
+import time
 import urllib.error
 import urllib.request
 
@@ -81,3 +82,30 @@ def test_what_is_not_a_result_is_refused(served):
         assert ask(url + "/kept", bad)[0] == 400
     assert ask(url + "/kept", {**GOOD, "device": "a" * 300})[0] == 400
     assert not kept.exists()
+
+
+def test_a_phone_gets_the_clock_and_nothing_else():
+    server = P.phone_clock(port=0)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{server.server_address[1]}"
+    try:
+        for path in ("/", "/time", "/kept", "/index.html", f"/{server.key}/kept"):
+            assert ask(url + path)[0] == 404  # not without the key, and no results
+        page = f"{url}/{server.key}/"
+        assert b"clock" in ask(page)[1].lower()
+        assert ask(page + "measure.js")[0] == 200
+        assert server.size is None
+        got = json.loads(ask(page + "time?w=700&h=320&sw=844&sh=390")[1])
+        assert abs(got["now"] - time.time() * 1000) < 2000
+        assert server.size == {"w": 700 / 844, "h": 320 / 390}
+        ask(page + "time?w=x&h=1&sw=0&sh=0")  # nonsense changes nothing
+        assert server.size == {"w": 700 / 844, "h": 320 / 390}
+        assert ask(page, {})[0] == 501  # and nothing can be sent to it
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_the_page_says_where_the_phone_finds_the_clock(served):
+    url, _ = served
+    assert json.loads(ask(url + "/phone")[1]) == {"url": None, "size": None}

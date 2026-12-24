@@ -162,15 +162,18 @@
 
   // ---- 5: the delay ----
 
+  let phone = null;   // a phone that shows the clock: its page's share of the screen
   async function time(ms) {
+    phone = await fetch("phone").then(r => r.json()).then(p => p.size).catch(() => null);
     const got = [], game = {crop, seen, picture: result.picture, said: $("picture").textContent};
     $("time").disabled = true;
     say("delay", "Looking for the clock…");
     await find();
     const hear = () => {
       if (!crop) return;
-      const p = grey(live, 320, crop), now = clock();
-      const e = M.EDGE, shown = M.read(p.g, p.w, p.h, {x: p.w * e, y: p.h * e, w: p.w * (1 - 2 * e), h: p.h * (1 - 2 * e)});
+      const p = grey(live, 480, crop), now = clock();
+      const e = M.EDGE, own = M.read(p.g, p.w, p.h, {x: p.w * e, y: p.h * e, w: p.w * (1 - 2 * e), h: p.h * (1 - 2 * e)});
+      const shown = own ?? (phone && M.search(p.g, p.w, p.h, phone));
       if (shown !== null) { const d = M.behind(shown, now); if (d < 10000) got.push(d); }
     };
     hears.add(hear);
@@ -251,5 +254,8 @@
     navigator.mediaDevices.addEventListener("devicechange", () => { if (!stream) list(); });
     list();
   }
+  fetch("phone").then(r => r.json()).then(p => {
+    if (p.url) { $("phone").hidden = false; $("address").textContent = p.url; }
+  }).catch(() => {});
   fetch("kept").then(r => r.ok ? r.json() : []).then(devices).catch(() => {});
 })();

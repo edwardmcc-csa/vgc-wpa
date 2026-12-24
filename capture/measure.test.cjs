@@ -86,6 +86,28 @@ test("a time code survives scaling, bars and a soft picture, or is refused", () 
   assert.equal(M.read(grey(w, h, () => 128), w, h, box), null);
 });
 
+test("a clock in a phone's browser is found among the browser's own bars", () => {
+  // the page is 84% of the screen's width and 78% of its height, somewhere in it
+  const w = 480, h = 222, size = {w: 0.84, h: 0.78}, now = 7654321, cells = M.code(now);
+  for (const at of [{x: 0.06, y: 0.2}, {x: 0.1, y: 0.05}, {x: 0.16, y: 0.22}]) {
+    const page = {x: at.x * w, y: at.y * h, w: size.w * w, h: size.h * h}, e = M.EDGE;
+    const box = {x: page.x + e * page.w, y: page.y + e * page.h, w: page.w * (1 - 2 * e), h: page.h * (1 - 2 * e)};
+    const g = grey(w, h, (x, y) => {
+      if (!inside(x, y, page)) return 170 + (x % 5) * 10;   // the address bar
+      if (!inside(x, y, box)) return 250;
+      return cells[Math.floor((y - box.y) / box.h * M.ROWS) * M.COLUMNS + Math.floor((x - box.x) / box.w * M.COLUMNS)] ? 240 : 15;
+    });
+    assert.equal(M.search(g, w, h, size), now, JSON.stringify(at));
+  }
+  assert.equal(M.search(grey(w, h, stripes), w, h, size), null);
+});
+
+test("two clocks agree from the quickest answer", () => {
+  // sent, answered with the other clock's time, received: the middle of the quickest
+  assert.equal(M.offset([[0, 5040, 80], [100, 5111, 122], [200, 5290, 360]]), 5000);
+  assert.equal(M.offset([]), null);
+});
+
 test("the delay is the shown time against the time it arrived, over the turn of the counter", () => {
   assert.equal(M.behind(1000, 1140), 140);
   assert.equal(M.behind(2 ** 24 - 40, 100), 140);

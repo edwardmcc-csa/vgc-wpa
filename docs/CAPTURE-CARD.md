@@ -33,7 +33,7 @@ A card works for one program at a time. To use OBS as well: in OBS, add the card
 
 - **The limits are a first guess.** They should change once real cards have been measured and the text reader (#9) has been tried on them.
 - When the source goes away, the page looks for the same device by its id and then by its name, and goes on by itself. When another console or phone is on the card, it finds the edges again.
-- The delay is that of the card and the PC. What the console or phone adds isn't in it.
+- The delay is that of the card and the PC. For a phone, its own part can be measured too (`docs/IPHONE-LIVE.md`); for a console it can't.
 - Only numbers are kept, in `reports\capture\devices.json`, one result for each device. No picture or video is stored or sent.
 
 ## Real devices, to be filled in
