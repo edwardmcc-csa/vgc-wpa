@@ -2539,7 +2539,8 @@ Life Orb Kingambit, White Herb Sneasler; usual spreads).
 
 The models learnt M-D from 2 to 6 December (4,392 games). The replays since
 then are added beside that corpus, in `data_md2`, so nothing the bot loads
-changes. `build\w21\w21_tonight.cmd` runs these steps; by hand (about 45 minutes):
+changes. The training that follows is in `docs/RETRAIN-REGMD.md`.
+`build\w21\w21_tonight.cmd` runs these steps; by hand (about 45 minutes):
 ```
 python -m wpa.new_games --corpus battle_logs_md --new reports\md_fresh --out data_md2 --hold-from 2026-12-18
 python -m wpa.reparse --battle_logs_dir data_md2\battle_logs --out_dir data_md2\states --num_workers 6
