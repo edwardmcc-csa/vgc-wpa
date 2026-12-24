@@ -47,10 +47,10 @@ A habit is a kind of mistake in at least three games. Progress compares the firs
 
 Nobody knows yet. To find out, a strong player labels decisions without seeing what the engine thinks:
 
-    .venv\Scripts\python -m wpa.mistakes sheet reports\label.csv --n 60
+    python -m wpa.mistakes sheet reports\label.csv --n 60
 
 Open `reports\label.csv` in Excel. For each row, look at the position before that turn in the replay and write `mistake`, `fine` or `unsure` under "verdict". Under "what kind" you can write a kind from the table above. Then:
 
-    .venv\Scripts\python -m wpa.mistakes check reports\label.csv
+    python -m wpa.mistakes check reports\label.csv
 
 It gives how often the two agree with an interval, how many of each one's mistakes the other also sees, and the agreement beyond chance. Under 50 labels it says that this is too few.
