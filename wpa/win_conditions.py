@@ -343,7 +343,7 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
 
     p = argparse.ArgumentParser(description=(__doc__ or "").split("\n\n")[0])
     p.add_argument("game", help="a saved replay with both team sheets")
-    p.add_argument("--player", required=True, help="your Showdown name")
+    p.add_argument("--player", required=True, help="your Showdown name (or p1, p2)")
     p.add_argument("--turn", type=int, required=True)
     p.add_argument("--showdown", type=Path, default=Path("pokemon-showdown"))
     p.add_argument("--usage", type=Path, default=Path("usage_stats"))
@@ -351,7 +351,7 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
     try:
         tag, log = R.load(a.game)
         fmt = R.format_for(tag, log)
-        role = R.side_of(log, a.player)
+        role = a.player if a.player in ("p1", "p2") else R.side_of(log, a.player)
         if not R.has_sheets(log):
             raise R.ReplayError("this game shows no team sheets")
         dex = load_dex(showdown_for(fmt, a.showdown), FORMAT_MODS[fmt])
