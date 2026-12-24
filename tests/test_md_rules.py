@@ -1265,3 +1265,59 @@ def test_sucker_punch_finds_nothing_in_one_that_must_rest(rules):
     }
     out, _ = play(rules, (me, ALLY), (foe, FOE2), acts, p2_0={"recharge": 1})
     assert all(o.sides["p2"][0]["hp_fraction"] == 1 for o in out)
+
+
+def test_outrage_goes_on_for_two_or_three_turns(rules):
+    dex, _, _ = rules
+    me = sheet("garchomp", "infiltrator", "outrage", "protect")
+    wall = sheet("snorlax", "gluttony")
+    acts = {"p1": [Action(0, "move", move="outrage")], **CALM}
+    for before, after in (
+        (None, {(1, False): 1.0}),
+        (1, {(2, False): 0.5, (None, True): 0.5}),
+        (2, {(None, True): 1.0}),
+    ):
+        start = {} if before is None else {"rampage": before, "last_move": "outrage"}
+        out, _ = play(rules, (me, ALLY), (wall, wall), acts, p1_0=start)
+        got: dict = {}
+        for o in out:
+            st = o.sides["p1"][0]
+            key = (st.get("rampage"), "confused" in st)
+            got[key] = got.get(key, 0) + o.prob
+        assert got == pytest.approx(after)
+    # which foe it strikes is chance
+    out, rv = play(rules, (me, ALLY), (wall, wall), acts)
+    full = rv.max_hp("p2", 0)
+    left = sum(o.prob for o in out if hp(o, rv, "p2", 0) < full)
+    assert left == pytest.approx(0.5)
+    hit = ["|move|p1a: Sneasler|Outrage|p2a: X", "|-damage|p2a: X|50/100"]
+    again = [x.replace("X|50", "X|20") for x in hit]
+    assert read(*hit, "|upkeep", "|turn|2")[0]["rampage"] == 1
+    assert read(*hit, "|turn|2", *again, "|turn|3")[0]["rampage"] == 2
+    tired = "|-start|p1a: Sneasler|confusion|[fatigue]"
+    assert "rampage" not in read(*hit, "|turn|2", *again, tired, "|turn|3")[0]
+    held = dict(mon("garchomp"), rampage=1, last_move="outrage")
+    bench = dict(mon("incineroar"), active=False)
+    team = [me, sheet("incineroar", "blaze")]
+    acts2 = C.options([held, bench], [mon("snorlax")], team, dex)[0]
+    assert {(a.kind, a.move) for a in acts2} == {("move", "outrage")}
+
+
+def test_thief_and_what_a_substitute_slips(rules):
+    me = sheet("whimsicott", "infiltrator", "thief")
+    foe = sheet("snorlax", "gluttony", item="leftovers")
+    acts = {"p1": [Action(0, "move", move="thief", target=("foe", 0))], **CALM}
+    out, _ = play(rules, (me, ALLY), (foe, FOE2), acts)
+    assert all(o.sides["p1"][0]["item"] == "leftovers" for o in out)
+    assert all(o.sides["p2"][0]["item"] == "" for o in out)
+    held = {"bound": 8, "bound_by": 0}
+    away = {"p1": [Action(0, "move", move="substitute")], **CALM}
+    out, rv = play(rules, (ME, ALLY), (FOE, FOE2), away, p1_0=held)
+    full = rv.max_hp("p1", 0)
+    assert {hp(o, rv, "p1", 0) for o in out} == {full - full // 4}
+
+
+def test_salt_cure_in_champions(rules):
+    out, rv = play(rules, (ME, ALLY), (FOE, FOE2), {}, p1_0={"saltcure": 1})
+    full = rv.max_hp("p1", 0)
+    assert {hp(o, rv, "p1", 0) for o in out} == {full - full // 16}

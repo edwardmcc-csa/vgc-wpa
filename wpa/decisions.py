@@ -153,8 +153,11 @@ LEAVING = (
     "bare",
     "throatchop",
     "failed",
+    "rampage",
     *WEEK13,
 )
+# issue 3: held to for two or three turns, then confused
+RAMPAGES = {"outrage", "ragingfury", "thrash", "petaldance"}
 # issue 3: forms that last (Mimikyu's Disguise broken, Palafin back as its Hero)
 # and the one that ends when it leaves the field
 LASTING_FORMS = {"mimikyubusted", "palafinhero"}
@@ -196,6 +199,7 @@ TRACKED = (
     "failed",
     "form",
     "futuresight",
+    "rampage",  # how often in a row it has used Outrage or the like
 )
 # the moves that bind (an eighth at each end of turn, for 4 or 5 turns)
 BINDING = {
@@ -252,6 +256,7 @@ class _Board:
         self._protecting: dict | None = None  # the Pokemon whose Protect is pending
         self._fakeout: tuple | None = None  # a Fake Out just used, for the check
         self._last: list[str] | None = None  # the line before (a substitute paid for)
+        self._stopped = False
         self._trying: list | None = None  # the move under way: whose, whether it did
         # something, whether something failed (issue 3)
         self._mover: int | None = None  # sheet position of the last Pokemon to move
@@ -510,6 +515,8 @@ class _Board:
             m[what + "_n"] = m.get(what + "_n", 0) + 1
         elif t == "-start" and what == "confusion":
             m["confused"] = 0
+            if "[fatigue]" in p[4:]:
+                m.pop("rampage", None)  # its Outrage is over (issue 3)
         elif t == "-activate" and what == "confusion" and "confused" in m:
             m["confused"] += 1
         elif t == "-end" and what == "confusion":
@@ -682,7 +689,7 @@ class _Board:
             self.counts["choice_locked_used_its_move"] += 1
         m["moved"] = True
         m["last_move"] = move
-        self._trying = [m, False, False]
+        self._trying, self._stopped = [m, False, False], False
         if move == "healingwish" and not called:
             m["healingwish"] = 1  # Week 20: for the one that comes in after
         if not called:
@@ -716,6 +723,12 @@ class _Board:
                     m["failed_now"] = 1
                 else:
                     m.pop("failed_now", None)
+                if m.get("last_move") in RAMPAGES and not bad and not self._stopped:
+                    m["rampage"] = m.pop("rampage", 0) + 1 if not m["fainted"] else 0
+                    if "confused" in m or not m["rampage"]:
+                        m.pop("rampage")
+                else:
+                    m.pop("rampage", None)
                 self._trying = None
             if t == "cant" and len(p) > 3 and p[3] != "recharge":
                 of = next((x[5:] for x in p[4:] if x.startswith("[of] ")), p[2])
@@ -742,6 +755,8 @@ class _Board:
             self._trying[1 if taken_in else 2] = True
         elif t.startswith("-") and t not in ("-hint", "-message", "-anim", "-ability"):
             self._trying[1] = True
+            if t == "-activate":
+                self._stopped = True  # by Protect, Wide Guard or Psychic Terrain
 
     def handle(self, p: list[str]) -> None:
         last, self._last = self._last, p

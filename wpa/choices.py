@@ -257,6 +257,8 @@ def _locked(
     charging = st.get("charging")
     if charging:
         return (charging,), False
+    if st.get("rampage") and st.get("last_move") in mon.moves:
+        return (st["last_move"],), False  # Outrage and the like (issue 3)
     encore = st.get("encore")
     if encore and encore in mon.moves:
         return (encore,), True

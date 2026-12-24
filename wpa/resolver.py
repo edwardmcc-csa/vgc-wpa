@@ -207,6 +207,7 @@ SELF_STAGES = {"clangingscales": {"def": -1}, "scaleshot": {"def": -1, "spe": 1}
 BLASTS = {"explosion", "selfdestruct", "mistyexplosion", "mindblown"}
 TRADED_BY_TOUCH = {"wanderingspirit", "mummy", "lingeringaroma"}
 THAWS = {"scald", "scorchingsands", "steameruption", "matchagotcha", "hydrosteam"}
+RAMPAGES = {"outrage", "ragingfury", "thrash", "petaldance"}
 NO_WEATHER = {"cloudnine", "airlock"}
 EACH_CAN_MISS = {"tripleaxel": 3, "triplekick": 3, "populationbomb": 10}
 # twice as strong against one that has hit the user this turn
@@ -664,6 +665,7 @@ MON_DETAILS: tuple[tuple[str, Any], ...] = (
     ("failed", 0),
     ("form", ""),
     ("futuresight", 0),
+    ("rampage", 0),
 )
 _AS_TUPLE = frozenset({"types", "transform"})
 _RARE = frozenset(k for k, _d in MON_DETAILS if k != "slot")
@@ -4248,7 +4250,7 @@ class Resolver:
             w.partial.add("two Rounds")  # the second at once, twice as strong
         if mv == "steelroller" and not w.fld.terrain:
             return [w]  # it needs a terrain to clear (issue 3)
-        if m.get("target") == "randomNormal" and a.target is None:
+        if m.get("target") == "randomNormal" and targets is None:
             foe = _other(role)
             foes = [
                 j
@@ -4259,9 +4261,7 @@ class Resolver:
                 out = []
                 for j in foes:
                     b = w.clone(w.p / 2)
-                    out += self._attack(
-                        b, role, Action(a.user, "move", move=mv, target=("foe", j)), m
-                    )
+                    out += self._attack(b, role, a, m, [(foe, j)])
                 return out
         if mv in ("futuresight", "doomdesire"):
             w.partial.add(f"move:{mv}")  # it strikes two turns later
@@ -4333,7 +4333,31 @@ class Resolver:
                 )
             ]
         out = [x for b in out for x in self._emergency_exit(b, exits)]
+        if mv in RAMPAGES:
+            out = [x for b in out for x in self._rampage(b, role, a.user)]
         return out
+
+    def _rampage(self, w: _World, role: str, idx: int) -> list[_World]:
+        """Outrage and the like (issue 3): two or three turns, as likely, then
+        confused. One that comes to nothing ends it."""
+        st = w.sides[role][idx]
+        if st["fainted"] or not st["active"]:
+            return [w]
+        n = st.pop("rampage", 0) + 1
+        hit = bool(w.hit or w.subbed)
+        if n == 1:
+            if hit:
+                st["rampage"] = 1
+            return [w]
+        if n >= 3:
+            self._confuse(w, (role, idx))
+            return [w]
+        more = w.clone(w.p / 2)
+        w.p /= 2
+        self._confuse(w, (role, idx))
+        if hit:
+            more.sides[role][idx]["rampage"] = 2
+        return [w, more]
 
     def _exit_hp(self, w: _World) -> dict[tuple[str, int], int]:
         """Week 14 (Reg M-C): the hit points of each Pokemon on the field with
@@ -4583,6 +4607,20 @@ class Resolver:
         # what an ability does on a damaging hit (after Week 11): Spicy Spray
         # burns the attacker every time; the ones that act by chance are not
         # modelled, and say so
+        if (
+            dealt > 0
+            and a.move in ("thief", "covet")
+            and not w.sides[role][a.user].get("item")
+            and not w.sides[role][a.user]["fainted"]
+            and t.get("item")
+            and self.ability(tgt[0], tgt[1], t) != "stickyhold"
+            and not _has_own_stone(
+                dataclasses.replace(self.sheets[tgt[0]][tgt[1]], item=t["item"]),
+                self.dex,
+            )
+        ):  # it takes the item (issue 3)
+            w.sides[role][a.user]["item"] = t["item"]
+            t["rev_item"], t["item"] = t["item"], ""
         if dealt > 0 and tgt != (role, a.user):
             st = w.sides[role][a.user]
             ab = self.ability(tgt[0], tgt[1], t)
@@ -4859,6 +4897,8 @@ class Resolver:
             return [w]
         st["hp_fraction"] = (hp - quarter) / max_hp
         st["sub"] = quarter
+        st.pop("bound", None)  # it slips out of Infestation and the like (issue 3)
+        st.pop("bound_by", None)
         return [w]
 
     def _faint(self, w: _World, who) -> None:
@@ -5171,9 +5211,9 @@ class Resolver:
                 if st.get("cursed") and ab != "magicguard" and not st["fainted"]:
                     self._lose(w, (r, j), 1 / 4)
                 if st.get("saltcure") and ab != "magicguard" and not st["fainted"]:
-                    self._lose(
-                        w, (r, j), 1 / 4 if types & {"Water", "Steel"} else 1 / 8
-                    )
+                    # Champions: half of what it was (issue 3)
+                    part = 8 if types & {"Water", "Steel"} else 16
+                    self._lose(w, (r, j), 1 / part)
                 if (
                     sky in ("sunnyday", "desolateland")
                     and ab == "solarpower"
