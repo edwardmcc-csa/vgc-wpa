@@ -61,6 +61,7 @@ summary{cursor:pointer;min-height:2.75rem;display:flex;align-items:center;color:
 
 #decision{background:var(--sheet);border-radius:.75rem;padding:1rem;margin-top:.25rem}
 nav{display:flex;justify-content:space-between;align-items:center;gap:.5rem}
+nav button{flex:none;overflow-wrap:normal;white-space:nowrap}
 nav h2{text-align:center}
 #wp{font-size:clamp(1.75rem,8vw,2.5rem);margin:1rem 0 0}
 #moved{margin:0;color:var(--soft)}

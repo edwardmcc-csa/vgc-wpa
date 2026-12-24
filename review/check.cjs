@@ -21,7 +21,17 @@ const team = "Alcremie @ Leftovers\nAbility: Aroma Veil\nCalm Nature\n- Decorate
       p.on("pageerror", e => wrong.push(e.message));
       p.on("request", r => { if (/^https?:/.test(r.url())) wrong.push("asked for " + r.url()); });
       const text = id => p.textContent("#" + id);
-      const fits = async () => assert(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), name + ": wider than the screen");
+      const fits = async () => {
+        assert(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), name + ": wider than the screen");
+        // no one-word button is broken over two lines
+        const broken = await p.evaluate(() => [...document.querySelectorAll("button")].filter(b => {
+          if (!b.offsetParent || /\s/.test(b.textContent.trim())) return false;
+          const r = document.createRange();
+          r.selectNodeContents(b);
+          return new Set([...r.getClientRects()].map(x => Math.round(x.top))).size > 1;
+        }).map(b => b.textContent));
+        assert.deepEqual(broken, [], name + ": a button's word is broken");
+      };
       await p.goto(page);
 
       // the example is a real review: every part of it has something to show
@@ -29,6 +39,7 @@ const team = "Alcremie @ Leftovers\nAbility: Aroma Veil\nCalm Nature\n- Decorate
       await p.click("#demo");
       assert.match(await text("result"), /You won in 11 turns, against Dondozo/);
       assert.equal(await text("turn"), "Team preview");
+      await fits(); // the longest heading a turn can have
       assert(await p.isDisabled("#prev"));
       await p.click("#next");
       await p.click("#next");
