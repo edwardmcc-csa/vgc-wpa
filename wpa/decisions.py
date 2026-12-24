@@ -150,6 +150,8 @@ LEAVING = (
     "protean",
     "bound",
     "slowstart",  # Week 20: it starts again when it comes back in
+    "bare",
+    "throatchop",
     *WEEK13,
 )
 # what `side` passes on when present
@@ -181,6 +183,9 @@ TRACKED = (
     # that comes in where its user was
     "rest_sleep",
     "healingwish",
+    # issue 3: came in without an item; no sound moves (Throat Chop)
+    "bare",
+    "throatchop",
 )
 # the moves that bind (an eighth at each end of turn, for 4 or 5 turns)
 BINDING = {
@@ -462,6 +467,8 @@ class _Board:
             # and the rest stop it (`runMove`'s activeMoveActions), so its
             # first turn is over: Champions then disables Fake Out
             m["moved"] = True
+            # nor did it protect itself: a run of Protects is over (issue 3)
+            m["protect_streak"] = 0
             if what == "recharge":
                 m.pop("recharge", None)
         if t == "-damage":
@@ -493,6 +500,10 @@ class _Board:
             m.pop("charging", None)
         elif t == "-enditem" and what == "powerherb":
             m.pop("charging", None)  # it went off at once
+        elif t == "-start" and what == "throatchop":
+            m["throatchop"] = 1  # to the end of the next turn (issue 3)
+        elif t == "-end" and what == "throatchop":
+            m.pop("throatchop", None)
         elif t == "-start" and what == "encore":
             m["encore"] = m.get("last_move") or ""
         elif t == "-start" and what == "abilityflashfire":
@@ -654,7 +665,9 @@ class _Board:
         if not (called or released or locked or move == "struggle"):
             used = m.setdefault("pp_used", {})
             used[move] = used.get(move, 0) + 1
-        if move in PROTECT_MOVES:
+        if move in PROTECT_MOVES or move in ("wideguard", "quickguard"):
+            # the guards of a whole side never fail for being used in a row, but
+            # the Protect after them does (issue 3)
             m["protect_streak"] += 1
             self._protecting = m
         else:
@@ -756,14 +769,17 @@ class _Board:
                 self.mons[role][old]["active"] = False
                 self.mons[role][old]["boosts"] = {}
                 self.mons[role][old].update(moved=False, last_move="", protect_streak=0)
-                # Regenerator heals a third on switching out; the log does not
-                # print it (the stored states apply it too)
+                # Regenerator heals a third on switching out. The older formats'
+                # logs do not print it (the stored states apply it too); Reg M-D's
+                # do, just before the switch (issue 3)
                 if self.abilities.get(role, [""] * 6)[old] == "regenerator":
                     o = self.mons[role][old]
-                    if not o["fainted"]:
+                    if not o["fainted"] and not o.pop("regenerated", None):
                         o["hp"] = min(1.0, round(o["hp"] + 1 / 3, 2))
             m = self.mons[role][idx]
             m.update(moved=False, last_move="", protect_streak=0)
+            if not m["item"]:
+                m["bare"] = 1  # came in with nothing to lose: no Unburden (issue 3)
             m["active"] = True
             m["seen"] = True
             # its gender, as its switch-in shows it (Cute Charm, Week 13): none
@@ -785,6 +801,8 @@ class _Board:
             idx = self._index(role, ident)
             if idx is not None:
                 m = self.mons[role][idx]
+                if t == "-heal" and "[from] ability: Regenerator" in p[4:]:
+                    m["regenerated"] = True
                 m["hp"], fainted = _hp(p[3])
                 m["status"] = "" if fainted else _status(p[3])
                 paid = (

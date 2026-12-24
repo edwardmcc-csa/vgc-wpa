@@ -1,0 +1,618 @@
+"""Issue 3: rules the comparison with Showdown (`wpa.mechanics_diff`) found the
+engine getting wrong. Each is what Showdown's Reg M-D does."""
+
+from __future__ import annotations
+
+from dataclasses import replace
+from pathlib import Path
+
+import pytest
+
+from wpa import choices as C
+from wpa import damage as DM
+from wpa import decisions as D
+from wpa import resolver as R
+from wpa.choices import Action
+from wpa.durations import load_all
+from wpa.spreads import Spread
+from wpa.team_sheets import SheetMon, load_dexes
+
+from .test_resolver import mon
+
+ROOT = Path(__file__).resolve().parents[1]
+pytestmark = pytest.mark.skipif(
+    not (ROOT / "pokemon-showdown-md/dist/sim").exists()
+    or not (ROOT / "damage-calc-md/calc/dist").exists(),
+    reason="needs the built Reg M-D simulator and calculator",
+)
+EVEN = Spread("serious", (0, 0, 0, 0, 0, 0), 1.0)
+
+
+@pytest.fixture(scope="module")
+def rules():
+    calc = DM.Calc(package=ROOT / "damage-calc-md/calc")
+    dex = load_dexes(ROOT / "pokemon-showdown")["regmd"]
+    yield dex, R.load_moves(ROOT / "pokemon-showdown-md", "champions"), calc
+    calc.close()
+
+
+def sheet(species, ability, *moves, item=""):
+    return SheetMon(1, species, item, ability, moves, "")
+
+
+ME = sheet("garchomp", "roughskin", "protect", "earthquake")
+ALLY = sheet("whimsicott", "infiltrator", "protect")
+FOE = sheet("incineroar", "blaze", "protect")
+FOE2 = sheet("kingambit", "defiant", "protect")
+
+
+def play(rules, p1, p2, acts, field=None, **state):
+    """The boards of a turn; `state` changes the start: p1_0={"hp_fraction": .5}."""
+    dex, moves, calc = rules
+    sheets = {"p1": p1, "p2": p2}
+    sides = {
+        r: [dict(mon(m.species), item=m.item) for m in sheets[r]] for r in ("p1", "p2")
+    }
+    for where, change in state.items():
+        role, i = where.split("_")
+        sides[role][int(i)].update(change)
+    spreads = {(r, i): EVEN for r in sheets for i in range(len(sheets[r]))}
+    rv = R.Resolver(dex, moves, calc, sheets, spreads)
+    everyone = {r: list(acts.get(r, ())) for r in sheets}
+    for r, done in everyone.items():
+        for i in range(2):
+            if all(a.user != i for a in done):
+                done.append(Action(i, "move", move="protect"))
+    out = rv.resolve(sides, field or R.Field(), everyone)
+    assert sum(o.prob for o in out) == pytest.approx(1)
+    return out, rv
+
+
+def hp(o, rv, role, i):
+    return round(o.sides[role][i]["hp_fraction"] * rv.max_hp(role, i))
+
+
+def test_no_guard_never_misses_and_is_never_missed(rules):
+    cannon = sheet("raichu", "noguard", "zapcannon", "protect")
+    target = sheet("incineroar", "blaze", "swordsdance", "focusblast")
+    acts = {
+        "p1": [Action(0, "move", move="zapcannon", target=("foe", 0))],
+        "p2": [Action(0, "move", move="swordsdance")],
+    }
+    out, _ = play(rules, (cannon, ALLY), (target, FOE2), acts)
+    assert all(o.sides["p2"][0]["hp_fraction"] < 1 for o in out)
+    acts = {
+        "p1": [Action(0, "move", move="zapcannon", target=("foe", 1))],
+        "p2": [Action(0, "move", move="focusblast", target=("foe", 0))],
+    }
+    out, _ = play(rules, (cannon, ALLY), (target, FOE2), acts)
+    assert all(o.sides["p1"][0]["hp_fraction"] < 1 for o in out)
+
+
+def test_fake_out_can_only_be_chosen_in_the_first_turn_out(rules):
+    dex, _, _ = rules
+    team = [sheet("incineroar", "blaze", "fakeout", "knockoff")]
+    foes = [mon("garchomp")]
+    first = C.options([mon("incineroar")], foes, team, dex)[0]
+    later = C.options([dict(mon("incineroar"), moved=True)], foes, team, dex)[0]
+    assert {a.move for a in first} == {"fakeout", "knockoff"}
+    assert {a.move for a in later} == {"knockoff"}
+
+
+def test_a_berry_that_weakens_a_hit_is_eaten(rules):
+    heatran = sheet("heatran", "flashfire", "protect", "calmmind", item="shucaberry")
+    acts = {
+        "p1": [Action(0, "move", move="earthquake")],
+        "p2": [Action(0, "move", move="calmmind")],
+    }
+    out, _ = play(rules, (ME, ALLY), (heatran, FOE2), acts)
+    assert {o.sides["p2"][0]["item"] for o in out if o.sides["p2"][0]["active"]} == {""}
+    # not by a hit it does not weaken
+    other = replace(heatran, item="occaberry")
+    out, _ = play(rules, (ME, ALLY), (other, FOE2), acts)
+    standing = [o for o in out if o.sides["p2"][0]["active"]]
+    assert {o.sides["p2"][0]["item"] for o in standing} <= {"occaberry"}
+
+
+def test_toxic_debris_lays_toxic_spikes(rules):
+    glimmora = sheet("glimmora", "toxicdebris", "protect", "calmmind")
+    acts = {
+        "p1": [Action(0, "move", move="earthquake")],
+        "p2": [Action(0, "move", move="calmmind")],
+    }
+    out, _ = play(rules, (ME, ALLY), (glimmora, FOE2), acts)
+    assert all(o.field.sides["p1"] == {"toxicspikes": 1} for o in out)
+
+
+def test_a_one_hit_knockout_move_can_hit(rules):
+    kingambit = sheet("kingambit", "defiant", "guillotine", "protect")
+    target = sheet("incineroar", "blaze", "swordsdance", "protect")
+    acts = {
+        "p1": [Action(0, "move", move="guillotine", target=("foe", 0))],
+        "p2": [Action(0, "move", move="swordsdance")],
+    }
+    out, _ = play(rules, (kingambit, ALLY), (target, FOE2), acts)
+    gone = sum(o.prob for o in out if o.sides["p2"][0]["fainted"])
+    assert gone == pytest.approx(0.3)
+    ghost = sheet("gengar", "cursedbody", "nastyplot", "protect")
+    acts["p2"] = [Action(0, "move", move="nastyplot")]
+    out, _ = play(rules, (kingambit, ALLY), (ghost, FOE2), acts)
+    assert not any(o.sides["p2"][0]["fainted"] for o in out)
+
+
+def test_hit_points_healed_are_whole_and_rounded_down(rules):
+    field = R.Field(terrain="grassyterrain", terrain_left=3)
+    ape = sheet("rillaboom", "grassysurge", "protect")
+    half = {"hp_fraction": 87 / 175}
+    out, rv = play(rules, (ape, ALLY), (FOE, FOE2), {}, field, p1_0=half)
+    full, before = rv.max_hp("p1", 0), 87
+    assert full == 175  # 10 and 15/16 a turn
+    assert {hp(o, rv, "p1", 0) for o in out} == {before + full // 16}
+
+
+def test_follow_me_draws_a_move_aimed_at_ones_own_partner(rules):
+    fan = sheet("clefable", "unaware", "followme", "protect")
+    acts = {
+        "p1": [Action(0, "move", move="dragonclaw", target=("ally", 1))],
+        "p2": [Action(0, "move", move="followme")],
+    }
+    me = sheet("kingambit", "defiant", "ironhead", "protect")
+    acts["p1"] = [Action(0, "move", move="ironhead", target=("ally", 1))]
+    out, _ = play(
+        rules,
+        (me, sheet("incineroar", "blaze", "swordsdance")),
+        (fan, FOE2),
+        {**acts, "p1": [*acts["p1"], Action(1, "move", move="swordsdance")]},
+    )
+    assert all(o.sides["p1"][1]["hp_fraction"] == 1 for o in out)
+    assert all(o.sides["p2"][0]["hp_fraction"] < 1 for o in out)
+
+
+def test_a_new_terrain_takes_the_place_of_the_old_one():
+    """Showdown prints no end line for the old one."""
+    table = load_all(ROOT / "pokemon-showdown")["regmd"]
+    log = "\n".join(
+        [
+            "|player|p1|A|1|",
+            "|player|p2|B|2|",
+            "|poke|p1|Rillaboom, L50|",
+            "|poke|p2|Indeedee-F, L50|",
+            "|teampreview",
+            "|showteam|p1|Rillaboom|||GrassySurge|Protect||||||50|",
+            "|showteam|p2|Indeedee-F|||PsychicSurge|Protect||||||50|",
+            "|",
+            "|start",
+            "|switch|p1a: Rillaboom|Rillaboom, L50|100/100",
+            "|switch|p2a: Indeedee|Indeedee-F, L50|100/100",
+            "|-fieldstart|move: Psychic Terrain|[from] ability: Psychic Surge",
+            "|-fieldstart|move: Grassy Terrain|[from] ability: Grassy Surge",
+            "|turn|1",
+            "|",
+            "|t:|0",
+        ]
+    )
+    game = D.build_game(log, table)
+    k = max(i for i, s in enumerate(game.states["p1"]) if s["moment"] == "turn_start")
+    field = R.field_from_timers(game.joined["p1"][k], "p1")
+    assert (field.terrain, field.terrain_left) == ("grassyterrain", 5)
+
+
+# ---- the second round ------------------------------------------------------
+
+
+def one(rules, move, me, target, aim=("foe", 0), **more):
+    acts = {"p1": [Action(0, "move", move=move, target=aim)], **more.pop("acts", {})}
+    return play(rules, (me, more.pop("ally", ALLY)), (target, FOE2), acts, **more)
+
+
+SITS = {"p2": [Action(0, "move", move="calmmind")]}
+
+
+def test_body_press_hits_with_defense(rules):
+    def damage(points, boosts):
+        dex, moves, calc = rules
+        sheets = {"p1": (sheet("registeel", "clearbody", "bodypress"),), "p2": (FOE,)}
+        spreads = {("p1", 0): points, ("p2", 0): EVEN}
+        rv = R.Resolver(dex, moves, calc, sheets, spreads)
+        sides = {
+            "p1": [dict(mon("registeel"), boosts=boosts)],
+            "p2": [mon("incineroar")],
+        }
+        out = rv.resolve(
+            sides,
+            R.Field(),
+            {
+                "p1": (Action(0, "move", move="bodypress", target=("foe", 0)),),
+                "p2": (Action(0, "move", move="splash"),),
+            },
+        )
+        return 1 - sum(o.prob * o.sides["p2"][0]["hp_fraction"] for o in out)
+
+    plain = damage(EVEN, {})
+    assert damage(Spread("serious", (0, 32, 0, 0, 0, 0), 1.0), {}) == pytest.approx(
+        plain
+    )
+    assert damage(Spread("serious", (0, 0, 32, 0, 0, 0), 1.0), {}) > 1.1 * plain
+    assert damage(EVEN, {"def": 1}) > 1.3 * plain
+
+
+def test_dire_claw_poisons_paralyses_or_puts_to_sleep(rules):
+    me = sheet("sneasler", "unburden", "direclaw", "protect")
+    target = sheet("garchomp", "roughskin", "calmmind", "protect")
+    out, _ = one(rules, "direclaw", me, target, acts=SITS)
+    got = {"": 0.0, "psn": 0.0, "par": 0.0, "slp": 0.0}
+    for o in out:
+        got[o.sides["p2"][0]["status"]] += o.prob
+    assert got == pytest.approx({"": 0.7, "psn": 0.1, "par": 0.1, "slp": 0.1}, abs=0.01)
+    assert not any(o.partial for o in out)
+
+
+def test_knock_off_takes_the_item_but_not_a_mega_stone(rules):
+    me = sheet("incineroar", "blaze", "knockoff", "protect")
+    for item, left in (("leftovers", ""), ("garchompite", "garchompite")):
+        target = sheet("garchomp", "roughskin", "calmmind", "protect", item=item)
+        out, _ = one(rules, "knockoff", me, target, acts=SITS)
+        standing = [o for o in out if not o.sides["p2"][0]["fainted"]]
+        assert {o.sides["p2"][0]["item"] for o in standing} == {left}
+    target = sheet("garchomp", "stickyhold", "calmmind", item="leftovers")
+    out, _ = one(rules, "knockoff", me, target, acts=SITS)
+    assert {o.sides["p2"][0]["item"] for o in out} == {"leftovers"}
+
+
+def test_a_lum_berry_cures_at_once(rules):
+    me = sheet("amoonguss", "effectspore", "spore", "protect")
+    target = sheet("incineroar", "blaze", "calmmind", item="lumberry")
+    out, _ = one(rules, "spore", me, target, acts=SITS)
+    assert all(o.sides["p2"][0]["status"] == "" for o in out)
+    assert all(o.sides["p2"][0]["item"] == "" for o in out)
+
+
+def test_aurora_veil_does_not_start_again_while_it_is_up(rules):
+    me = sheet("ninetalesalola", "snowwarning", "auroraveil", item="lightclay")
+    field = R.Field(
+        weather="snowscape", weather_left=3, sides={"p1": {"auroraveil": 6}, "p2": {}}
+    )
+    out, _ = one(rules, "auroraveil", me, FOE, aim=None, field=field)
+    assert all(o.field.sides["p1"]["auroraveil"] == 5 for o in out)
+
+
+def test_touching_spiky_shield_hurts(rules):
+    me = sheet("rillaboom", "grassysurge", "woodhammer", "protect")
+    target = sheet("chesnaught", "bulletproof", "spikyshield")
+    acts = {"p2": [Action(0, "move", move="spikyshield")]}
+    out, rv = one(rules, "woodhammer", me, target, acts=acts)
+    full = rv.max_hp("p1", 0)
+    assert {hp(o, rv, "p1", 0) for o in out} == {full - full // 8}
+
+
+def test_both_wings_touch_rough_skin(rules):
+    me = sheet("talonflame", "galewings", "dualwingbeat", "protect")
+    target = sheet("garchomp", "roughskin", "calmmind")
+    out, rv = one(rules, "dualwingbeat", me, target, acts=SITS)
+    full = rv.max_hp("p1", 0)
+    assert min(hp(o, rv, "p1", 0) for o in out) == full - 2 * (full // 8)
+
+
+def test_beat_ups_hits_are_rounded_one_by_one(rules):
+    """Each member's hit is a hit of its own, not one of their power together."""
+    dex, moves, calc = rules
+    me = sheet("incineroar", "blaze", "beatup")
+    team = (me, sheet("whimsicott", "infiltrator", "splash"))
+    rv = R.Resolver(dex, moves, calc, {"p1": team, "p2": (ME,)}, {})
+    sides = {"p1": [mon(m.species) for m in team], "p2": [mon("garchomp")]}
+    w = R._World(1.0, sides, R.Field(), set())
+    hit = Action(0, "move", move="beatup", target=("foe", 0))
+    powers = rv._beat_up_powers(w, "p1", 0)
+    assert len(powers) == 2 and powers[0] > powers[1]
+    both = rv._damage(w, "p1", hit, ("p2", 0), False, False)["rolls"]
+    lone = {
+        "p1": [sides["p1"][0], dict(sides["p1"][1], status="brn")],
+        "p2": sides["p2"],
+    }
+    first = rv._damage(
+        R._World(1.0, lone, R.Field(), set()), "p1", hit, ("p2", 0), False, False
+    )["rolls"]
+    assert all(a < b for a, b in zip(first, both))
+
+
+def test_competitive_answers_each_stat_that_fell_but_not_its_partner(rules):
+    me = sheet("incineroar", "intimidate", "partingshot", "protect")
+    target = sheet("milotic", "competitive", "calmmind", "protect")
+    acts = {"p2": [Action(0, "move", move="splash")]}
+    out, _ = one(rules, "partingshot", me, target, acts=acts)
+    assert all(o.sides["p2"][0]["boosts"]["spa"] == 3 for o in out)  # -1, then +4
+    ally = sheet("kingambit", "defiant", "splash")
+    acts = {"p1": [Action(0, "move", move="snarl"), Action(1, "move", move="splash")]}
+    me = sheet("incineroar", "blaze", "partingshot")
+    acts = {
+        "p1": [
+            Action(0, "move", move="partingshot", target=("ally", 1)),
+            Action(1, "move", move="splash"),
+        ]
+    }
+    out, _ = play(rules, (me, ally), (FOE, FOE2), acts)
+    assert all(o.sides["p1"][1]["boosts"] == {"atk": -1, "spa": -1} for o in out)
+
+
+def test_speed_boost_waits_a_turn(rules):
+    bird = sheet("blaziken", "speedboost", "protect")
+    p2 = (FOE, FOE2, bird)
+    acts = {"p2": [Action(0, "switch", switch_to=2)]}
+    out, _ = play(
+        rules, (ME, ALLY), p2, acts, p2_2={"active": False, "hp_fraction": 1.0}
+    )
+    assert all(o.sides["p2"][2]["boosts"] == {} for o in out)
+
+
+def test_struggle_hurts_its_user(rules):
+    acts = {"p2": [Action(i, "move", move="calmmind") for i in (0, 1)]}
+    out, rv = one(rules, "struggle", ME, FOE, aim=None, acts=acts)
+    full = rv.max_hp("p1", 0)
+    assert {hp(o, rv, "p1", 0) for o in out} == {full - int(full / 4 + 0.5)}
+
+
+def test_a_move_follows_the_place_it_was_aimed_at(rules):
+    """The Pokemon aimed at leaves, and comes back in the other place."""
+    tiger = sheet("incineroar", "blaze", "uturn", "protect")
+    other = sheet("whimsicott", "infiltrator", "protect")
+    third = sheet("garchomp", "roughskin", "protect")
+    slow = sheet("registeel", "clearbody", "ironhead", "protect")
+    acts = {
+        "p1": [
+            Action(0, "switch", switch_to=2),
+            Action(1, "move", move="uturn", target=("foe", 1), switch_to=0),
+        ],
+        "p2": [Action(0, "move", move="ironhead", target=("foe", 0))],
+    }
+    out, _ = play(
+        rules,
+        (other, tiger, third),
+        (slow, sheet("kingambit", "defiant", "splash")),
+        {**acts, "p2": [*acts["p2"], Action(1, "move", move="splash")]},
+        p1_2={"active": False, "hp_fraction": 1.0},
+    )
+    came_back = [o for o in out if o.sides["p1"][0]["active"]]
+    assert came_back and all(o.sides["p1"][2]["hp_fraction"] < 1 for o in came_back)
+    assert all(o.sides["p1"][0]["hp_fraction"] == 1 for o in came_back)
+
+
+def test_magma_storm_keeps_a_pokemon_in(rules):
+    dex, _, _ = rules
+    team = [
+        sheet("incineroar", "blaze", "knockoff"),
+        sheet("garchomp", "roughskin", "x"),
+    ]
+    bench = dict(mon("garchomp"), active=False)
+
+    def kinds(**more):
+        ours = [dict(mon("incineroar"), **more), bench]
+        return {a.kind for a in C.options(ours, [mon("heatran")], team, dex)[0]}
+
+    assert kinds() == {"move", "switch"}
+    assert kinds(bound=8) == {"move"}
+
+
+HEAD = [
+    "|player|p1|A|1|",
+    "|player|p2|B|2|",
+    "|poke|p1|Sneasler, L50|",
+    "|poke|p1|Slowking, L50|",
+    "|poke|p2|Garchomp, L50|",
+    "|teampreview",
+    "|showteam|p1|Sneasler||WhiteHerb|Unburden|Protect||||||50|]"
+    "Slowking||Leftovers|Regenerator|SolarBeam||||||50|",
+    "|showteam|p2|Garchomp|||RoughSkin|Protect||||||50|",
+    "|",
+    "|start",
+    "|switch|p1a: Sneasler|Sneasler, L50|100/100",
+    "|switch|p2a: Garchomp|Garchomp, L50|100/100",
+    "|turn|1",
+    "|",
+]
+
+
+def read(*lines):
+    table = load_all(ROOT / "pokemon-showdown")["regmd"]
+    game = D.build_game("\n".join([*HEAD, *lines, "|", "|t:|0"]), table)
+    states = [s for s in game.states["p1"] if s["moment"] == "turn_start"]
+    return states[-1]["our_pokemon"]
+
+
+def test_a_flinch_ends_a_run_of_protects():
+    protect = ["|move|p1a: Sneasler|Protect|p1a: Sneasler", "|turn|2", "|"]
+    assert read(*protect)[0]["protect_streak"] == 1
+    flinch = ["|cant|p1a: Sneasler|flinch", "|turn|3"]
+    assert read(*protect, *flinch)[0]["protect_streak"] == 0
+
+
+def test_unburden_ends_when_its_holder_leaves(rules):
+    dex, moves, calc = rules
+    lost = ["|-enditem|p1a: Sneasler|White Herb", "|turn|2"]
+    left = [
+        *lost,
+        "|",
+        "|switch|p1a: Slowking|Slowking, L50|100/100",
+        "|turn|3",
+        "|",
+        "|switch|p1a: Sneasler|Sneasler, L50|100/100",
+        "|turn|4",
+    ]
+    team = (sheet("sneasler", "unburden", "protect", item="whiteherb"),)
+    rv = R.Resolver(dex, moves, calc, {"p1": team, "p2": team}, {("p1", 0): EVEN})
+
+    def speed(ours):
+        sides = {"p1": [dict(ours[0])], "p2": []}
+        return rv._speed(R._World(1.0, sides, R.Field(), set()), "p1", 0)
+
+    assert speed(read(*lost)) == 2 * speed(read(*left))
+
+
+def test_regenerator_is_not_counted_twice():
+    out = [
+        "|switch|p1a: Slowking|Slowking, L50|50/100",
+        "|turn|2",
+        "|",
+        "|-heal|p1a: Slowking|83/100|[from] ability: Regenerator|[silent]",
+        "|switch|p1a: Sneasler|Sneasler, L50|100/100",
+        "|turn|3",
+    ]
+    assert read(*out)[1]["hp_fraction"] == 0.83
+
+
+def test_throat_chop_stops_sound_moves(rules):
+    dex, _, _ = rules
+    me = sheet("incineroar", "blaze", "throatchop", "protect")
+    target = sheet("primarina", "liquidvoice", "hypervoice", "calmmind")
+    acts = {"p2": [Action(0, "move", move="hypervoice")]}
+    slow = {"boosts": {"spe": -6}}
+    out, _ = one(rules, "throatchop", me, target, acts=acts, p2_0=slow)
+    assert all(o.sides["p1"][1]["hp_fraction"] == 1 for o in out)
+    after = out[0].sides["p2"][0]
+    listed = C.options([after], [mon("incineroar")], [target], dex)[0]
+    assert {a.move for a in listed} == {"calmmind"}
+    assert not any(o.partial for o in out)
+
+
+def test_super_fang_takes_half_of_what_is_left(rules):
+    me = sheet("incineroar", "blaze", "superfang", "protect")
+    target = sheet("garchomp", "roughskin", "calmmind")
+    out, rv = one(
+        rules, "superfang", me, target, acts=SITS, p2_0={"hp_fraction": 100 / 183}
+    )
+    assert rv.max_hp("p2", 0) == 183
+    assert {hp(o, rv, "p2", 0) for o in out if o.prob > 0.5} == {50}
+
+
+def test_a_drain_comes_before_a_rocky_helmet(rules):
+    me = sheet("incineroar", "blaze", "drainpunch", "protect")
+    target = sheet("garchomp", "infiltrator", "calmmind", item="rockyhelmet")
+    out, rv = one(rules, "drainpunch", me, target, acts=SITS)
+    full = rv.max_hp("p1", 0)
+    assert {hp(o, rv, "p1", 0) for o in out} == {full - full // 6}
+
+
+def test_knock_off_takes_a_sitrus_berry_before_it_is_eaten(rules):
+    me = sheet("incineroar", "blaze", "knockoff", "protect")
+    target = sheet("garchomp", "infiltrator", "calmmind", item="sitrusberry")
+    out, rv = one(rules, "knockoff", me, target, acts=SITS, p2_0={"hp_fraction": 0.6})
+    out = [o for o in out if not o.sides["p2"][0]["fainted"]]
+    assert out and all(hp(o, rv, "p2", 0) < 0.6 * rv.max_hp("p2", 0) - 20 for o in out)
+    assert {o.sides["p2"][0]["item"] for o in out} == {""}
+
+
+def test_ice_body_heals_in_snow(rules):
+    ice = sheet("regice", "icebody", "protect")
+    field = R.Field(weather="snowscape", weather_left=3)
+    out, rv = play(
+        rules, (ice, ALLY), (FOE, FOE2), {}, field, p1_0={"hp_fraction": 0.5}
+    )
+    full = rv.max_hp("p1", 0)
+    assert {hp(o, rv, "p1", 0) for o in out} == {round(0.5 * full) + full // 16}
+
+
+# ---- the third round -------------------------------------------------------
+
+
+def test_the_weather_of_the_slower_mega_stays(rules):
+    dex, _, _ = rules
+    char = sheet("charizard", "blaze", "protect", item="charizarditey")
+    lass = sheet("froslass", "snowcloak", "protect", item="froslassite")
+    for me, foe in ((char, lass), (lass, char)):
+        acts = {
+            "p1": [Action(0, "move", move="protect", mega=True)],
+            "p2": [Action(0, "move", move="protect", mega=True)],
+        }
+        out, _ = play(rules, (me, ALLY), (foe, FOE2), acts)
+        assert {o.field.weather for o in out} == {"sunnyday"}  # 100 against 110
+        slow = R.Field(trickroom=3)
+        out, _ = play(rules, (me, ALLY), (foe, FOE2), acts, slow)
+        assert {o.field.weather for o in out} == {"snowscape"}
+
+
+def test_flower_veil_keeps_drops_and_status_off_a_grass_partner(rules):
+    floette = sheet("floetteeternal", "flowerveil", "protect")
+    ape = sheet("rillaboom", "grassysurge", "calmmind")
+    cat = sheet("incineroar", "intimidate", "protect")
+    acts = {
+        "p1": [Action(0, "switch", switch_to=2)],
+        "p2": [Action(i, "move", move="protect") for i in (0, 1)],
+    }
+    out, _ = play(
+        rules,
+        (ME, ALLY, cat),
+        (floette, ape),
+        acts,
+        p1_2={"active": False, "hp_fraction": 1.0},
+    )
+    assert all(o.sides["p2"][0]["boosts"] == {"atk": -1} for o in out)
+    assert all(o.sides["p2"][1]["boosts"] == {} for o in out)
+
+
+def test_a_fake_out_held_by_encore_is_struggle(rules):
+    dex, _, _ = rules
+    team = [sheet("incineroar", "blaze", "fakeout", "knockoff")]
+    held = dict(mon("incineroar"), moved=True, last_move="fakeout", encore="fakeout")
+    acts = C.options([held], [mon("garchomp")], team, dex)[0]
+    assert {a.move for a in acts} == {"struggle"}
+    acts = {
+        "p1": [Action(0, "move", move="struggle")],
+        "p2": [Action(i, "move", move="splash") for i in (0, 1)],
+    }
+    out, rv = play(rules, (team[0], ALLY), (FOE, FOE2), acts, p1_0=held)
+    assert all(o.sides["p1"][0]["hp_fraction"] < 1 for o in out)
+
+
+def test_mirror_coat_gives_back_twice_a_special_hit(rules):
+    me = sheet("regice", "clearbody", "mirrorcoat", "protect")
+    for move, back in (("moonblast", True), ("earthquake", False)):
+        foe = sheet("garchomp", "infiltrator", move)
+        acts = {
+            "p1": [Action(0, "move", move="mirrorcoat")],
+            "p2": [Action(0, "move", move=move, target=("foe", 0))],
+        }
+        out, rv = play(rules, (me, ALLY), (foe, FOE2), acts)
+        for o in out:
+            took = rv.max_hp("p1", 0) - hp(o, rv, "p1", 0)
+            gave = rv.max_hp("p2", 0) - hp(o, rv, "p2", 0)
+            assert gave == (min(2 * took, rv.max_hp("p2", 0)) if back else 0)
+
+
+def test_feint_opens_the_way(rules):
+    me = sheet("garchomp", "roughskin", "earthquake")
+    ally = sheet("incineroar", "blaze", "feint")
+    acts = {
+        "p1": [
+            Action(0, "move", move="earthquake"),
+            Action(1, "move", move="feint", target=("foe", 0)),
+        ]
+    }
+    out, _ = play(rules, (me, ally), (FOE, FOE2), acts)
+    # Feint alone takes little; Earthquake after it knocks a Fire type about
+    assert all(o.sides["p2"][0]["hp_fraction"] < 0.7 for o in out)
+
+
+def test_a_protect_after_wide_guard_may_fail(rules):
+    guard = ["|move|p1a: Sneasler|Wide Guard|p1a: Sneasler", "|turn|2"]
+    assert read(*guard)[0]["protect_streak"] == 1
+    me = sheet("garchomp", "roughskin", "wideguard")
+    out, _ = play(
+        rules,
+        (me, ALLY),
+        (FOE, FOE2),
+        {"p1": [Action(0, "move", move="wideguard")]},
+        p1_0={"protect_streak": 2},
+    )
+    assert all(o.sides["p1"][0]["protect_streak"] == 3 for o in out)
+
+
+def test_poison_that_gets_worse_counts_in_whole_sixteenths(rules):
+    full = 175  # 10 and 15/16
+    out, rv = play(
+        rules,
+        (sheet("rillaboom", "grassysurge", "protect"), ALLY),
+        (FOE, FOE2),
+        {},
+        p1_0={"status": "tox", "tox_n": 2},
+    )
+    assert rv.max_hp("p1", 0) == full
+    assert {hp(o, rv, "p1", 0) for o in out} == {full - 3 * 10}

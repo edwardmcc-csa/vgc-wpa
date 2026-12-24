@@ -55,6 +55,11 @@ FOE_TARGETS = {"normal", "any", "adjacentFoe"}
 ALLY_TARGETS = {"normal", "any", "adjacentAlly", "adjacentAllyOrSelf"}
 
 
+# Champions does not let these be chosen once the Pokemon has acted since it came in
+# (its moves.ts, onDisableMove; issue 3)
+FIRST_TURN = {"fakeout", "firstimpression"}
+
+
 @dataclass(frozen=True)
 class Action:
     """One Pokemon's action: `user` and `switch_to` are sheet positions from 0;
@@ -116,6 +121,8 @@ def options(
             continue
         ally = next((k for k in actives if k != i), None)
         mega_ok = not side_megaed and not st.get("mega") and _has_own_stone(mon, dex)
+        if st.get("charging"):
+            mega_ok = False  # nor while a move is being charged (issue 3)
         acts: list[Action] = []
         moves, can_switch = _locked(mon, st, _usable_moves(mon, st, dex))
         # no status moves with an Assault Vest, or while taunted (unless that
@@ -128,12 +135,18 @@ def options(
             m = dex.moves.get(move) or {}
             if no_status and m.get("category") == "Status":
                 continue
-            if move == st.get("disabled") and len(moves) > 1:
+            if move == st.get("disabled"):
                 continue  # disabled (Disable, Cursed Body)
+            if move in FIRST_TURN and st.get("moved"):
+                continue
+            if st.get("throatchop") and "sound" in (m.get("flags") or ()):
+                continue
             for target in _targets(move, dex, foes, ally):
                 acts.append(Action(i, "move", move=move, target=target))
                 if mega_ok:
                     acts.append(Action(i, "move", move=move, target=target, mega=True))
+        if not acts:  # nothing left it may use, as a Fake Out held by Encore
+            acts.append(Action(i, "move", move="struggle"))  # (issue 3)
         me = {**st, "ability": st.get("ability") or mon.ability}
         me["item"] = st.get("item") or mon.item
         if can_switch and not trapped(me, [theirs[j] for j in foes], dex):
@@ -189,6 +202,8 @@ def trapped(st: Mapping, foes: Sequence[Mapping], dex: Dex) -> bool:
     types = {t.lower() for t in (dex.species.get(form) or {}).get("types") or ()}
     if "ghost" in types or to_id(st.get("item") or "") == "shedshell":
         return False
+    if st.get("bound"):
+        return True  # by Magma Storm, Infestation and the like (issue 3)
     own = _ability(st, form, dex)
     item = to_id(st.get("item") or "")
     grounded = "flying" not in types and own != "levitate" and item != "airballoon"

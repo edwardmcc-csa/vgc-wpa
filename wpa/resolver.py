@@ -40,7 +40,7 @@ from typing import Any
 
 from wpa.choices import Action
 from wpa.decisions import PROTECT_MOVES, STATS, to_id
-from wpa.features import no_pp_left
+from wpa.features import _has_own_stone, no_pp_left
 from wpa.spreads import (
     ALLY_BOOSTS,
     Spread,
@@ -138,6 +138,8 @@ LEAVING = (
     "flashfire",  # Week 14
     "bound_by",
     "slowstart",  # Week 20: it starts again when it comes back in
+    "bare",  # issue 3
+    "throatchop",
 )
 # what each status-move effect after Week 11 checks on its target
 TAUNT_BLOCK = {"oblivious", "aromaveil"}
@@ -191,6 +193,70 @@ ON_HIT: dict[str, tuple[set[str] | None, str | None, dict[str, int]]] = {
     "watercompaction": ({"Water"}, None, {"def": 2}),
     "stamina": (None, None, {"def": 1}),
     "weakarmor": (None, "Physical", {"def": -1, "spe": 2}),
+}
+ROUGH = {"roughskin", "ironbarbs"}
+# moves that give back the damage of the last hit taken this turn, by its category
+RETURNS = {
+    "counter": ("Physical", 2.0),
+    "mirrorcoat": ("Special", 2.0),
+    "metalburst": (None, 1.5),
+    "comeuppance": (None, 1.5),
+}
+WEATHER_BODY = {
+    ("icebody", "snowscape"): 1 / 16,
+    ("raindish", "raindance"): 1 / 16,
+    ("dryskin", "raindance"): 1 / 8,
+    ("dryskin", "sunnyday"): -1 / 8,
+}
+WEATHER_BALL = {
+    "sunnyday": "Fire",
+    "desolateland": "Fire",
+    "raindance": "Water",
+    "primordialsea": "Water",
+    "sandstorm": "Rock",
+    "snowscape": "Ice",
+}
+# Issue 3: secondary effects that Showdown writes as code, so the move table has
+# only their chance: the statuses, each alike. Any other is marked.
+ONE_OF = {"direclaw": ("psn", "par", "slp"), "triattack": ("brn", "par", "frz")}
+# What touching the user of these costs: a status, stages or hit points
+SHIELDS: dict[str, Any] = {
+    "spikyshield": 1 / 8,
+    "banefulbunker": "psn",
+    "burningbulwark": "brn",
+    "kingsshield": {"atk": -1},
+    "silktrap": {"spe": -1},
+    "obstruct": {"def": -2},
+}
+CURE_BERRIES = {
+    "lumberry": {"brn", "par", "slp", "frz", "psn", "tox"},
+    "chestoberry": {"slp"},
+    "pechaberry": {"psn", "tox"},
+    "rawstberry": {"brn"},
+    "cheriberry": {"par"},
+    "aspearberry": {"frz"},
+}
+# Issue 3: the Berries that weaken one super-effective hit of their type (Chilan:
+# any Normal one). The calculator halves the damage; the Berry is gone after it.
+RESIST_BERRIES = {
+    "occaberry": "Fire",
+    "passhoberry": "Water",
+    "wacanberry": "Electric",
+    "rindoberry": "Grass",
+    "yacheberry": "Ice",
+    "chopleberry": "Fighting",
+    "kebiaberry": "Poison",
+    "shucaberry": "Ground",
+    "cobaberry": "Flying",
+    "payapaberry": "Psychic",
+    "tangaberry": "Bug",
+    "chartiberry": "Rock",
+    "kasibberry": "Ghost",
+    "habanberry": "Dragon",
+    "colburberry": "Dark",
+    "babiriberry": "Steel",
+    "chilanberry": "Normal",
+    "roseliberry": "Fairy",
 }
 # Week 20 (Reg M-D): the orbs at the end of the turn, and the type chart
 # (Weakness Policy goes off on a super-effective hit): each attacking type's
@@ -515,6 +581,11 @@ class Outcome:
     winner: str | None = None
 
 
+def _round(x: float) -> int:
+    """To the nearest whole number, a half up (JavaScript's Math.round)."""
+    return int(x + 0.5)
+
+
 def _staged(stat: int, stage: int) -> int:
     """A stat at a stage, as Showdown's calculateStat."""
     table = (1, 1.5, 2, 2.5, 3, 3.5, 4)
@@ -569,6 +640,8 @@ MON_DETAILS: tuple[tuple[str, Any], ...] = (
     ("bonded", 0),
     ("rest_sleep", 0),
     ("healingwish", 0),
+    ("bare", 0),  # issue 3: came in without an item (no Unburden)
+    ("throatchop", 0),
 )
 _AS_TUPLE = frozenset({"types", "transform"})
 _RARE = frozenset(k for k, _d in MON_DETAILS if k != "slot")
@@ -633,6 +706,9 @@ class _World:
     last: set = field(default_factory=set)
     # this action only: the damage dealt to each target (Liquid Ooze, Week 14)
     dealt_to: dict = field(default_factory=dict)
+    # this turn, only when Counter, Mirror Coat or the like is still to come: the
+    # last hit each Pokemon took from a foe: (category, damage, who) (issue 3)
+    taken: dict = field(default_factory=dict)
 
     def clone(self, p: float | None = None) -> _World:
         f = self.fld
@@ -668,6 +744,7 @@ class _World:
             self.reorder,
             set(self.last),
             dict(self.dealt_to),
+            dict(self.taken),
         )
 
     def key(self, resolution: float | None, coarsen: int = 0) -> tuple:
@@ -696,6 +773,7 @@ class _World:
             tuple(sorted(self.hit)),
             self.winner or "",
             self.dealt,
+            tuple(sorted(self.taken.items())),
         )
 
 
@@ -875,6 +953,7 @@ class Resolver:
         # Week 20: within `resolve`, the turn's moves (who still has to move)
         self._pending: dict[tuple[str, int], str] = {}
         self._in_turn = False
+        self._returning = False  # issue 3: one of them gives damage back
 
     # ------------------------------------------------------------------ facts
 
@@ -1000,6 +1079,7 @@ class Resolver:
             for a in actions.get(r, ())
             if a.kind == "move"
         }
+        self._returning = any(mv in RETURNS for mv in self._pending.values())
         start = _World(
             1.0,
             {
@@ -1191,6 +1271,7 @@ class Resolver:
             st["item"],
             st["mega"],
             bool(st.get("slowstart")),
+            bool(st.get("bare")),
         )
         if key not in self._spe:
             req = speed_request(
@@ -1203,15 +1284,48 @@ class Resolver:
             )
             if st.get("slowstart") and self.ability(role, idx, st) == "slowstart":
                 req["mon"]["ability_on"] = True  # Week 20: half Speed
+            elif st.get("bare"):
+                req["mon"]["ability_on"] = False  # it came in without an item
             self._spe[key] = float(self.calc.run([req])[0].get("speed", 0))
         return self._spe[key]
 
     def _switches(self, w: _World, actions) -> list[_World]:
-        sw = [(r, a) for r in ROLES for a in actions.get(r, ()) if a.kind == "switch"]
-        sw.sort(key=lambda ra: -self._speed(w, ra[0], ra[1].user))
-        for role, a in sw:
-            self._switch(w, role, a.user, a.switch_to)
-        return [w]
+        return self._by_speed(w, actions, lambda a: a.kind == "switch")
+
+    def _by_speed(
+        self, w: _World, actions, which: Callable[[Action], bool]
+    ) -> list[_World]:
+        """The turn's switches, or its Mega Evolutions: the faster first (the slower
+        first in Trick Room), so what the later one brings stays (Drought after Snow
+        Warning, Intimidate after a switch). At equal Speed each order half the time
+        (issue 3)."""
+        todo = [(r, a) for r in ROLES for a in actions.get(r, ()) if which(a)]
+        sign = 1 if w.fld.trickroom else -1
+        speed = {(r, a.user): sign * self._speed(w, r, a.user) for r, a in todo}
+        todo.sort(key=lambda ra: speed[ra[0], ra[1].user])
+        orders = [todo]
+        for i in range(len(todo) - 1):
+            (r1, a1), (r2, a2) = todo[i], todo[i + 1]
+            if r1 != r2 and speed[r1, a1.user] == speed[r2, a2.user]:
+                orders += [[*o[:i], o[i + 1], o[i], *o[i + 2 :]] for o in orders]
+        out = []
+        for order in orders:
+            x = w.clone(w.p / len(orders)) if len(orders) > 1 else w
+            for r, a in order:
+                if a.kind == "switch":
+                    self._switch(x, r, a.user, a.switch_to)
+                    continue
+                st = x.sides[r][a.user]
+                if st["mega"] or st["fainted"] or not st["active"]:
+                    continue
+                st["mega"] = True
+                # its new form's types, and its ability afresh (Protean can act
+                # again)
+                for k in ("types", "typeadd", "protean"):
+                    st.pop(k, None)
+                self._on_entry(x, r, a.user)
+            out.append(x)
+        return _merge(out, self.resolution, self.prune) if len(out) > 1 else out
 
     def replace(
         self,
@@ -1324,10 +1438,13 @@ class Resolver:
         if n["hp_fraction"] <= 0:
             n["hp_fraction"] = 1.0  # first time in
         n.update(active=True, boosts={}, moved=False, last_move="", protect_streak=0)
-        # back in the same turn (Week 14: Emergency Exit, then a pivot): its own
-        # old link goes, so the chain of who replaced whom ends at it
-        w.replaced.pop((role, new), None)
-        w.replaced[(role, old)] = (role, new)
+        if not n["item"] and self.sheets[role][new].item:
+            n["bare"] = 1
+        # who stands now where each Pokemon stood at the start of the turn: a move
+        # follows the place it was aimed at, also when its first target comes back
+        # in the other place (issue 3)
+        first = next((k for k, v in w.replaced.items() if v == (role, old)), None)
+        w.replaced[first or (role, old)] = (role, new)
         if entry:
             self._hazards(w, role, new)
         # Leech Seed drains into the seeder's place: whoever comes in there
@@ -1456,6 +1573,16 @@ class Resolver:
             else:
                 st.pop(k, None)
 
+    def _veiled(self, w: _World, role: str, idx: int) -> bool:
+        """A Grass type beside (or with) Flower Veil: no stat drop and no status
+        from others (issue 3)."""
+        return "Grass" in self.types(role, idx, w.sides[role][idx]) and any(
+            x["active"]
+            and not x["fainted"]
+            and self.ability(role, j, x) == "flowerveil"
+            for j, x in enumerate(w.sides[role])
+        )
+
     def _intimidate(self, w: _World, role: str, idx: int) -> None:
         st = w.sides[role][idx]
         ab = self.ability(role, idx, st)
@@ -1470,6 +1597,8 @@ class Resolver:
             st["item"], st["rev_item"] = "", "adrenalineorb"
             self._boost(st, {"spe": 1}, herb=False)
         if ab in INTIMIDATE_BLOCK or st.get("item") == "clearamulet":
+            return
+        if self._veiled(w, role, idx):
             return
         if ab == "mirrorarmor":
             return  # reflected; the user's side is not tracked here
@@ -1582,16 +1711,7 @@ class Resolver:
             st["item"], st["rev_item"] = "", "whiteherb"
 
     def _megas(self, w: _World, actions) -> list[_World]:
-        for r in ROLES:
-            for a in actions.get(r, ()):
-                if a.kind == "move" and a.mega and not w.sides[r][a.user]["mega"]:
-                    w.sides[r][a.user]["mega"] = True
-                    # its new form's types, and its ability afresh (Protean
-                    # can act again)
-                    for k in ("types", "typeadd", "protean"):
-                        w.sides[r][a.user].pop(k, None)
-                    self._on_entry(w, r, a.user)
-        return [w]
+        return self._by_speed(w, actions, lambda a: a.kind == "move" and a.mega)
 
     # ----------------------------------------------------------------- order
 
@@ -1670,13 +1790,8 @@ class Resolver:
     # ---------------------------------------------------------------- acting
 
     def _current(self, w: _World, who: tuple[str, int]) -> tuple[str, int]:
-        seen = {who}
-        while who in w.replaced:
-            who = w.replaced[who]
-            if who in seen:  # never round in a circle (Week 14)
-                break
-            seen.add(who)
-        return who
+        """Who stands now in the place `who` had at the start of the turn."""
+        return w.replaced.get(who, who)
 
     def _act(self, w: _World, role: str, a: Action) -> list[_World]:
         st = w.sides[role][a.user]
@@ -1692,7 +1807,7 @@ class Resolver:
             self._stopped(w, role, a.user)
             return [w]
         enc = st.get("encore")
-        if enc and a.kind == "move" and a.move != enc:
+        if enc and a.kind == "move" and a.move not in (enc, "struggle"):
             # Encore landed before it moved: the encored move instead, at a
             # random foe (Champions' Encore changes the queued action with no
             # target: Showdown draws one), in its new place (`_requeued`)
@@ -1707,6 +1822,9 @@ class Resolver:
             return self._asleep_or_frozen(w, role, a)
         if (role, a.user) in w.flinched:
             self._stopped(w, role, a.user)
+            return [w]
+        if st.get("throatchop") and "sound" in (self.move(a.move).get("flags") or []):
+            self._stopped(w, role, a.user)  # issue 3
             return [w]
         return self._confused_then(w, role, a)
 
@@ -1885,9 +2003,10 @@ class Resolver:
         st = w.sides[role][idx]
         self._stopped(w, role, idx)
         b = st.get("boosts") or {}
-        key = ("confused", role, idx, b.get("atk", 0), b.get("def", 0))
+        mega = bool(st.get("mega"))
+        key = ("confused", role, idx, b.get("atk", 0), b.get("def", 0), mega)
         if key not in self._dmg:
-            atk, dfn = self._stats(role, idx, ("atk", "def"))
+            atk, dfn = self._stats(role, idx, ("atk", "def"), st)
             atk, dfn = _staged(atk, b.get("atk", 0)), _staged(dfn, b.get("def", 0))
             base = ((2 * 50 // 5 + 2) * 40 * atk // dfn) // 50 + 2
             self._dmg[key] = [max(1, base * (100 - r) // 100) for r in range(16)]
@@ -1918,14 +2037,17 @@ class Resolver:
             out.append(x)
         return out
 
-    def _stats(self, role: str, idx: int, which: tuple[str, ...]) -> tuple[int, ...]:
-        key = ("stats", role, idx, which)
+    def _stats(
+        self, role: str, idx: int, which: tuple[str, ...], st: Mapping | None = None
+    ) -> tuple[int, ...]:
+        mega = bool(st and st.get("mega"))
+        key = ("stats", role, idx, which, mega)
         if key not in self._dmg:
             from wpa.spreads import _damage_mon
 
             m = _damage_mon(
                 self.sheets[role][idx],
-                {},
+                {"mega": mega},
                 self.spread(role, idx),
                 self.dex,
                 which,
@@ -2018,7 +2140,7 @@ class Resolver:
     def _protect(self, w: _World, role: str, a: Action) -> list[_World]:
         st = w.sides[role][a.user]
         streak = st["protect_streak"]
-        p_ok = 1.0 / (3**streak)
+        p_ok = 1.0 if a.move in ("wideguard", "quickguard") else 1.0 / (3**streak)
         out = []
         if p_ok > 0:
             ok = w.clone(w.p * p_ok) if p_ok < 1 else w
@@ -2032,6 +2154,8 @@ class Resolver:
                 ok.guards.add((role, "quickguard"))
             elif a.move != "endure":
                 ok.protected.add((role, a.user))
+                if a.move in SHIELDS:
+                    ok.guards.add((role, a.move, a.user))
             else:
                 ok.partial.add("move:endure")
             out.append(ok)
@@ -2096,7 +2220,7 @@ class Resolver:
         who = self._current(w, (side, a.target[1]))
         tgt = w.sides[who[0]][who[1]]
         rod = self._rod(w, role, a, m)
-        if side == foe:
+        if side == foe or kind in SINGLE:  # an ally's too (issue 3)
             red = w.redirect.get(foe)
             if red is not None and self._redirectable(w, role, a, red):
                 return [(red[0], red[1])]
@@ -2164,6 +2288,30 @@ class Resolver:
         ):
             return True
         return False
+
+    def _touched_shield(self, w: _World, role: str, a: Action, m: Mapping, tgt):
+        """What contact with Spiky Shield, King's Shield and the like does to the
+        attacker (issue 3)."""
+        st = w.sides[role][a.user]
+        if (
+            tgt not in w.protected
+            or "contact" not in (m.get("flags") or [])
+            or m.get("breaksProtect")
+            or st.get("item") == "protectivepads"
+            or self.ability(role, a.user, st) == "longreach"
+        ):
+            return
+        for guard in w.guards:
+            if guard[0] != tgt[0] or guard[1] not in SHIELDS or guard[2] != tgt[1]:
+                continue
+            does = SHIELDS[guard[1]]
+            if isinstance(does, str):
+                self._inflict(w, (role, a.user), does, guard[1])
+            elif isinstance(does, Mapping):
+                self._drop(w, (role, a.user), does)
+            elif self.ability(role, a.user, st) != "magicguard":
+                self._lose(w, (role, a.user), does)
+            return
 
     def _protean(self, w: _World, role: str, idx: int, m: Mapping) -> None:
         """Protean and Libero (Showdown's onPrepareHit): once each time it
@@ -2320,10 +2468,10 @@ class Resolver:
             if sc == "auroraveil" and w.fld.weather != "snowscape":
                 return [w]
             sides = w.fld.sides[role]
-            if sc in SCREENS and st.get("item") == "lightclay":
-                sides[sc] = 8
-            elif sc not in sides:
-                sides[sc] = SIDE_TIMED[sc]
+            if sc in sides:
+                return [w]  # it fails; the turns left stay (issue 3)
+            clay = sc in SCREENS and st.get("item") == "lightclay"
+            sides[sc] = 8 if clay else SIDE_TIMED[sc]
             return [w]
         if m.get("weather"):
             self._set_weather(w, to_id(m["weather"]), st.get("item") or "")
@@ -2368,7 +2516,7 @@ class Resolver:
             # Milk Drink in Champions: the user or its ally (Week 14)
             n, d = m["heal"]
             j = a.target[1] if a.target and a.target[0] == "ally" else a.user
-            self._heal(w, role, j, n / d)
+            self._heal(w, role, j, n / d, nearest=True)
             return [w]
         if mv == "revivalblessing":
             return self._revive(w, role)
@@ -2384,11 +2532,11 @@ class Resolver:
         if m.get("heal") and m.get("target") in ("self", "allies", "allySide"):
             n, d = m["heal"]
             if m.get("target") == "self":
-                self._heal(w, role, a.user, n / d)
+                self._heal(w, role, a.user, n / d, nearest=True)
             else:  # Life Dew: the user and its ally (Week 13)
                 for j, x in enumerate(w.sides[role]):
                     if x["active"] and not x["fainted"]:
-                        self._heal(w, role, j, n / d)
+                        self._heal(w, role, j, n / d, nearest=True)
             return [w]
         if m.get("boosts") and m.get("target") == "self":
             self._boost(st, m["boosts"])
@@ -2501,7 +2649,7 @@ class Resolver:
                     self._defog(hit, role, tgt)
                 if vol == "healblock":
                     hit.sides[tgt[0]][tgt[1]]["healblock"] = 1
-                if drops and not self._drop(hit, tgt, drops):
+                if drops and not self._drop(hit, tgt, drops, role):
                     if tgt[0] != role:
                         failed.add(id(hit))  # Parting Shot: no drop, no switch
                 nxt.append(hit)
@@ -2967,7 +3115,7 @@ class Resolver:
             stage = x["boosts"].get("atk", 0)
             if stage <= -6:
                 return
-            atk = self._stats(tgt[0], tgt[1], ("atk",))[0]
+            atk = self._stats(tgt[0], tgt[1], ("atk",), x)[0]
             atk *= (2 + stage) / 2 if stage >= 0 else 2 / (2 - stage)
             self._drop(w, tgt, {"atk": -1})
             gain = int(atk) / self.max_hp(role, a.user)
@@ -3012,6 +3160,9 @@ class Resolver:
         acc = m.get("accuracy", True)
         if acc is True or w.sides[tgt[0]][tgt[1]].get("glaiverush"):
             return 1.0  # (after Glaive Rush, every move at it hits: Week 14)
+        for r, j in ((role, a.user), tgt):
+            if self.ability(r, j, w.sides[r][j]) == "noguard":
+                return 1.0  # issue 3: its moves hit, and so does every move at it
         weather = w.fld.weather
         if a.move in {"thunder", "hurricane"}:
             if weather == "raindance":
@@ -3057,6 +3208,7 @@ class Resolver:
         if (
             ab in NO_STATUS
             or ab in STATUS_ABILITY_IMMUNE.get(status, set())
+            or self._veiled(w, *tgt)
             or (ab == "leafguard" and w.fld.weather in ("sunnyday", "desolateland"))
             or any(
                 status in ALLY_STATUS_IMMUNE[x]
@@ -3074,9 +3226,16 @@ class Resolver:
         t["status"] = status
         for k in ("slp_n", "frz_n", "tox_n", "drowsy", "rest_sleep"):
             t.pop(k, None)  # a new status: its counts start, and Yawn ends
+        if status in CURE_BERRIES.get(t.get("item") or "", ()):
+            # eaten at once (issue 3)
+            t["eaten"] = t["rev_item"] = t["item"]
+            t["item"], t["status"] = "", ""
 
-    def _drop(self, w: _World, tgt, boosts: Mapping[str, int]) -> bool:
-        """Stat changes from another Pokemon's move; False if none took."""
+    def _drop(
+        self, w: _World, tgt, boosts: Mapping[str, int], by: str | None = None
+    ) -> bool:
+        """Stat changes from another Pokemon's move; False if none took. `by`: the
+        side of the one that used it, when it can be the target's own."""
         t = w.sides[tgt[0]][tgt[1]]
         if t["fainted"]:
             return False
@@ -3085,6 +3244,7 @@ class Resolver:
         if lowering and (
             ab in DROP_BLOCK
             or t.get("item") == "clearamulet"
+            or (by != tgt[0] and self._veiled(w, *tgt))
             or "mist" in w.fld.sides[tgt[0]]
         ):
             return False
@@ -3094,17 +3254,30 @@ class Resolver:
             return False  # already at the limit
         if lowering and t.get("item") == "ejectpack":
             w.partial.add("eject pack")  # it would switch out; not modelled
-        if lowering and ab == "defiant":
-            self._boost(t, {"atk": 2}, herb=False)
-        elif lowering and ab == "competitive":
-            self._boost(t, {"spa": 2}, herb=False)
+        # once for each stat that fell (issue 3: Parting Shot, Noble Roar)
+        fell = sum(t["boosts"].get(k, 0) < before.get(k, 0) for k in boosts)
+        if by == tgt[0]:
+            fell = 0  # Defiant and Competitive answer only the other side
+        for _ in range(fell):
+            if ab == "defiant":
+                self._boost(t, {"atk": 2}, herb=False)
+            elif ab == "competitive":
+                self._boost(t, {"spa": 2}, herb=False)
         self._white_herb(t)
         return True
 
-    def _heal(self, w: _World, role: str, idx: int, frac: float) -> None:
+    def _heal(
+        self, w: _World, role: str, idx: int, frac: float, nearest: bool = False
+    ) -> None:
+        """Hit points back, whole ones as in Showdown (issue 3): the part below one
+        is dropped, at least one; `nearest` for the moves that heal their share,
+        which Showdown rounds."""
         st = w.sides[role][idx]
         if not st["fainted"] and not st.get("healblock"):
-            st["hp_fraction"] = min(1.0, st["hp_fraction"] + frac)
+            full = self.max_hp(role, idx)
+            gain = _round(full * frac) if nearest else int(full * frac + 1e-9)
+            hp = round(st["hp_fraction"] * full) + max(1, gain)
+            st["hp_fraction"] = min(1.0, hp / full)
 
     def _bench(self, w: _World, role: str) -> list[int]:
         return [
@@ -3355,7 +3528,7 @@ class Resolver:
         if "payback" in order:
             req["bp"] = order["payback"]
         if beat:
-            req["bp"] = beat
+            req["bp"] = beat[0]
         # Week 12: the types each has now, when changed (and always for a
         # Protean or Libero user: the calculator gives those STAB on any move)
         for side, s, who in (("attacker", st, (role, a.user)), ("defender", t, tgt)):
@@ -3367,7 +3540,12 @@ class Resolver:
                 or (side == "attacker" and self.ability(who[0], who[1], s) in PROTEAN)
             ):
                 req[side]["types"] = self.types(who[0], who[1], s)
-        self._dmg[key] = self.calc.run([req])[0]
+        if len(beat) > 1:
+            hits = self.calc.run([dict(req, bp=p) for p in beat])
+            rolls = [h.get("rolls") or [0] * 16 for h in hits]
+            self._dmg[key] = dict(hits[0], rolls=[sum(x) for x in zip(*rolls)])
+        else:
+            self._dmg[key] = self.calc.run([req])[0]
         return self._dmg[key]
 
     def _by_turn(self, w: _World, role: str, a: Action, tgt) -> tuple:
@@ -3380,7 +3558,7 @@ class Resolver:
             st.get("charge_raised"),
         )
         order = self._turn_order(w, role, a, tgt) if self._in_turn else {}
-        beat = self._beat_up_power(w, role, a.user) if a.move == "beatup" else 0
+        beat = self._beat_up_powers(w, role, a.user) if a.move == "beatup" else ()
         return raised, order, beat
 
     def _turn_order(self, w: _World, role: str, a: Action, tgt) -> dict:
@@ -3403,12 +3581,13 @@ class Resolver:
             out["payback"] = 50 if newly or tgt in pending else 100
         return out
 
-    def _beat_up_power(self, w: _World, role: str, user: int) -> int:
+    def _beat_up_powers(self, w: _World, role: str, user: int) -> tuple[int, ...]:
         """Beat Up (Week 20): a hit for the user and for each Pokemon of its side
         in the game that has not fainted and has no status, each of 5 + its
         species' base Attack / 10 power (Showdown's basePowerCallback). The
-        calculator is asked for one hit of their power together. Pokemon not
-        yet seen: as many as make four, at their average power."""
+        calculator is asked for each (issue 3; it was one hit of their power
+        together). Pokemon not yet seen: as many as make four, at their average
+        power."""
         side = w.sides[role]
 
         def power(j: int) -> int:
@@ -3420,18 +3599,16 @@ class Resolver:
             for j, x in enumerate(side)
             if x["active"] or x["fainted"] or x["hp_fraction"] > 0
         ]
-        total = float(
-            sum(
-                power(j)
-                for j in seen
-                if j == user or (not side[j]["fainted"] and not side[j]["status"])
-            )
-        )
+        out = [
+            power(j)
+            for j in seen
+            if j == user or (not side[j]["fainted"] and not side[j]["status"])
+        ]
         unseen = [j for j in range(len(side)) if j not in seen]
         left = max(0, min(len(unseen), 4 - len(seen)))
         if left:
-            total += left * sum(power(j) for j in unseen) / len(unseen)
-        return max(1, round(total))
+            out += [round(sum(power(j) for j in unseen) / len(unseen))] * left
+        return tuple(sorted(out, reverse=True))
 
     def _sheet_now(self, role: str, idx: int, st: Mapping) -> SheetMon:
         """Its sheet, with an ability changed in the game (Week 13); when
@@ -3503,6 +3680,7 @@ class Resolver:
             down[role],
             down[tgt[0]],
             st.get("hits", 0),
+            w.taken.get((role, a.user)) if a.move in RETURNS else None,
         )
 
     def _hit_distribution_fresh(
@@ -3603,6 +3781,21 @@ class Resolver:
     ) -> list[tuple[float, int]]:
         """(chance, damage) over crit, multi-hit count and roll for one pair of
         spreads (the likeliest unless given)."""
+        if a.move in RETURNS:
+            took = w.taken[(role, a.user)][1]
+            types = self.types(tgt[0], tgt[1], w.sides[tgt[0]][tgt[1]])
+            if not effectiveness(self._move_type(w, role, a, m), types, a.move):
+                return [(1.0, 0)]
+            return [(1.0, max(1, int(took * RETURNS[a.move][1])))]
+        if m.get("ohko"):  # issue 3: all of it, or nothing at an immune target
+            t = w.sides[tgt[0]][tgt[1]]
+            types = self.types(tgt[0], tgt[1], t)
+            immune = (
+                not effectiveness(self._move_type(w, role, a, m), types, a.move)
+                or self.ability(tgt[0], tgt[1], t) == "sturdy"
+                or m["ohko"] in types
+            )
+            return [(1.0, 0 if immune else self.max_hp(*tgt))]
         c = self._crit_chance(role, a, m, w, tgt)
         out: dict[int, float] = {}
         st = w.sides[role][a.user]
@@ -3653,6 +3846,12 @@ class Resolver:
                         b, role, Action(a.user, "move", move=mv, target=("foe", j)), m
                     )
                 return out
+        if mv in RETURNS:
+            category, _ = RETURNS[mv]
+            last = w.taken.get((role, a.user))
+            if last is None or category not in (None, last[0]):
+                return [w]  # nothing to give back: it fails
+            a = dataclasses.replace(a, target=("foe", last[2][1]))
         targets = self._targets(w, role, a, m)
         spread = len(targets) > 1
         exits = self._exit_hp(w)  # Emergency Exit's hit points before the move
@@ -3666,6 +3865,7 @@ class Resolver:
                     or not tt["active"]
                     or self._blocked(b, role, a, m, tgt, spread)
                 ):
+                    self._touched_shield(b, role, a, m, tgt)
                     nxt.append(b)
                     continue
                 ab = self._absorbs(b, role, a, m, tgt)
@@ -3809,8 +4009,13 @@ class Resolver:
     def _move_type(self, w: _World, role: str, a: Action, m: Mapping) -> str:
         """The move's type as it is used: a Normal move under an -ate ability
         takes that ability's type."""
-        t = m.get("type", "")
+        t = str(m.get("type") or "")
         ab = self.ability(role, a.user, w.sides[role][a.user])
+        if a.move == "weatherball":
+            weather = "sunnyday" if ab == "megasol" else w.fld.weather
+            return WEATHER_BALL.get(weather) or t
+        if ab == "liquidvoice" and "sound" in (m.get("flags") or []):
+            return "Water"  # issue 3
         if t == "Normal" and ab in ATE:
             return ATE[ab]
         return t
@@ -3836,12 +4041,16 @@ class Resolver:
                 t.pop("sub")
             w.dealt += took
             w.dealt_to[tgt] = w.dealt_to.get(tgt, 0) + took
+            self._drains(w, role, a, m, tgt, took)
             if dmg > 0:
                 w.subbed.add(tgt)
             return
         max_hp = self.max_hp(*tgt)
         hp = round(t["hp_fraction"] * max_hp)
         new = max(0, hp - dmg)
+        times = self._times(w, m, tgt, hp, dmg)
+        if dmg > 0:
+            self._weakened(w, role, a, m, tgt)
         if new == 0 and hp == max_hp and dmg > 0:
             ab = self.ability(tgt[0], tgt[1], t)
             if t.get("item") == "focussash":
@@ -3853,6 +4062,9 @@ class Resolver:
         t["hp_fraction"] = new / max_hp
         w.dealt += dealt
         w.dealt_to[tgt] = w.dealt_to.get(tgt, 0) + dealt
+        self._drains(w, role, a, m, tgt, dealt)
+        if dealt > 0 and tgt[0] != role and self._returning:
+            w.taken[tgt] = (m.get("category"), dealt, (role, a.user))
         if dmg > 0:
             w.hit.add(tgt)
             t["hits"] = t.get("hits", 0) + 1  # Rage Fist counts it
@@ -3884,9 +4096,19 @@ class Resolver:
                 u["bonded"] = 1
                 self._boost(u, {"atk": 1, "spa": 1, "spe": 1})
         else:
-            self._sitrus(t, new, max_hp)
+            if a.move != "knockoff":  # which takes the Berry before it is eaten
+                self._sitrus(t, new, max_hp)
             if dealt > 0 and tgt != (role, a.user):
-                self._on_hit(w, role, a, m, tgt)
+                self._on_hit(w, role, a, m, tgt, times)
+        if (
+            dealt > 0
+            and m.get("category") == "Physical"
+            and self.ability(tgt[0], tgt[1], t) == "toxicdebris"
+        ):
+            # issue 3: Toxic Spikes on the other side, two layers at most, even
+            # from the hit that knocks it out
+            spikes = w.fld.sides[_other(tgt[0])]
+            spikes["toxicspikes"] = min(2, spikes.get("toxicspikes", 0) + 1)
         # contact punishment
         if dealt > 0 and "contact" in (m.get("flags") or []):
             st = w.sides[role][a.user]
@@ -3896,9 +4118,9 @@ class Resolver:
                 and st.get("item") != "protectivepads"
             ):
                 frac = (1 / 6 if t.get("item") == "rockyhelmet" else 0) + (
-                    1 / 8 if ab in {"roughskin", "ironbarbs"} else 0
+                    1 / 8 if ab in ROUGH else 0
                 )
-                if frac:
+                for _ in range(times if frac else 0):
                     self._lose(w, (role, a.user), frac)
         # what an ability does on a damaging hit (after Week 11): Spicy Spray
         # burns the attacker every time; the ones that act by chance are not
@@ -3920,7 +4142,63 @@ class Resolver:
             if contact and self.ability(role, a.user, st) == "poisontouch":
                 w.chances.append(("poisontouch", (role, a.user), tgt))
 
-    def _on_hit(self, w: _World, role: str, a: Action, m: Mapping, tgt) -> None:
+    def _times(self, w: _World, m: Mapping, tgt, hp: int, dmg: int) -> int:
+        """How many hits what answers each hit answers (issue 3): a fixed number, up
+        to the one that knocks out; for two to five, which the damage has already
+        added up, one, marked where something would answer them."""
+        hits = m.get("multihit") or 1
+        if hits == 1:
+            return 1
+        if isinstance(hits, int):
+            each = max(1, dmg / hits)
+            return min(hits, max(1, -int(-hp // each)))
+        t = w.sides[tgt[0]][tgt[1]]
+        ab = self.ability(tgt[0], tgt[1], t)
+        touches = "contact" in (m.get("flags") or [])
+        if ab in ON_HIT or (
+            touches and (t.get("item") == "rockyhelmet" or ab in ROUGH)
+        ):
+            w.partial.add("each hit of a two-to-five-hit move")
+        return 1
+
+    def _drains(self, w: _World, role: str, a: Action, m: Mapping, tgt, dealt: int):
+        """What a draining hit gives back, at once: before Rocky Helmet and the like
+        and for each target by itself (issue 3). Liquid Ooze (Week 14) turns it
+        round (Showdown's onSourceTryHeal)."""
+        st = w.sides[role][a.user]
+        if not m.get("drain") or not dealt or st["fainted"] or st.get("healblock"):
+            return
+        n, d = m["drain"]
+        root = 1.3 if st.get("item") == "bigroot" else 1
+        share = _round(dealt * n / d * root) / self.max_hp(role, a.user)
+        if self.ability(tgt[0], tgt[1], w.sides[tgt[0]][tgt[1]]) != "liquidooze":
+            st["hp_fraction"] = min(1.0, st["hp_fraction"] + share)
+        elif self.ability(role, a.user, st) != "magicguard":
+            self._lose(w, (role, a.user), share)
+
+    def _weakened(self, w: _World, role: str, a: Action, m: Mapping, tgt) -> None:
+        """The Berry that weakened this hit is eaten (issue 3)."""
+        t = w.sides[tgt[0]][tgt[1]]
+        kind = RESIST_BERRIES.get(t.get("item") or "")
+        if kind is None or m.get("damage") or m.get("ohko"):
+            return
+        if self._move_type(w, role, a, m) != kind:
+            return
+        if any(
+            x["active"]
+            and not x["fainted"]
+            and self.ability(_other(tgt[0]), j, x) == "unnerve"
+            for j, x in enumerate(w.sides[_other(tgt[0])])
+        ):
+            return
+        types = self.types(tgt[0], tgt[1], t)
+        if kind == "Normal" or effectiveness(kind, types, a.move) > 1:
+            t["eaten"] = t["rev_item"] = t["item"]
+            t["item"] = ""
+
+    def _on_hit(
+        self, w: _World, role: str, a: Action, m: Mapping, tgt, times: int = 1
+    ) -> None:
         """What the target's ability does when a damaging hit leaves it standing
         (Week 14; Showdown's onDamagingHit): ON_HIT's stages, and Seed Sower's
         Grassy Terrain. Mold Breaker passes the breakable ones by."""
@@ -3952,7 +4230,8 @@ class Resolver:
             return
         if category is not None and m.get("category") != category:
             return
-        self._boost(t, boosts)
+        for _ in range(times):
+            self._boost(t, boosts)
 
     def _leech(self, w: _World, r: str, j: int) -> None:
         """Leech Seed at the end of the turn: an eighth of the seeded Pokemon's
@@ -3996,7 +4275,7 @@ class Resolver:
             return
         max_hp = self.max_hp(*who)
         hp = round(st["hp_fraction"] * max_hp)
-        new = max(0, hp - max(1, int(max_hp * frac)))
+        new = max(0, hp - max(1, int(max_hp * frac + 1e-9)))
         st["hp_fraction"] = new / max_hp
         if new == 0:
             self._faint(w, who)
@@ -4104,28 +4383,23 @@ class Resolver:
         max_hp = self.max_hp(role, a.user)
         ab = self.ability(role, a.user, st)
         if dealt > 0:
-            if m.get("drain") and not st.get("healblock"):
-                n, d = m["drain"]
-                root = 1.3 if st.get("item") == "bigroot" else 1
-                # Liquid Ooze (Week 14): what it would heal from that target
-                # hurts it instead (Showdown's onSourceTryHeal)
-                ooze = sum(
-                    v
-                    for (r2, j2), v in w.dealt_to.items()
-                    if self.ability(r2, j2, w.sides[r2][j2]) == "liquidooze"
-                )
-                heal = (dealt - ooze) * n / d * root
-                st["hp_fraction"] = min(1.0, st["hp_fraction"] + round(heal) / max_hp)
-                if ooze and ab != "magicguard":
-                    self._lose(w, (role, a.user), round(ooze * n / d * root) / max_hp)
             if m.get("recoil") and ab not in {"rockhead", "magicguard"}:
                 n, d = m["recoil"]
-                self._lose(w, (role, a.user), max(1, round(dealt * n / d)) / max_hp)
+                self._lose(w, (role, a.user), max(1, _round(dealt * n / d)) / max_hp)
+            if a.move == "struggle" and not st["fainted"]:
+                self._lose(w, (role, a.user), max(1, _round(max_hp / 4)) / max_hp)
+            if a.move == "knockoff":
+                self._knocked_off(w)
             if st.get("item") == "lifeorb" and ab not in {"magicguard", "sheerforce"}:
                 self._lose(w, (role, a.user), 0.1)
             if st.get("item") == "shellbell":
                 st["hp_fraction"] = min(1.0, st["hp_fraction"] + (dealt // 8) / max_hp)
-        if m.get("self") and m["self"].get("boosts") and w.hit and not st["fainted"]:
+        if m.get("breaksProtect"):  # Feint: the others get through now (issue 3)
+            for who in w.hit | w.subbed:
+                w.protected.discard(who)
+                w.guards = {g for g in w.guards if g[0] != who[0]}
+        landed = w.hit or w.subbed
+        if m.get("self") and m["self"].get("boosts") and landed and not st["fainted"]:
             self._boost(st, m["self"]["boosts"])
         inside = st.get("commanded")
         if a.move == "orderup" and inside is not None and w.hit and not st["fainted"]:
@@ -4149,6 +4423,20 @@ class Resolver:
             st.pop("typeadd", None)
         if m.get("selfdestruct"):
             self._faint(w, (role, a.user))
+
+    def _knocked_off(self, w: _World) -> None:
+        """Knock Off takes the item of what it hit (issue 3), but for a Mega
+        Stone its holder can use and an item Sticky Hold keeps."""
+        for r, j in w.hit:
+            t = w.sides[r][j]
+            if t["fainted"] or not t.get("item"):
+                continue
+            sheet = dataclasses.replace(self.sheets[r][j], item=t["item"])
+            if self.ability(r, j, t) == "stickyhold" or _has_own_stone(sheet, self.dex):
+                full = self.max_hp(r, j)
+                self._sitrus(t, round(t["hp_fraction"] * full), full)
+                continue
+            t["rev_item"], t["item"] = t["item"], ""
 
     def _secondaries(self, w: _World, role: str, a: Action, m: Mapping) -> list[_World]:
         """Each secondary effect, with its chance, on each target this move hit
@@ -4185,6 +4473,18 @@ class Resolver:
                 if chance < 1:
                     b.p *= 1 - chance
                     nxt.append(b)
+                if tgt is not None and not set(s) - {"chance"}:
+                    for status in ONE_OF.get(a.move, ()):
+                        one = yes.clone(yes.p / 3)
+                        self._inflict(one, tgt, status, a.move)
+                        nxt.append(one)
+                    if a.move == "throatchop":
+                        yes.sides[tgt[0]][tgt[1]]["throatchop"] = 2
+                        nxt.append(yes)
+                    elif a.move not in ONE_OF:
+                        yes.partial.add(f"secondary:{a.move}")
+                        nxt.append(yes)
+                    continue
                 if tgt is None:
                     if (s["self"] or {}).get("boosts") and not yes.sides[role][a.user][
                         "fainted"
@@ -4194,7 +4494,7 @@ class Resolver:
                     if s.get("status"):
                         self._inflict(yes, tgt, s["status"], a.move)
                     if s.get("boosts"):
-                        self._drop(yes, tgt, s["boosts"])
+                        self._drop(yes, tgt, s["boosts"], role)
                     vol = s.get("volatileStatus")
                     yt = yes.sides[tgt[0]][tgt[1]]
                     if vol == "flinch":
@@ -4307,6 +4607,12 @@ class Resolver:
                     and st.get("item") != "safetygoggles"
                 ):
                     self._lose(w, (r, j), 1 / 16)
+                gain = WEATHER_BODY.get((ab, fld.weather))
+                if gain and st.get("item") != "utilityumbrella":  # issue 3
+                    if gain > 0:
+                        self._heal(w, r, j, gain)
+                    else:
+                        self._lose(w, (r, j), -gain)
                 if st["fainted"]:
                     continue
                 if (
@@ -4356,9 +4662,13 @@ class Resolver:
                         # n/16 at the n-th end of turn, most 15/16 (`tox`)
                         n = min(15, st.get("tox_n", 0) + 1)
                         st["tox_n"] = n
-                        self._lose(w, (r, j), n / 16)
-                if not st["fainted"] and ab == "speedboost":
+                        full = self.max_hp(r, j)
+                        self._lose(w, (r, j), max(1, full // 16) * n / full)
+                came = (r, j) in w.replaced.values()  # not the turn it came in
+                if not st["fainted"] and ab == "speedboost" and not came:
                     self._boost(st, {"spe": 1})
+                if st["status"] and self._ally_has(w, r, j, {"healer"}):
+                    w.partial.add("ability:healer")
                 if not st["fainted"] and ab == "moody":
                     moody.append((r, j))
         self._drowsy(w)
@@ -4391,10 +4701,15 @@ class Resolver:
             }
         w.protected, w.guards, w.flinched, w.acted = set(), set(), set(), set()
         w.redirect, w.helped, w.replaced = {}, set(), {}
+        w.taken = {}
         w.hit, w.dealt, w.subbed, w.dealt_to = set(), 0, set(), {}
         for r in ROLES:
             for x in w.sides[r]:
                 x.pop("roost", None)
+                if x.get("throatchop"):
+                    x["throatchop"] -= 1
+                    if not x["throatchop"]:
+                        x.pop("throatchop")
         out = self._harvest(w)
         for r, j in moody:
             out = [x for b in out for x in self._moody(b, r, j)]

@@ -653,6 +653,8 @@ _LOWERS = {
     "spe": "brave",
 }
 USES_DEFENSE = {"psyshock", "psystrike", "secretsword"}
+SHARE_OF_HP = {"superfang", "ruination", "naturesmadness", "endeavor"}
+FULL_POWER_AT_FULL_HP = {"eruption", "waterspout", "dragonenergy"}
 HP_MOVES = {"eruption", "waterspout", "dragonenergy", "flail", "reversal"}
 STATUS_MOVES = {
     "hex",
@@ -714,6 +716,8 @@ def history_power(move: str, state: Mapping) -> int | None:
         return 50 + 50 * int(state.get("fainted") or 0)
     if move == "ragefist":
         return min(350, 50 + 50 * int(state.get("hits") or 0))
+    if move in ("storedpower", "powertrip"):  # issue 3: every raise counts
+        return 20 + 20 * sum(v for v in (state.get("boosts") or {}).values() if v > 0)
     return None
 
 
@@ -737,15 +741,28 @@ def damage_request(
     cat = dex.moves.get(move, {}).get("category", "Physical")
     attack = "atk" if cat == "Physical" else "spa"
     defense = "def" if cat == "Physical" or move in USES_DEFENSE else "spd"
+    theirs = ("hp", defense)
+    if move == "bodypress":
+        attack = "def"  # issue 3: it hits with Defense, which was left out
+    elif move == "foulplay":
+        theirs = ("hp", defense, "atk")  # and this one with the target's Attack
 
     def a_hp(h: float) -> float:
+        if move in FULL_POWER_AT_FULL_HP:
+            # the power is 150 times the share left, whole: any hit points that
+            # give the same power are the same request (issue 3)
+            return min(1.0, (max(1, int(150 * h + 1e-9)) + 0.5) / 150)
+        if move == "endeavor":
+            return round(h, 4)
         return round(h, 2) if move in HP_MOVES else (1.0 if h > 1 / 3 else 0.33)
 
     def d_hp(h: float) -> float:
+        if move in SHARE_OF_HP:
+            return round(h, 4)  # what it takes is what is left, halved (issue 3)
         return 1.0 if h >= 1.0 else 0.5
 
     a = _damage_mon(a_mon, a_state, a_spread, dex, (attack,), a_hp)
-    d = _damage_mon(d_mon, d_state, d_spread, dex, ("hp", defense), d_hp)
+    d = _damage_mon(d_mon, d_state, d_spread, dex, theirs, d_hp)
     if a["status"] != "brn" and a["ability"] != "guts" and move != "facade":
         a["status"] = ""
     if move not in STATUS_MOVES:
