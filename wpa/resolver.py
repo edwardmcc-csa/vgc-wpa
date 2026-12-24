@@ -1682,6 +1682,16 @@ class Resolver:
                     if x.get("focusenergy"):
                         st["focusenergy"] = 1
             self._white_herb(st)
+        elif ab == "download":  # the foes' Defenses added up, as raised (issue 3)
+            total = {"def": 0, "spd": 0}
+            for j, x in enumerate(w.sides[_other(role)]):
+                if x["active"] and not x["fainted"]:
+                    raw = self._stats(_other(role), j, ("def", "spd"), x)
+                    for k, v in zip(("def", "spd"), raw):
+                        total[k] += _staged(v, x["boosts"].get(k, 0))
+            if any(total.values()):
+                low = "spa" if total["def"] >= total["spd"] else "atk"
+                self._boost(st, {low: 1})
         elif ab == "specialorder":
             self._boost(st, {"spa": 1})  # Week 20: Mega Tatsugiri
         elif ab == "slowstart":
@@ -4507,7 +4517,9 @@ class Resolver:
                 )
             frac = new / max_hp
             res = self.resolution
-            key = (new == 0, round(frac / res) if res else new)
+            # (one hit point left by itself is not one left by a Focus Sash)
+            held = new == 1 and dmg >= hp
+            key = (new == 0, held, round(frac / res) if res else new)
             g = groups.setdefault(key, [0.0, 0.0, dmg])
             g[0] += pd
             g[1] += pd * dmg

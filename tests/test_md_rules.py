@@ -1778,3 +1778,38 @@ def test_a_nature_that_raises_speed_leaves_the_attack_alone(rules):
         a = Action(0, "move", move="electroball", target=("foe", 0))
         top[nature] = max(rv._damage(w, "p1", a, ("p2", 0), False, False)["rolls"])
     assert top["timid"] > top["jolly"]
+
+
+def test_download_raises_what_the_foes_are_weaker_to(rules):
+    me = sheet("porygonz", "download", "protect")
+    acts = {"p1": [Action(0, "switch", switch_to=2)], **CALM}
+    for foes, raised in (
+        ((sheet("skarmory", "sturdy"), sheet("aggron", "sturdy")), "spa"),
+        ((sheet("milotic", "competitive"), sheet("clefable", "magicguard")), "atk"),
+    ):
+        out, _ = play(
+            rules,
+            (ME, ALLY, me),
+            foes,
+            acts,
+            p1_2={"active": False, "hp_fraction": 1.0},
+        )
+        assert all(o.sides["p1"][2]["boosts"] == {raised: 1} for o in out)
+
+
+def test_a_sash_not_needed_is_not_used_up(rules):
+    # a roll that leaves one hit point is not one that the Focus Sash stopped
+    dex, moves, calc = rules
+    sheets = {
+        "p1": (ME, ALLY),
+        "p2": (sheet("snorlax", "gluttony", item="focussash"), FOE2),
+    }
+    spreads = {(r, i): EVEN for r in sheets for i in range(2)}
+    rv = R.Resolver(dex, moves, calc, sheets, spreads)
+    full = rv.max_hp("p2", 0)
+    rv._hit_distribution = lambda *a, **k: [(0.5, full - 1), (0.5, full + 9)]
+    sides = {r: [dict(mon(m.species), item=m.item) for m in sheets[r]] for r in sheets}
+    w = R._World(1.0, sides, R.Field(), set())
+    a = Action(0, "move", move="earthquake")
+    got = rv._grouped(w, "p1", a, moves["earthquake"], ("p2", 0), False)
+    assert sorted(got) == [(0.5, full - 1), (0.5, full + 9)]
