@@ -597,3 +597,76 @@ def test_adding_a_format_twice_replaces_it_and_never_another(tmp_path):
     assert once["games"] == twice["games"] == full["games"]  # the same hash rule
     with pytest.raises(ValueError, match="salt"):
         add_format(dict(full, salt="other"), d, "regmc", num_workers=1)
+
+
+# --------------------------------------------------------------------------
+# Issue 56: more games of a format already split. The hash rule alone would
+# have moved 8 of Reg M-D's 4,345 games when the 6-20 Dec downloads came in (a
+# new game with a smaller id renames its group): 2 of them from test to train.
+# --------------------------------------------------------------------------
+
+
+def _grown(tmp_path):
+    """Reg M-C already split; then each of its pairings met again in a set
+    with a smaller id, and 200 sets between new teams."""
+    old_dir, all_dir = tmp_path / "old", tmp_path / "all"
+    old_dir.mkdir()
+    all_dir.mkdir()
+    old = _mc_sets(80)
+    _write_corpus(old_dir, corpus(60, 60, 30, 30) + old)
+    again, fresh = [], []
+    for i in range(80):
+        a, b = team(100_000 + 2 * i), team(100_000 + 2 * i + 1)
+        again += bo3(MC_BO3, 1_000 + i, (1, 2), a, b)
+    for i in range(200):
+        a, b = team(500_000 + 2 * i), team(500_001 + 2 * i)
+        fresh += bo3(MC_BO3, 60_000 + i, (1, 2), a, b)
+    _write_corpus(all_dir, old + again + fresh)
+    return split_directory(old_dir, num_workers=1).to_dict(), all_dir, old, again
+
+
+def test_without_keep_a_grown_group_can_change_split(tmp_path):
+    from wpa.splits import add_format
+
+    existing, d, old, _again = _grown(tmp_path)
+    merged, _ = add_format(existing, d, "regmc", num_workers=1)
+    assert any(merged["games"][f.tag] != existing["games"][f.tag] for f in old)
+
+
+def test_keep_moves_no_game_and_new_ones_follow_their_pairing(tmp_path):
+    from wpa.splits import add_format
+
+    existing, d, old, again = _grown(tmp_path)
+    merged, _ = add_format(existing, d, "regmc", num_workers=1, keep=True)
+    for tag, split in existing["games"].items():
+        assert merged["games"][tag] == split
+    where = {(f.own_team, f.opp_team): existing["games"][f.tag] for f in old}
+    for f in again:
+        assert merged["games"][f.tag] == where[(f.own_team, f.opp_team)]
+    fresh = set(merged["games"]) - set(existing["games"]) - {f.tag for f in again}
+    assert {merged["games"][t] for t in fresh} == set(SPLITS)
+
+
+def test_keep_refuses_a_new_game_that_ties_two_splits_together():
+    a, b, c = team(1), team(2), team(3)
+    s1, s2 = f"{MA_BO3}-1", f"{MA_BO3}-2"
+    old = _game(f"{MA_BO3}-11", s1, a, b) + _game(f"{MA_BO3}-21", s2, a, c)
+    keep = {f"{MA_BO3}-11": "train", f"{MA_BO3}-21": "test"}
+    got = assign_splits(old, keep=keep, require_non_empty=False)
+    assert got.assignments[(f"{MA_BO3}-11", "p1")] == "train"
+    assert got.assignments[(f"{MA_BO3}-21", "p1")] == "test"
+    # one set in which a player's team changed: both pairings in one group
+    odd = _game(f"{MA_BO3}-31", s1, a, c)
+    with pytest.raises(ValueError, match="more than one split"):
+        assign_splits(old + odd, keep=keep, require_non_empty=False)
+
+
+def test_keep_refuses_to_lose_a_game_already_split(tmp_path):
+    from wpa.splits import add_format
+
+    existing, d, old, _again = _grown(tmp_path)
+    gone = old[0].tag
+    for role in ("p1", "p2"):
+        (d / f"{gone}-{role}.json").unlink()
+    with pytest.raises(ValueError, match="1 game"):
+        add_format(existing, d, "regmc", num_workers=1, keep=True)

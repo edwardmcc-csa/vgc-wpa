@@ -68,3 +68,6 @@ models_v4_avg_w17/
 
 # Week 19: the Showdown password (kept outside the repo; never committed)
 showdown_password.txt
+
+# Issue 56: Reg M-D with the games of 6-20 Dec, beside the corpus
+data_md2/

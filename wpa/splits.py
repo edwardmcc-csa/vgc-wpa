@@ -36,6 +36,7 @@ import argparse
 import hashlib
 import json
 import os
+from collections.abc import Mapping
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -215,6 +216,22 @@ def _split_for(bucket: float, proportions: dict[str, float]) -> str:
     return [s for s in SPLITS if proportions[s] > 0][-1]
 
 
+def _kept_splits(games, keep: Mapping[str, str]) -> dict:
+    """{group: the split of its games in `keep`}, from (tag, group) pairs."""
+    out: dict = {}
+    for tag, group in games:
+        split = keep.get(tag)
+        if split is None:
+            continue
+        if out.setdefault(group, split) != split:
+            raise ValueError(
+                f"{tag!r} is in {split}, but its group also has games in "
+                f"{out[group]}: a group of games already in more than one split "
+                "cannot be kept whole"
+            )
+    return out
+
+
 class _UnionFind:
     def __init__(self) -> None:
         self.parent: dict = {}
@@ -241,8 +258,14 @@ def assign_splits(
     require_non_empty: bool = True,
     archetype_holdout: float | None = None,
     min_shared: int = DEFAULT_MIN_SHARED,
+    keep: Mapping[str, str] | None = None,
 ) -> SplitResult:
     """Assign every kept file to train, validation or test. See module docstring.
+
+    `keep` (issue 56) holds games already split, {battle tag: split}: a group
+    with any of them takes their split instead of its hash, so no game already
+    split moves and a new game follows its set or its pairing. A group that
+    would tie two of their splits together raises ValueError.
 
     With `archetype_holdout` (a fraction strictly between 0 and 1) the test
     split becomes the archetype hold-out: that fraction of each format's
@@ -253,6 +276,8 @@ def assign_splits(
     its opponent may be a familiar archetype. See wpa/archetypes.py for the
     (proposed) archetype definition.
     """
+    if keep and archetype_holdout is not None:
+        raise ValueError("games already split cannot be kept with archetype_holdout")
     props = _validate_proportions(
         DEFAULT_PROPORTIONS if proportions is None else proportions
     )
@@ -315,6 +340,12 @@ def assign_splits(
                 root: _split_for(_bucket(salt, fmt, gid), props)
                 for root, gid in group_id.items()
             }
+            split_of_group.update(
+                _kept_splits(
+                    ((f.tag, uf.find(("unit", unit_of(f)))) for f in fmt_files),
+                    keep or {},
+                )
+            )
         else:
             units_of_team: dict[tuple[str, ...], set[str]] = {}
             for f in fmt_files:
@@ -455,13 +486,17 @@ def split_directory(
 
 
 def add_format(
-    existing: dict, directory, fmt: str, num_workers: int = 4
+    existing: dict, directory, fmt: str, num_workers: int = 4, keep: bool = False
 ) -> tuple[dict, list[GameFile]]:
     """Week 14 (DEFINITIONS §15, revision 12): split one format's state files
     and put them into a split file already made, with its salt, proportions and
     archetype settings. Only that format's files are read, and no game of
     another format moves; a format already in the file is replaced by the new
-    split of its files (the same hash rule, so an unchanged game stays put)."""
+    split of its files (the same hash rule, so an unchanged game stays put).
+
+    `keep` (issue 56): no game of this format already in the file moves either;
+    a new game that shares a set or a pairing with one goes to its split, and
+    the rest by the hash. Every game already split must still be there."""
     import copy
 
     for k in ("salt", "proportions", "games"):
@@ -483,6 +518,7 @@ def add_format(
     else:
         with ProcessPoolExecutor(max_workers=num_workers) as executor:
             scanned = list(executor.map(scan_game_file, paths, chunksize=500))
+    before_games = {t: s for t, s in existing["games"].items() if format_of(t) == fmt}
     result = assign_splits(
         scanned,
         dict(existing["proportions"]),
@@ -490,8 +526,16 @@ def add_format(
         True,
         existing.get("archetype_holdout"),
         existing.get("min_shared", DEFAULT_MIN_SHARED),
+        before_games if keep else None,
     )
     new = result.to_dict()
+    if keep:
+        lost = [t for t, s in before_games.items() if new["games"].get(t) != s]
+        if lost:
+            raise ValueError(
+                f"{len(lost):,} game(s) already split would be lost or moved, "
+                f"such as {lost[0]!r}"
+            )
     merged = copy.deepcopy(existing)
     had = fmt in merged.get("counts", {})
     games = {t: s for t, s in merged["games"].items() if format_of(t) != fmt}
@@ -533,11 +577,17 @@ def main() -> None:
         help="Week 14: split only this format's files into the split file --into",
     )
     parser.add_argument("--into", type=Path, default=Path("splits.json"))
+    parser.add_argument(
+        "--keep",
+        action="store_true",
+        help="with --add-format: no game of that format already split moves "
+        "(issue 56: more games of a format)",
+    )
     args = parser.parse_args()
     if args.add_format:
         existing = json.loads(args.into.read_text(encoding="utf-8"))
         merged, scanned = add_format(
-            existing, args.dir, args.add_format, args.num_workers
+            existing, args.dir, args.add_format, args.num_workers, args.keep
         )
         moved = sum(
             merged["games"].get(t) != s
@@ -553,6 +603,13 @@ def main() -> None:
             print(f"  {s}: " + ", ".join(f"{v:,} {k}" for k, v in counts[s].items()))
         (args.out or args.into).write_text(json.dumps(merged), encoding="utf-8")
         print(f"wrote {args.out or args.into}; no game of another format moved")
+        was = {
+            t: s
+            for t, s in existing["games"].items()
+            if format_of(t) == args.add_format
+        }
+        moved = sum(merged["games"].get(t) != s for t, s in was.items())
+        print(f"{args.add_format} games already split: {len(was):,}, moved: {moved:,}")
         return
 
     result = split_directory(
