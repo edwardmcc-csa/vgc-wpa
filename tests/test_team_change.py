@@ -18,6 +18,7 @@ from wpa.team_change import (
     keep_version,
     read_field,
     read_team,
+    say,
     teams_from,
 )
 
@@ -89,11 +90,50 @@ def test_each_kind_of_team_is_shown_apart():
 
 def test_the_points_found_are_legal_and_judged_on_teams_not_searched_on():
     old, new = slower(10)
-    found = best_points(new[0], FIELD, speed_judge)
+    found = best_points(new[0], FIELD, speed_judge, speed=True)
     assert sum(found.mon.sps) <= 66 and max(found.mon.sps) <= 32
     assert found.mon.sps[5] > 20  # it wins them all from 21 on
     assert found.after == pytest.approx(1.0) and found.before == pytest.approx(0.5)
     assert found.searched + found.judged == len(FIELD) and found.judged > 0
+
+
+def bulk_judge(mon, foes):
+    """Every point in HP wins one more of six; who is faster is told apart."""
+    return [
+        Duel(2, 1 + 2 * (mon.sps[0] > 5 * int(f.species[-1])), float(mon.sps[5] > 16))
+        for f in foes
+    ]
+
+
+def test_speed_given_up_for_bulk_is_called_a_trade_and_not_better():
+    old = read_team(PASTE)
+    new = [replace(old[0], sps=(32, 32, 0, 0, 0, 2)), *old[1:]]
+    # the others can't fight, so the changed one decides the team's figure
+    got = compare(old[:1], new[:1], FIELD, bulk_judge)
+    row = got.mons[0]
+    assert row.after > row.before and (row.first_before, row.first_after) == (1.0, 0.0)
+    said = say(got, old[:1], new[:1], str)
+    assert "moves first against 0% of them, before 100%" in said
+    assert "a trade" in said and "better" not in said
+
+
+def test_the_search_leaves_speed_alone_unless_told():
+    mon = read_team(PASTE)[0]
+    kept = best_points(mon, FIELD, bulk_judge)
+    assert kept.mon.sps[5] == mon.sps[5] and kept.mon.sps[0] > mon.sps[0]
+    slow = replace(mon, sps=(2, 32, 0, 0, 22, 10))
+    assert best_points(slow, FIELD, speed_judge).mon == slow
+    assert best_points(slow, FIELD, speed_judge, speed=True).mon.sps[5] > 20
+
+
+def test_the_same_pokemon_with_the_same_item_is_listed_once():
+    old, new = slower(10)
+    twice = [
+        FieldTeam(tuple(replace(m, nature=n) for m in t.mons), t.kinds)
+        for t, n in zip(FIELD, ["bold", "calm"] * 10)
+    ]
+    said = say(compare(old, new, twice, speed_judge), old, new, str)
+    assert said.count("foe5 @") == 1 and "foe5 @ item5 (on 20 of 20 teams)" in said
 
 
 def test_nothing_better_is_said_as_nothing_better():

@@ -41,6 +41,7 @@ from wpa.team_sheets import SheetMon, sheets_from_log, to_id
 FIELD = Path("reports/field_regmd.json")
 VERSIONS = Path("reports/team_versions")
 NONE = (0,) * 6
+TRADE = 0.05  # Speed given up against this share of the field is worth a warning
 
 # our Pokemon against each of these, one on one
 Judge = Callable[[SheetMon, Sequence[SheetMon]], Sequence[Duel]]
@@ -60,6 +61,8 @@ class MonChange:
     before: float  # the share of their Pokemon it beats one on one
     after: float
     change: Interval
+    first_before: float  # the share of their Pokemon it moves before
+    first_after: float
     gained: Counter = field(
         default_factory=Counter
     )  # their sets, and on how many teams
@@ -143,8 +146,8 @@ def _bare(m: SheetMon) -> SheetMon:
     return replace(m, position=0, moves=tuple(sorted(m.moves)))
 
 
-def _wins(mon: SheetMon, sets: Sequence[SheetMon], judge: Judge) -> dict:
-    return {f: d.value for f, d in zip(sets, judge(mon, sets))}
+def _duels(mon: SheetMon, sets: Sequence[SheetMon], judge: Judge) -> dict:
+    return dict(zip(sets, judge(mon, sets)))
 
 
 def compare(
@@ -157,8 +160,13 @@ def compare(
     if len(teams) < 2:
         raise ValueError("the field needs two teams at least")
     sets, moved = _sets(teams), changes(old, new)
-    a = [_wins(m, sets, judge) for m in old]
-    b = [_wins(m, sets, judge) if i in moved else a[i] for i, m in enumerate(new)]
+    was = [_duels(m, sets, judge) for m in old]
+    now = [_duels(m, sets, judge) if i in moved else was[i] for i, m in enumerate(new)]
+    a, b = ([{f: d.value for f, d in one.items()} for one in x] for x in (was, now))
+
+    def first(duels: dict) -> float:
+        return float(np.mean([[duels[_bare(m)].first for m in t.mons] for t in teams]))
+
     mons = {}
     for i in moved:
         x = [float(np.mean([a[i][_bare(m)] for m in t.mons])) for t in teams]
@@ -167,6 +175,8 @@ def compare(
             float(np.mean(x)),
             float(np.mean(y)),
             interval([q - p for p, q in zip(x, y)]),
+            first(was[i]),
+            first(now[i]),
         )
         for t in teams:
             for m in {_bare(m) for m in t.mons}:
@@ -208,11 +218,16 @@ class Found:
 
 
 def best_points(
-    mon: SheetMon, teams: Sequence[FieldTeam], judge: Judge, seed: int = 17
+    mon: SheetMon,
+    teams: Sequence[FieldTeam],
+    judge: Judge,
+    seed: int = 17,
+    speed: bool = False,
 ) -> Found:
     """Stat points that win more duels, moved a few at a time from where they
-    are. Searched on half of the teams and judged on the other half; the points
-    it had stay unless the found ones are better on both."""
+    are. Speed stays as it is unless `speed`: moving first is worth more in
+    doubles than a duel can show. Searched on half of the teams and judged on the
+    other half; the points it had stay unless the found ones are better on both."""
     order = list(teams)
     random.Random(seed).shuffle(order)
     half = len(order) // 2
@@ -236,16 +251,17 @@ def best_points(
 
     start = tuple(mon.sps or NONE)
     here = start
+    open_ = range(6 if speed else 5)  # Speed is the last of the six
     for step in (16, 8, 4, 2, 1):
         while True:
             near = []
             free = MAX_TOTAL - sum(here)
-            for j in range(6):
+            for j in open_:
                 if free >= step and here[j] + step <= MAX_STAT:
                     near.append(_moved(here, None, j, step))
                 near += [
                     _moved(here, i, j, step)
-                    for i in range(6)
+                    for i in open_
                     if i != j and here[i] >= step and here[j] + step <= MAX_STAT
                 ]
             best = max(near, key=worth, default=here)
@@ -254,8 +270,8 @@ def best_points(
             here = best
 
     def on_held(points: tuple[int, ...]) -> list[float]:
-        w = _wins(replace(mon, sps=points), _sets(held), judge)
-        return [float(np.mean([w[_bare(m)] for m in t.mons])) for t in held]
+        w = _duels(replace(mon, sps=points), _sets(held), judge)
+        return [float(np.mean([w[_bare(m)].value for m in t.mons])) for t in held]
 
     x, y = on_held(start), on_held(here)
     if np.mean(y) <= np.mean(x):
@@ -384,11 +400,12 @@ def _points(sps: Sequence[int] | None) -> str:
 
 def say(got: Comparison, old, new, names: Callable[[str], str]) -> str:
     def few(c: Counter) -> list[str]:
-        rows = []
-        for m, n in c.most_common(8):
-            item = f" @ {m.item}" if m.item else ""
-            rows.append(f"    {names(m.species)}{item} (on {n} of {got.teams} teams)")
-        return rows
+        same: Counter = Counter()
+        for m, n in c.items():
+            same[names(m.species) + (f" @ {m.item}" if m.item else "")] += n
+        return [
+            f"    {who} (on {n} of {got.teams} teams)" for who, n in same.most_common(8)
+        ]
 
     out = []
     for i, said in changes(old, new).items():
@@ -399,11 +416,22 @@ def say(got: Comparison, old, new, names: Callable[[str], str]) -> str:
             f"  beats {row.after:.1%} of their Pokemon one on one, before "
             f"{row.before:.1%} ({d:+.1%}, 95% interval {lo:+.1%} to {hi:+.1%})"
         )
+        out.append(
+            f"  moves first against {row.first_after:.0%} of them, before "
+            f"{row.first_before:.0%}"
+        )
         for title, c in (("now beats", row.gained), ("no longer beats", row.lost)):
             if c:
                 out += [f"  {title}:", *few(c)]
     d, lo, hi = got.team
     verdict = "better" if lo > 0 else "worse" if hi < 0 else "no clear difference"
+    for row in got.mons.values():
+        quicker = row.first_after - row.first_before
+        if abs(quicker) >= TRADE and quicker * d < 0:
+            verdict = (
+                "a trade between Speed and duels. Moving first is worth more in "
+                "doubles than a duel shows, so only games can settle it"
+            )
     out.append(
         f"\nThe whole team has a good matchup for {d:+.1%} of their six "
         f"({lo:+.1%} to {hi:+.1%}): {verdict}"
@@ -428,6 +456,7 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
     p.add_argument("what", choices=("build", "compare", "points"))
     p.add_argument("teams", nargs="*", help="team pastes: the old one, the new one")
     p.add_argument("--mon", default="", help="points: which Pokemon")
+    p.add_argument("--speed", action="store_true", help="points: move Speed too")
     p.add_argument("--logs", type=Path, help="build: a folder of games")
     p.add_argument("--field", type=Path, default=FIELD)
     p.add_argument("--most", type=int, default=300, help="opposing teams at most")
@@ -481,7 +510,7 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
     mon = next((m for m in old if m.species == to_id(a.mon)), None)
     if mon is None:
         raise SystemExit(f"{a.mon or 'no Pokemon'} is not on this team: use --mon")
-    got = best_points(mon, teams, judge)
+    got = best_points(mon, teams, judge, speed=a.speed)
     print(f"{names(mon.species)}, {mon.nature}: {_points(mon.sps)}")
     if got.mon == mon:
         print("Nothing better was found that also held on the teams kept aside.")
