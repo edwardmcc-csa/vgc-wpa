@@ -13,7 +13,7 @@ Double-click `capture\check_capture.cmd`. A page opens in the browser (Chrome or
 | 3 | second HDMI cable from the card's **HDMI OUT** to the TV, if you want to play there | turn the phone on its side and start the game |
 | 4 | the card in a **USB 3** port of the PC itself, not in a hub | the same |
 
-- The dock sends up to 4K. Set the Switch to 1080p (System Settings, Display, TV Output) if the card is a 1080p one.
+- The dock sends up to 4K. If the card is a 1080p one, set the Switch's TV output to 1080p in its System Settings.
 - Elgato describes both setups: [Switch 2](https://www.elgato.com/us/en/explorer/products/capture/How-to-Stream-or-Record-Nintendo-Switch-2-Gameplay/), [iPhone](https://www.elgato.com/ww/en/explorer/products/capture/how-to-stream-or-record-iphone-gameplay/).
 - The Lightning adapter sends up to 1080p, and the picture is compressed on the way: [a teardown](https://www.panic.com/blog/the-lightning-digital-av-adapter-surprise/) found a small computer inside that receives a stream. So look closely at step 3, the text.
 

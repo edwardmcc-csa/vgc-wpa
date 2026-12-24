@@ -26,6 +26,7 @@ FILES = {
     "/capture.js": ("capture.js", "text/javascript; charset=utf-8"),
 }
 # the measurements a result may hold, each a small table of numbers and words
+LOCAL = ("127.0.0.1", "localhost")
 PARTS = {"picture", "frames", "delay", "losses", "crop"}
 
 
@@ -61,57 +62,69 @@ def keep(path: Path, result: dict[str, Any]) -> list[dict[str, Any]]:
     return rows
 
 
+class Local(BaseHTTPRequestHandler):
+    """Answers this computer's own page, and nobody else."""
+
+    files = FILES
+
+    def mine(self) -> bool:
+        """Whether it is this page that asks, and not one on the internet."""
+        port = self.server.server_address[1]  # type: ignore[index]
+        here = {f"{h}:{port}" for h in LOCAL}
+        origin = self.headers.get("Origin")
+        return self.headers.get("Host") in here and (
+            origin is None or origin.removeprefix("http://") in here
+        )
+
+    def answer(self, status: int, body: bytes, kind: str = "text/plain") -> None:
+        self.send_response(status)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def json(self, value: Any) -> None:
+        self.answer(200, json.dumps(value).encode(), "application/json")
+
+    def body(self, most: int = 100_000) -> bytes:
+        size = int(self.headers.get("Content-Length") or 0)
+        return self.rfile.read(min(size, most))
+
+    def page(self) -> None:
+        """One of the page's own files, or 404."""
+        path = self.path.split("?")[0]
+        if path not in self.files:
+            self.answer(404, b"Not here")
+            return
+        name, kind = self.files[path]
+        self.answer(200, (FOLDER / name).read_bytes(), kind)
+
+    def log_message(self, format: str, *args: Any) -> None:
+        pass
+
+
 def serve(kept: Path = KEPT, port: int = 0) -> ThreadingHTTPServer:
-    class Handler(BaseHTTPRequestHandler):
-        def mine(self) -> bool:
-            """Whether it is this page that asks, and not one on the internet."""
-            here = {f"{h}:{self.server.server_address[1]}" for h in LOCAL}  # type: ignore[attr-defined]
-            origin = self.headers.get("Origin")
-            return self.headers.get("Host") in here and (
-                origin is None or origin.removeprefix("http://") in here
-            )
-
-        def answer(self, status: int, body: bytes, kind: str = "text/plain") -> None:
-            self.send_response(status)
-            self.send_header("Content-Type", kind)
-            self.send_header("Content-Length", str(len(body)))
-            self.send_header("Cache-Control", "no-store")
-            self.end_headers()
-            self.wfile.write(body)
-
-        def rows(self, rows: list[dict[str, Any]]) -> None:
-            self.answer(200, json.dumps(rows).encode(), "application/json")
-
+    class Handler(Local):
         def do_GET(self) -> None:
-            path = self.path.split("?")[0]
             if not self.mine():
                 self.answer(403, b"Only this computer")
-            elif path == "/kept":
-                self.rows(read(kept))
-            elif path in FILES:
-                name, kind = FILES[path]
-                self.answer(200, (FOLDER / name).read_bytes(), kind)
+            elif self.path == "/kept":
+                self.json(read(kept))
             else:
-                self.answer(404, b"Not here")
+                self.page()
 
         def do_POST(self) -> None:
-            size = int(self.headers.get("Content-Length") or 0)
-            body = self.rfile.read(min(size, 100_000))
+            body = self.body()
             if not self.mine() or self.path != "/kept":
                 self.answer(403, b"Only this page")
                 return
             try:
-                self.rows(keep(kept, checked(json.loads(body))))
+                self.json(keep(kept, checked(json.loads(body))))
             except ValueError as e:
                 self.answer(400, str(e).encode())
 
-        def log_message(self, format: str, *args: Any) -> None:
-            pass
-
     return ThreadingHTTPServer(("127.0.0.1", port), Handler)
-
-
-LOCAL = ("127.0.0.1", "localhost")
 
 
 def main() -> None:  # pragma: no cover - waits for the browser
