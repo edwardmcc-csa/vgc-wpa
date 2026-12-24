@@ -6,7 +6,7 @@ After a game both players know who led, who came and who won. This says what the
 
 **Once,** to learn how people change (a few minutes, from training games only; no player's name is kept):
 
-    .venv\Scripts\python -m wpa.set_adapt build --logs data_md2\battle_logs --splits data_md2\splits.json
+    python -m wpa.set_adapt build --logs data_md2\battle_logs --splits data_md2\splits.json
 
 **Then** drag the set's finished games onto `review\next_game.cmd` and type your Showdown name. Both team sheets must be shown. Official events allow no such help during a match: use it to practise and to look back.
 
