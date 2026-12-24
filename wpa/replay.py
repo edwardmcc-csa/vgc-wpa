@@ -39,7 +39,12 @@ _PAGE_LOG = re.compile(
     r'<script type="text/plain" class="battle-log-data">(.*?)</script>', re.S
 )
 _PAGE_ID = re.compile(re.escape(SITE) + r"/([a-z0-9]+-\d+(?:-[a-z0-9]+)?)")
-FORMAT_NAMES = {"regma": "Reg M-A", "regmb": "Reg M-B", "regmc": "Reg M-C"}
+FORMAT_NAMES = {
+    "regma": "Reg M-A",
+    "regmb": "Reg M-B",
+    "regmc": "Reg M-C",
+    "regmd": "Reg M-D",  # it was missing from the report's first line (#8)
+}
 
 
 class ReplayError(ValueError):
