@@ -92,6 +92,7 @@ function legal(b) {
 		const asked = side.activeRequest && side.activeRequest.active;
 		out[side.id] = side.active.map((mon, i) => {
 			if (!mon || mon.fainted || !asked || !asked[i]) return null;
+			if (mon.volatiles.commanding) return null; // inside Dondozo: nothing to choose
 			const r = asked[i];
 			const lock = mon.volatiles.twoturnmove || mon.volatiles.lockedmove;
 			const loc = mon.lastMoveTargetLoc;
@@ -105,13 +106,17 @@ function legal(b) {
 				moves: r.moves.map(m => ({
 					id: m.id,
 					target: m.target || (b.dex.moves.get(m.id) || {}).target,
-					disabled: !!m.disabled,
+					// Imprison's is hidden from the request, and refused all the same
+					disabled: !!m.disabled || mon.moveSlots.some(x => x.id === m.id && x.disabled),
 				})),
 				trapped: !!(mon.trapped || r.trapped),
 				mega: !!(r.canMegaEvo || r.canMegaEvoX || r.canMegaEvoY),
 			};
 		});
 	}
+	out.inside = Object.fromEntries(b.sides.map(side => [
+		side.id, side.active.filter(m => m && m.volatiles.commanding).map(place),
+	]));
 	out.bench = Object.fromEntries(b.sides.map(side => [
 		side.id, side.pokemon.filter(m => !m.isActive && !m.fainted).map(place).sort(),
 	]));

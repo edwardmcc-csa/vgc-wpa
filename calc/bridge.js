@@ -181,6 +181,7 @@ const FIXED = {
   nightshade: () => 50,
   finalgambit: a => a.curHP(),
 };
+const MULTI_ACCURACY = new Set(['tripleaxel', 'triplekick', 'populationbomb']);
 const RETURNED = new Set(['counter', 'mirrorcoat', 'metalburst', 'comeuppance', 'bide', 'beatup']);
 
 function immune(move, attacker, defender) {
@@ -255,6 +256,8 @@ function answer(req) {
     rolls: totals(result.damage).map(after),
     hits: several ? result.damage.length : 1,
     first_hit: several ? result.damage[0].map(after) : undefined,
+    // each hit by itself, for a move whose every hit can miss (issue 3)
+    each: several && MULTI_ACCURACY.has(moveId) ? result.damage.map(h => h.map(after)) : undefined,
     max_hp: defender.maxHP(),
     cur_hp: defender.curHP(),
     species: [attacker.name, defender.name],

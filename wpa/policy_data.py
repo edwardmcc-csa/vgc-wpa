@@ -48,7 +48,8 @@ def count_moves(log: str, dex, counts: tuple[Counter, Counter]) -> None:
     for t in C.turns(log, dex):
         if t.role not in sheets:
             continue
-        opts = C.options(t.ours, t.theirs, sheets[t.role], dex)
+        foe = sheets.get("p2" if t.role == "p1" else "p1")
+        opts = C.options(t.ours, t.theirs, sheets[t.role], dex, None, foe)
         for idx, act in t.taken.items():
             if isinstance(act, str) or idx not in opts:
                 continue
@@ -137,7 +138,8 @@ def turn_options(
         else None
     )
     out = {}
-    for idx, o in C.options(t.ours, t.theirs, sheets[role], dex).items():
+    foe = sheets.get("p2" if role == "p1" else "p1")
+    for idx, o in C.options(t.ours, t.theirs, sheets[role], dex, None, foe).items():
         if o and shortcuts is not None:
             from wpa import shortcuts as SC
 

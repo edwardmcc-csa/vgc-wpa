@@ -98,6 +98,8 @@ class FixedRolls(R.Resolver):
             rolls = got.get(key)
             if rolls and len(rolls) == 16:
                 got[key] = [sorted(rolls)[15 - self.roll]]
+        if got.get("each"):
+            got["each"] = [[sorted(h)[15 - self.roll]] for h in got["each"]]
         return got
 
 
@@ -158,8 +160,9 @@ def position(text: str, table, four: Mapping[str, Iterable[int]]):
 def showdown_options(legal: Mapping, role: str, dex) -> dict[int, set[C.Action]]:
     """Showdown's request as the actions `wpa.choices.options` would list."""
     other = "p2" if role == "p1" else "p1"
-    foes = [x["idx"] for x in legal[other] if x]
-    mine = [x["idx"] for x in legal[role] if x]
+    # (Tatsugiri inside Dondozo chooses nothing, but can be aimed at)
+    foes = [x["idx"] for x in legal[other] if x] + legal["inside"][other]
+    mine = [x["idx"] for x in legal[role] if x] + legal["inside"][role]
     out: dict[int, set[C.Action]] = {}
     for x in legal[role]:
         if not x:
@@ -177,7 +180,7 @@ def showdown_options(legal: Mapping, role: str, dex) -> dict[int, set[C.Action]]
             if m["id"] == "recharge":
                 acts.add(C.Action(i, "move", "recharge"))
                 continue
-            for target in C._targets(m["id"], dex, foes, ally):
+            for target in C._targets(m["id"], dex, foes, ally, m["target"] != "self"):
                 acts.add(C.Action(i, "move", move=m["id"], target=target))
                 if x["mega"]:
                     acts.add(
@@ -195,7 +198,9 @@ def legal_gaps(
     """Per Pokemon, what only one of the two allows; empty when they agree."""
     gaps = []
     for i in sorted(set(ours) | set(theirs)):
-        a, b = set(ours.get(i, ())), theirs.get(i, set())
+        # Tatsugiri inside Dondozo chooses nothing
+        a = {x for x in ours.get(i, ()) if x.move != "commanding"}
+        b = theirs.get(i, set())
         if charged:
             # the log does not show where a charged move is aimed
             a = {replace(x, target=None) for x in a}
@@ -480,6 +485,7 @@ def play_game(
                         sheets[r],
                         rules.dex,
                         set(four[r]),
+                        sheets["p2" if r == "p1" else "p1"],
                     ),
                     theirs[r],
                     any(x and x.get("locked") for x in legal[r]),

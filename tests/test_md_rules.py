@@ -616,3 +616,252 @@ def test_poison_that_gets_worse_counts_in_whole_sixteenths(rules):
     )
     assert rv.max_hp("p1", 0) == full
     assert {hp(o, rv, "p1", 0) for o in out} == {full - 3 * 10}
+
+
+# ---- the fourth round, from real teams -------------------------------------
+
+
+def test_expanding_force_hits_both_on_psychic_terrain(rules):
+    me = sheet("gardevoir", "trace", "expandingforce")
+    acts = {"p1": [Action(0, "move", move="expandingforce", target=("foe", 0))]}
+    acts["p2"] = [Action(i, "move", move="splash") for i in (0, 1)]
+    foes = (sheet("garchomp", "infiltrator"), sheet("corviknight", "pressure"))
+    out, _ = play(rules, (me, ALLY), foes, acts)
+    assert all(o.sides["p2"][1]["hp_fraction"] == 1 for o in out)
+    psychic = R.Field(terrain="psychicterrain", terrain_left=4)
+    out, _ = play(rules, (me, ALLY), foes, acts, psychic)
+    assert all(o.sides["p2"][1]["hp_fraction"] < 1 for o in out)
+
+
+def test_stomping_tantrum_after_a_failed_move(rules):
+    missed = ["|move|p1a: Sneasler|Dire Claw|p2a: X|[miss]", "|-miss|p1a: Sneasler|p2a"]
+    assert read(*missed, "|upkeep", "|turn|2")[0]["failed"] == 1
+    hit = ["|move|p1a: Sneasler|Dire Claw|p2a: X", "|-damage|p2a: X|50/100"]
+    assert "failed" not in read(*hit, "|upkeep", "|turn|2")[0]
+    flinched = ["|cant|p1a: Sneasler|flinch", "|upkeep", "|turn|2"]
+    assert read(*flinched)[0]["failed"] == 1
+    assert "failed" not in read(*flinched, "|upkeep", "|turn|3")[0]
+    me = sheet("garchomp", "infiltrator", "stompingtantrum")
+    foe = sheet("snorlax", "gluttony")
+    acts = {
+        "p1": [Action(0, "move", move="stompingtantrum", target=("foe", 0))],
+        "p2": [Action(i, "move", move="splash") for i in (0, 1)],
+    }
+    lost = []
+    for state in ({}, {"failed": 1}):
+        out, rv = play(rules, (me, ALLY), (foe, FOE2), acts, p1_0=state)
+        full = rv.max_hp("p2", 0)
+        lost.append(sum(o.prob * (full - hp(o, rv, "p2", 0)) for o in out))
+    assert lost[1] == pytest.approx(2 * lost[0], rel=0.05)
+
+
+def test_mirror_armor_sends_a_drop_back(rules):
+    bird = sheet("corviknight", "mirrorarmor")
+    acts = {
+        "p1": [Action(0, "move", move="partingshot", target=("foe", 0))],
+        "p2": [Action(i, "move", move="splash") for i in (0, 1)],
+    }
+    me = sheet("incineroar", "blaze", "partingshot")
+    out, _ = play(rules, (me, ALLY), (bird, FOE2), acts)
+    assert all(o.sides["p2"][0]["boosts"] == {} for o in out)
+    assert all(o.sides["p1"][0]["boosts"] == {"atk": -1, "spa": -1} for o in out)
+
+
+def test_forms_are_read_and_change(rules):
+    dex, _, _ = rules
+    blade = read("|-formechange|p1a: Sneasler|Aegislash-Blade|", "|turn|2")
+    assert blade[0]["form"] == "aegislashblade"
+    back = read(
+        "|-formechange|p1a: Sneasler|Aegislash-Blade|",
+        "|-formechange|p1a: Sneasler|Aegislash|",
+        "|turn|2",
+    )
+    assert "form" not in back[0]
+    me = sheet("aegislash", "stancechange", "shadowsneak", "kingsshield")
+    calm = {"p2": [Action(i, "move", move="splash") for i in (0, 1)]}
+    strike = {"p1": [Action(0, "move", move="shadowsneak", target=("foe", 0))], **calm}
+    out, _ = play(rules, (me, ALLY), (FOE, FOE2), strike)
+    assert all(o.sides["p1"][0]["form"] == "aegislashblade" for o in out)
+    shield = {"p1": [Action(0, "move", move="kingsshield")], **calm}
+    out, _ = play(
+        rules, (me, ALLY), (FOE, FOE2), shield, p1_0={"form": "aegislashblade"}
+    )
+    assert all(not o.sides["p1"][0].get("form") for o in out)
+    fish = sheet("palafin", "zerotohero", "jetpunch")
+    leave = {"p1": [Action(0, "switch", switch_to=2)], **calm}
+    out, _ = play(
+        rules,
+        (fish, ALLY, ME),
+        (FOE, FOE2),
+        leave,
+        p1_2={"active": False, "hp_fraction": 1.0},
+    )
+    assert all(o.sides["p1"][0]["form"] == "palafinhero" for o in out)
+
+
+def test_disguise_takes_one_hit(rules):
+    ghost = sheet("mimikyu", "disguise")
+    acts = {
+        "p1": [Action(0, "move", move="shadowclaw", target=("foe", 0))],
+        "p2": [Action(i, "move", move="splash") for i in (0, 1)],
+    }
+    out, rv = play(rules, (ME, ALLY), (ghost, FOE2), acts)
+    full = rv.max_hp("p2", 0)
+    assert {hp(o, rv, "p2", 0) for o in out} == {full - full // 8}
+    out, _ = play(
+        rules, (ME, ALLY), (ghost, FOE2), acts, p2_0={"form": "mimikyubusted"}
+    )
+    assert all(hp(o, rv, "p2", 0) < full - full // 8 for o in out)
+
+
+def test_a_focus_sash_stops_one_hit_not_two(rules):
+    frail = sheet("weavile", "pressure", item="focussash")
+    me = sheet("aerodactyl", "pressure", "stoneedge", "dualwingbeat")
+    for move, stands in (("stoneedge", True), ("dualwingbeat", False)):
+        acts = {
+            "p1": [Action(0, "move", move=move, target=("foe", 0))],
+            "p2": [Action(i, "move", move="splash") for i in (0, 1)],
+        }
+        start = {"boosts": {"atk": 6}}
+        out, _ = play(rules, (me, ALLY), (frail, FOE2), acts, p1_0=start)
+        hit = [o.sides["p2"][0] for o in out if o.sides["p2"][0]["hp_fraction"] < 1]
+        assert {m["fainted"] for m in hit} == {not stands}
+
+
+def test_every_hit_of_triple_axel_can_miss(rules):
+    me = sheet("weavile", "pressure", "tripleaxel")
+    acts = {
+        "p1": [Action(0, "move", move="tripleaxel", target=("foe", 0))],
+        "p2": [Action(i, "move", move="splash") for i in (0, 1)],
+    }
+    foe = sheet("snorlax", "gluttony")
+    out, rv = play(rules, (me, ALLY), (foe, FOE2), acts)
+    full = rv.max_hp("p2", 0)
+    untouched = sum(o.prob for o in out if hp(o, rv, "p2", 0) == full)
+    assert untouched == pytest.approx(0.1)
+    least = min(full - hp(o, rv, "p2", 0) for o in out if hp(o, rv, "p2", 0) < full)
+    most = max(full - hp(o, rv, "p2", 0) for o in out)
+    assert most > 4 * least  # one hit of 20 power against 20 + 40 + 60
+
+
+def test_powers_that_follow_from_the_board(rules):
+    from wpa.spreads import damage_request
+
+    dex, _, calc = rules
+
+    def ask(user, move, **state):
+        foe = sheet("snorlax", "gluttony")
+        st = {"hp": 1.0, "boosts": {}, "item": "", **state}
+        at = {"hp": 1.0, "boosts": {}, "item": ""}
+        req = damage_request(user, st, EVEN, foe, at, EVEN, move, dex)
+        return calc.run([req])[0]["rolls"][0]
+
+    rat = sheet("zangoose", "toxicboost", "facade")
+    assert ask(rat, "closecombat", status="tox") > 1.8 * ask(rat, "closecombat")
+    bird = sheet("corviknight", "pressure", "powertrip")
+    raised = {"atk": 0, "def": 3, "spd": 2}
+    assert ask(bird, "powertrip", boosts=raised) > 5 * ask(bird, "powertrip")
+
+
+def test_terrain_and_weather_that_moves_and_abilities_take_away(rules):
+    psychic = R.Field(terrain="psychicterrain", terrain_left=4)
+    me = sheet("garchomp", "infiltrator", "icespinner", "steelroller")
+    calm = {"p2": [Action(i, "move", move="splash") for i in (0, 1)]}
+    for move in ("icespinner", "steelroller"):
+        hit = {"p1": [Action(0, "move", move=move, target=("foe", 0))], **calm}
+        out, _ = play(rules, (me, ALLY), (FOE2, FOE), hit, psychic)
+        assert {o.field.terrain for o in out} == {""}
+    out, rv = play(rules, (me, ALLY), (FOE2, FOE), hit)  # Steel Roller, no terrain
+    assert all(o.sides["p2"][0]["hp_fraction"] == 1 for o in out)
+    snow = R.Field(weather="snowscape", weather_left=4)
+    storm = sheet("froslass", "snowcloak", "blizzard")
+    acts = {"p1": [Action(0, "move", move="blizzard")], **calm}
+    for ability, misses in (("pressure", 0.0), ("cloudnine", 0.3)):
+        foe = sheet("altaria", ability)
+        out, _ = play(rules, (storm, ALLY), (FOE, foe), acts, snow)
+        safe = sum(o.prob for o in out if o.sides["p2"][1]["hp_fraction"] == 1)
+        assert safe == pytest.approx(misses)
+
+
+def test_moves_that_fail_or_spare(rules):
+    calm = {"p2": [Action(i, "move", move="splash") for i in (0, 1)]}
+    # Upper Hand: only against a priority move
+    me = sheet("lopunny", "limber", "upperhand")
+    for reply, works in (("suckerpunch", True), ("knockoff", False)):
+        acts = {
+            "p1": [Action(0, "move", move="upperhand", target=("foe", 0))],
+            "p2": [Action(0, "move", move=reply, target=("foe", 0)), calm["p2"][1]],
+        }
+        out, _ = play(rules, (me, ALLY), (FOE2, FOE), acts)
+        assert all((o.sides["p2"][0]["hp_fraction"] < 1) == works for o in out)
+    # Roar does not move Good as Gold
+    gold = sheet("gholdengo", "goodasgold")
+    roar = {"p1": [Action(0, "move", move="roar", target=("foe", 0))], **calm}
+    out, _ = play(
+        rules,
+        (sheet("hippowdon", "sandforce", "roar"), ALLY),
+        (gold, FOE2, FOE),
+        roar,
+        p2_2={"active": False, "hp_fraction": 1.0},
+    )
+    assert all(o.sides["p2"][0]["active"] for o in out)
+    # Roost at full hit points fails: it keeps its Flying type
+    bird = sheet("corviknight", "pressure", "roost")
+    acts = {
+        "p1": [Action(0, "move", move="roost")],
+        "p2": [Action(0, "move", move="earthquake"), Action(1, "move", move="splash")],
+    }
+    slow = {"boosts": {"spe": -6}}
+    out, _ = play(rules, (bird, ALLY), (ME, FOE2), acts, p2_0=slow)
+    assert all(o.sides["p1"][0]["hp_fraction"] == 1 for o in out)
+
+
+def test_what_a_move_costs_its_user(rules):
+    calm = {"p2": [Action(i, "move", move="protect") for i in (0, 1)]}
+    metal = sheet("metagross", "clearbody", "steelbeam")
+    acts = {"p1": [Action(0, "move", move="steelbeam", target=("foe", 0))], **calm}
+    out, rv = play(rules, (metal, ALLY), (FOE, FOE2), acts)
+    full = rv.max_hp("p1", 0)
+    assert {hp(o, rv, "p1", 0) for o in out} == {full - round(full / 2)}
+    dragon = sheet("kommoo", "overcoat", "clangingscales")
+    acts = {"p1": [Action(0, "move", move="clangingscales")], **calm}
+    out, _ = play(rules, (dragon, ALLY), (FOE, FOE2), acts)
+    assert all(o.sides["p1"][0]["boosts"] == {"def": -1} for o in out)
+
+
+def test_rest_with_a_berry_wakes_at_once(rules):
+    fish = sheet("dondozo", "unaware", "rest", item="chestoberry")
+    acts = {"p1": [Action(0, "move", move="rest")]}
+    out, _ = play(rules, (fish, ALLY), (FOE, FOE2), acts, p1_0={"hp_fraction": 0.4})
+    for o in out:
+        me = o.sides["p1"][0]
+        assert (me["status"], me["item"], me["hp_fraction"]) == ("", "", 1.0)
+
+
+def test_poison_heal_heals(rules):
+    crab = sheet("gliscor", "poisonheal", "protect")
+    out, rv = play(
+        rules,
+        (crab, ALLY),
+        (FOE, FOE2),
+        {},
+        p1_0={"status": "tox", "tox_n": 3, "hp_fraction": 0.5},
+    )
+    full = rv.max_hp("p1", 0)
+    assert {hp(o, rv, "p1", 0) for o in out} == {round(full / 2) + full // 8}
+
+
+def test_choices_that_showdown_refuses(rules):
+    dex, _, _ = rules
+    me = [sheet("snorlax", "gluttony", "curse", "protect", "trickroom")]
+    foe = [sheet("gengar", "cursedbody", "imprison", "trickroom")]
+    ours, theirs = [mon("snorlax")], [dict(mon("gengar"), imprison=1)]
+    acts = C.options(ours, theirs, me, dex, None, foe)[0]
+    assert {a.move for a in acts} == {"curse", "protect"}
+    assert all(a.target is None for a in acts if a.move == "curse")
+    # a Mega Gengar traps, whatever ability it showed before
+    shown = dict(mon("gengar"), mega=True, rev_ability="cursedbody", item="gengarite")
+    bench = dict(mon("incineroar"), active=False)
+    team = [*me, sheet("incineroar", "blaze", "protect")]
+    acts = C.options([mon("snorlax"), bench], [shown], team, dex)[0]
+    assert all(a.kind != "switch" for a in acts)

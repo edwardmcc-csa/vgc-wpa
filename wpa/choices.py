@@ -74,16 +74,18 @@ class Action:
 
 
 def _targets(
-    move: str, dex: Dex, foes: Sequence[int], ally: int | None
+    move: str, dex: Dex, foes: Sequence[int], ally: int | None, ghost: bool = True
 ) -> list[tuple[str, int] | None]:
     kind = (dex.moves.get(move) or {}).get("target", "normal")
     out: list[tuple[str, int] | None] = []
+    if move == "curse" and not ghost:
+        return [None]  # on itself: Showdown refuses a target (issue 3)
     if kind in FOE_TARGETS:
         out += [("foe", j) for j in foes]
     if kind in ALLY_TARGETS and ally is not None:
         out.append(("ally", ally))
-    # itself (Acupressure; Curse used by a non-Ghost), or no target to choose
-    if kind == "adjacentAllyOrSelf" or move == "curse" or not out:
+    # itself (Acupressure), or no target to choose
+    if kind == "adjacentAllyOrSelf" or not out:
         out.append(None)
     return out
 
@@ -94,9 +96,11 @@ def options(
     sheet: Sequence[SheetMon],
     dex: Dex,
     brought: set[int] | None = None,
+    their_sheet: Sequence[SheetMon] | None = None,
 ) -> dict[int, list[Action]]:
     """The actions each of our active Pokemon may take, by sheet position.
-    `brought`: our four (we know them); None means any Pokemon not yet fainted."""
+    `brought`: our four (we know them); None means any Pokemon not yet fainted.
+    `their_sheet`: for Imprison, which stops the moves its user knows too."""
     from wpa.features import _has_own_stone, _usable_moves
 
     actives = [i for i, p in enumerate(ours) if p["active"] and not p["fainted"]]
@@ -108,6 +112,10 @@ def options(
         for j in pool
         if j < len(ours) and not ours[j]["active"] and not ours[j]["fainted"]
     )
+    held: set[str] = set()  # by Imprison (issue 3)
+    for j in foes if their_sheet else ():
+        if theirs[j].get("imprison") and their_sheet and j < len(their_sheet):
+            held |= set(their_sheet[j].moves)
     out: dict[int, list[Action]] = {}
     for i in actives:
         st, mon = ours[i], sheet[i]
@@ -125,23 +133,21 @@ def options(
             mega_ok = False  # nor while a move is being charged (issue 3)
         acts: list[Action] = []
         moves, can_switch = _locked(mon, st, _usable_moves(mon, st, dex))
-        # no status moves with an Assault Vest, or while taunted (unless that
-        # is all it has: Struggle is not modelled)
-        no_status = st.get("item") == "assaultvest" or bool(
-            st.get("taunt")
-            and any((dex.moves.get(x) or {}).get("category") != "Status" for x in moves)
-        )
+        # no status moves with an Assault Vest, or while taunted
+        no_status = st.get("item") == "assaultvest" or bool(st.get("taunt"))
+        types = st.get("types") or (dex.species.get(_form(st, dex)) or {}).get("types")
+        ghost = "Ghost" in [*(types or ()), st.get("typeadd")]
         for move in moves:
             m = dex.moves.get(move) or {}
             if no_status and m.get("category") == "Status":
                 continue
-            if move == st.get("disabled"):
+            if move == st.get("disabled") or move in held:
                 continue  # disabled (Disable, Cursed Body)
             if move in FIRST_TURN and st.get("moved"):
                 continue
             if st.get("throatchop") and "sound" in (m.get("flags") or ()):
                 continue
-            for target in _targets(move, dex, foes, ally):
+            for target in _targets(move, dex, foes, ally, ghost):
                 acts.append(Action(i, "move", move=move, target=target))
                 if mega_ok:
                     acts.append(Action(i, "move", move=move, target=target, mega=True))
@@ -177,13 +183,17 @@ def _form(st: Mapping, dex: Dex) -> str:
 def _ability(st: Mapping, form: str, dex: Dex) -> str:
     """Its ability as known: shown or on the sheet, else the one its form can
     have when it can have only one (a Mega's)."""
-    ab = to_id(st.get("ability") or st.get("rev_ability") or "")
-    if ab:
-        return ab
     own = {
         to_id(a)
         for a in ((dex.species.get(form) or {}).get("abilities") or {}).values()
     }
+    ab = to_id(st.get("ability") or st.get("rev_ability") or "")
+    if ab and st.get("mega") and len(own) == 1 and ab not in own:
+        base = dex.species.get(to_id(st.get("species") or "")) or {}
+        if ab in {to_id(a) for a in (base.get("abilities") or {}).values()}:
+            return next(iter(own))  # shown before it Mega Evolved (issue 3)
+    if ab:
+        return ab
     return next(iter(own)) if len(own) == 1 else ""
 
 
@@ -582,7 +592,8 @@ def check(log: str, dex: Dex, sheets: Mapping | None = None) -> Counter:
     for t in turns(log, dex):
         if t.role not in sheets:
             continue
-        opts = options(t.ours, t.theirs, sheets[t.role], dex, brought.get(t.role))
+        foe = sheets.get("p2" if t.role == "p1" else "p1")
+        opts = options(t.ours, t.theirs, sheets[t.role], dex, brought.get(t.role), foe)
         for idx, act in t.taken.items():
             if isinstance(act, str):
                 counts[act] += 1

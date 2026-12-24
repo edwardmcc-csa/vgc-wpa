@@ -407,7 +407,8 @@ def second_look(
 
     def plays(sides, q):
         o = "p2" if q == "p1" else "p1"
-        return C.joint(C.options(sides[q], sides[o], pt.view[q], dex, four[q]))
+        opts = C.options(sides[q], sides[o], pt.view[q], dex, four[q], pt.view[o])
+        return C.joint(opts)
 
     if hasattr(pt.rv, "_rolls"):
         plays = pruned_plays(pt.rv, plays, pt.fld, SECOND_KEEP)
@@ -1299,7 +1300,8 @@ def _look_ahead(tv, pt, tools, fmt, role, own_four, strength, depth, stop):
 
     def plays(sides, q):
         o = "p2" if q == "p1" else "p1"
-        return C.joint(C.options(sides[q], sides[o], pt.view[q], dex, four[q]))
+        opts = C.options(sides[q], sides[o], pt.view[q], dex, four[q], pt.view[o])
+        return C.joint(opts)
 
     if not H.endgame(pt.sides, four):  # the look-ahead run of 27 Nov
         return None

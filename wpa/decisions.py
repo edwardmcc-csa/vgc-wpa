@@ -152,8 +152,13 @@ LEAVING = (
     "slowstart",  # Week 20: it starts again when it comes back in
     "bare",
     "throatchop",
+    "failed",
     *WEEK13,
 )
+# issue 3: forms that last (Mimikyu's Disguise broken, Palafin back as its Hero)
+# and the one that ends when it leaves the field
+LASTING_FORMS = {"mimikyubusted", "palafinhero"}
+FORMS = {*LASTING_FORMS, "aegislashblade"}
 # what `side` passes on when present
 TRACKED = (
     "slp_n",
@@ -183,9 +188,14 @@ TRACKED = (
     # that comes in where its user was
     "rest_sleep",
     "healingwish",
-    # issue 3: came in without an item; no sound moves (Throat Chop)
+    # issue 3: came in without an item; no sound moves (Throat Chop); its last
+    # move failed (Stomping Tantrum); a form with other stats; the user of a
+    # Future Sight that has not struck yet
     "bare",
     "throatchop",
+    "failed",
+    "form",
+    "futuresight",
 )
 # the moves that bind (an eighth at each end of turn, for 4 or 5 turns)
 BINDING = {
@@ -242,6 +252,8 @@ class _Board:
         self._protecting: dict | None = None  # the Pokemon whose Protect is pending
         self._fakeout: tuple | None = None  # a Fake Out just used, for the check
         self._last: list[str] | None = None  # the line before (a substitute paid for)
+        self._trying: list | None = None  # the move under way: whose, whether it did
+        # something, whether something failed (issue 3)
         self._mover: int | None = None  # sheet position of the last Pokemon to move
         self._mover_at: tuple[str, str] | None = None  # its side and place (a, b)
         # Week 13: hazards on each side (layers); the timers keep only what
@@ -654,6 +666,7 @@ class _Board:
             self.counts["choice_locked_used_its_move"] += 1
         m["moved"] = True
         m["last_move"] = move
+        self._trying = [m, False, False]
         if move == "healingwish" and not called:
             m["healingwish"] = 1  # Week 20: for the one that comes in after
         if not called:
@@ -674,8 +687,49 @@ class _Board:
             m["protect_streak"] = 0
             self._protecting = None
 
+    def _outcome(self, p: list[str]) -> None:
+        """Whether each Pokemon's move this turn failed (issue 3; Stomping Tantrum
+        hits twice as hard after one): it missed, met an immunity or failed, and
+        nothing else came of it, or something kept it from moving. Showdown does
+        not count a Protect, or an ability that takes the move in."""
+        t = p[1]
+        if t in ("move", "cant", "switch", "drag", "turn", "upkeep", ""):
+            if self._trying is not None:
+                m, good, bad = self._trying
+                if bad and not good:
+                    m["failed_now"] = 1
+                else:
+                    m.pop("failed_now", None)
+                self._trying = None
+            if t == "cant" and len(p) > 3 and p[3] != "recharge":
+                m = self._mon(p[2])
+                if m is not None:
+                    m["failed_now"] = 1
+            if t == "turn":
+                for side in self.mons.values():
+                    for m in side:
+                        m.pop("failed", None)
+                        if m.pop("failed_now", None) and m["active"]:
+                            m["failed"] = 1
+            return
+        if self._trying is None or any(x.startswith("[from]") for x in p[4:]):
+            if t != "-immune" or self._trying is None:
+                return
+        if t in ("-miss", "-fail", "-notarget"):
+            self._trying[2] = True
+        elif t == "-immune":
+            taken_in = any(
+                x.startswith("[from] ability") and not x.endswith("Levitate")
+                for x in p[3:]
+            )
+            self._trying[1 if taken_in else 2] = True
+        elif t.startswith("-") and t not in ("-hint", "-message", "-anim", "-ability"):
+            self._trying[1] = True
+
     def handle(self, p: list[str]) -> None:
         last, self._last = self._last, p
+        if len(p) > 1:
+            self._outcome(p)
         if len(p) > 3 and p[1] in ("-sidestart", "-sideend") and p[2][:2] in ROLES:
             hz = to_id(p[3].removeprefix("move: "))
             if hz in HAZARD_LAYERS:
@@ -766,6 +820,10 @@ class _Board:
                 self.mons[role][old].pop("sub_up", None)
                 for k in LEAVING:
                     self.mons[role][old].pop(k, None)
+                if self.mons[role][old].get("form") not in LASTING_FORMS:
+                    self.mons[role][old].pop("form", None)
+                if self.abilities.get(role, [""] * 6)[old] == "zerotohero":
+                    self.mons[role][old]["form"] = "palafinhero"
                 self.mons[role][old]["active"] = False
                 self.mons[role][old]["boosts"] = {}
                 self.mons[role][old].update(moved=False, last_move="", protect_streak=0)
@@ -848,6 +906,22 @@ class _Board:
                 # given afresh, so Protean can act again (Showdown's forme change)
                 for k in ("types", "typeadd", "protean"):
                     self.mons[role][idx].pop(k, None)
+                self.mons[role][idx].pop("ability", None)
+        elif t in ("detailschange", "-formechange") and len(p) > 3:
+            idx = self._index(role, ident)
+            if idx is not None:
+                now = to_id(p[3].split(",")[0])
+                if now in FORMS:
+                    self.mons[role][idx]["form"] = now
+                else:
+                    self.mons[role][idx].pop("form", None)
+        elif t == "-start" and len(p) > 3 and p[3] == "move: Future Sight":
+            idx = self._index(role, ident)
+            if idx is not None:
+                self.mons[role][idx]["futuresight"] = 1
+        elif t == "-end" and len(p) > 3 and p[3] == "move: Future Sight":
+            for m in self.mons["p1" if role == "p2" else "p2"]:
+                m.pop("futuresight", None)
         elif t == "swap":
             a, b = self.slots[role]["a"], self.slots[role]["b"]
             self.slots[role]["a"], self.slots[role]["b"] = b, a

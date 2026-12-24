@@ -653,9 +653,30 @@ _LOWERS = {
     "spe": "brave",
 }
 USES_DEFENSE = {"psyshock", "psystrike", "secretsword"}
-SHARE_OF_HP = {"superfang", "ruination", "naturesmadness", "endeavor"}
-FULL_POWER_AT_FULL_HP = {"eruption", "waterspout", "dragonenergy"}
-HP_MOVES = {"eruption", "waterspout", "dragonenergy", "flail", "reversal"}
+SHARE_OF_HP = {
+    "superfang",
+    "ruination",
+    "naturesmadness",
+    "endeavor",
+    "crushgrip",
+    "wringout",
+    "hardpress",
+}
+HP_MOVES = {
+    "eruption",
+    "waterspout",
+    "dragonenergy",
+    "flail",
+    "reversal",
+    "endeavor",
+    "finalgambit",
+}
+# what a status changes for the one that attacks (issue 3): these abilities, and
+# these moves; else only a burn matters
+STATUS_ABILITIES = {"guts", "toxicboost", "flareboost"}
+STATUS_ON_USER = {"facade"}
+# forms with other stats than the sheet's (issue 3)
+FORM_STATS = {"aegislashblade", "palafinhero"}
 STATUS_MOVES = {
     "hex",
     "infernalparade",
@@ -680,12 +701,15 @@ def _damage_mon(
     the calculator's cache answers spreads that differ elsewhere."""
     from wpa.team_sheets import form_of
 
-    species, ability = st.get("form") or mon.species, mon.ability
+    form = st.get("form")
+    species = form if form in FORM_STATS else mon.species
+    ability = mon.ability
     if st.get("mega") and dex is not None:
         entry = form_of(mon, dex)
         if entry.get("isMega"):
             species = _id(entry["name"])
             ability = _id((entry.get("abilities") or {}).get("0", ability))
+    ability = st.get("ability") or ability  # changed since (Skill Swap; issue 3)
     if ability in WHOLE_SPREAD:
         sps, nature = spread.as_dict(), spread.nature
     else:
@@ -700,7 +724,11 @@ def _damage_mon(
         "sps": sps,
         "item": st.get("item") or "",
         "ability": ability,
-        "boosts": {k: v for k, v in (st.get("boosts") or {}).items() if k in stats},
+        "boosts": {
+            k: v
+            for k, v in (st.get("boosts") or {}).items()
+            if k in stats or "boosts" in stats
+        },
         "status": st.get("status") or "",
         "hp": keep_hp(st.get("hp", 1.0)),
     }
@@ -716,8 +744,8 @@ def history_power(move: str, state: Mapping) -> int | None:
         return 50 + 50 * int(state.get("fainted") or 0)
     if move == "ragefist":
         return min(350, 50 + 50 * int(state.get("hits") or 0))
-    if move in ("storedpower", "powertrip"):  # issue 3: every raise counts
-        return 20 + 20 * sum(v for v in (state.get("boosts") or {}).values() if v > 0)
+    if move in ("stompingtantrum", "temperflare") and state.get("failed"):
+        return 150  # its move last turn failed (issue 3)
     return None
 
 
@@ -748,24 +776,28 @@ def damage_request(
         theirs = ("hp", defense, "atk")  # and this one with the target's Attack
 
     def a_hp(h: float) -> float:
-        if move in FULL_POWER_AT_FULL_HP:
-            # the power is 150 times the share left, whole: any hit points that
-            # give the same power are the same request (issue 3)
-            return min(1.0, (max(1, int(150 * h + 1e-9)) + 0.5) / 150)
-        if move == "endeavor":
-            return round(h, 4)
-        return round(h, 2) if move in HP_MOVES else (1.0 if h > 1 / 3 else 0.33)
+        # its hit points decide the power or the damage: exactly (issue 3)
+        return round(h, 4) if move in HP_MOVES else (1.0 if h > 1 / 3 else 0.33)
 
     def d_hp(h: float) -> float:
         if move in SHARE_OF_HP:
             return round(h, 4)  # what it takes is what is left, halved (issue 3)
         return 1.0 if h >= 1.0 else 0.5
 
-    a = _damage_mon(a_mon, a_state, a_spread, dex, (attack,), a_hp)
+    ours: tuple[str, ...] = (attack,)
+    if move in HP_MOVES:
+        ours = ("hp", attack)
+    elif move in ("storedpower", "powertrip"):
+        ours = (attack, "boosts")  # the calculator counts every raise itself
+    a = _damage_mon(a_mon, a_state, a_spread, dex, ours, a_hp)
     d = _damage_mon(d_mon, d_state, d_spread, dex, theirs, d_hp)
-    if a["status"] != "brn" and a["ability"] != "guts" and move != "facade":
+    if (
+        a["status"] != "brn"
+        and a["ability"] not in STATUS_ABILITIES
+        and move not in STATUS_ON_USER
+    ):
         a["status"] = ""
-    if move not in STATUS_MOVES:
+    if move not in STATUS_MOVES and d["ability"] != "marvelscale":
         d["status"] = ""
     f = field or {}
     return request(
