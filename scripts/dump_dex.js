@@ -54,6 +54,9 @@ for (const m of dex.moves.all()) {
 		type: m.type,
 		flags: Object.keys(m.flags || {}),
 		pp: battlePP(m),
+		// Reg M-C on: Fake Out cannot be chosen after its user's first turn; before,
+		// it could, and failed (issue 3)
+		disables: typeof m.onDisableMove === 'function',
 	};
 }
 const items = {};

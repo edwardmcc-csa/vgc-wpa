@@ -55,6 +55,11 @@ FOE_TARGETS = {"normal", "any", "adjacentFoe"}
 ALLY_TARGETS = {"normal", "any", "adjacentAlly", "adjacentAllyOrSelf"}
 
 
+# Champions does not let these be chosen once the Pokemon has acted since it came in
+# (its moves.ts, onDisableMove; issue 3)
+FIRST_TURN = {"fakeout", "firstimpression"}
+
+
 @dataclass(frozen=True)
 class Action:
     """One Pokemon's action: `user` and `switch_to` are sheet positions from 0;
@@ -69,16 +74,23 @@ class Action:
 
 
 def _targets(
-    move: str, dex: Dex, foes: Sequence[int], ally: int | None
+    move: str,
+    dex: Dex,
+    foes: Sequence[int],
+    ally: int | None,
+    ghost: bool | None = None,
 ) -> list[tuple[str, int] | None]:
     kind = (dex.moves.get(move) or {}).get("target", "normal")
     out: list[tuple[str, int] | None] = []
+    if move == "curse" and ghost is False:
+        return [None]  # on itself: Showdown refuses a target (issue 3)
     if kind in FOE_TARGETS:
         out += [("foe", j) for j in foes]
     if kind in ALLY_TARGETS and ally is not None:
         out.append(("ally", ally))
-    # itself (Acupressure; Curse used by a non-Ghost), or no target to choose
-    if kind == "adjacentAllyOrSelf" or move == "curse" or not out:
+    # itself (Acupressure; Curse by one of a type not known), or no target to choose
+    unknown = move == "curse" and ghost is None
+    if kind == "adjacentAllyOrSelf" or unknown or not out:
         out.append(None)
     return out
 
@@ -89,10 +101,12 @@ def options(
     sheet: Sequence[SheetMon],
     dex: Dex,
     brought: set[int] | None = None,
+    their_sheet: Sequence[SheetMon] | None = None,
 ) -> dict[int, list[Action]]:
     """The actions each of our active Pokemon may take, by sheet position.
-    `brought`: our four (we know them); None means any Pokemon not yet fainted."""
-    from wpa.features import _has_own_stone, _usable_moves
+    `brought`: our four (we know them); None means any Pokemon not yet fainted.
+    `their_sheet`: for Imprison, which stops the moves its user knows too."""
+    from wpa.features import _has_own_stone, _usable_moves, no_pp_left
 
     actives = [i for i, p in enumerate(ours) if p["active"] and not p["fainted"]]
     foes = [j for j, p in enumerate(theirs) if p["active"] and not p["fainted"]]
@@ -103,6 +117,10 @@ def options(
         for j in pool
         if j < len(ours) and not ours[j]["active"] and not ours[j]["fainted"]
     )
+    held: set[str] = set()  # by Imprison (issue 3)
+    for j in foes if their_sheet else ():
+        if theirs[j].get("imprison") and their_sheet and j < len(their_sheet):
+            held |= set(their_sheet[j].moves)
     out: dict[int, list[Action]] = {}
     for i in actives:
         st, mon = ours[i], sheet[i]
@@ -116,24 +134,37 @@ def options(
             continue
         ally = next((k for k in actives if k != i), None)
         mega_ok = not side_megaed and not st.get("mega") and _has_own_stone(mon, dex)
+        if st.get("charging"):
+            mega_ok = False  # nor while a move is being charged (issue 3)
         acts: list[Action] = []
         moves, can_switch = _locked(mon, st, _usable_moves(mon, st, dex))
-        # no status moves with an Assault Vest, or while taunted (unless that
-        # is all it has: Struggle is not modelled)
-        no_status = st.get("item") == "assaultvest" or bool(
-            st.get("taunt")
-            and any((dex.moves.get(x) or {}).get("category") != "Status" for x in moves)
-        )
+        # no status moves with an Assault Vest, or while taunted
+        no_status = st.get("item") == "assaultvest" or bool(st.get("taunt"))
+        types = st.get("types") or (dex.species.get(_form(st, dex)) or {}).get("types")
+        ghost = "Ghost" in [*types, st.get("typeadd")] if types else None
         for move in moves:
             m = dex.moves.get(move) or {}
             if no_status and m.get("category") == "Status":
                 continue
-            if move == st.get("disabled") and len(moves) > 1:
+            if move == st.get("disabled") or move in held:
                 continue  # disabled (Disable, Cursed Body)
-            for target in _targets(move, dex, foes, ally):
+            if move in FIRST_TURN and m.get("disables") and st.get("moved"):
+                continue
+            if "cantusetwice" in (m.get("flags") or ()) and move == st.get("last_move"):
+                continue  # Gigaton Hammer
+            used = st.get("pp_used") or {}
+            if no_pp_left(move, used, dex.moves):
+                continue
+            if st.get("transform") and used.get(move, 0) >= 5:
+                continue  # a copied move has five uses
+            if st.get("throatchop") and "sound" in (m.get("flags") or ()):
+                continue
+            for target in _targets(move, dex, foes, ally, ghost):
                 acts.append(Action(i, "move", move=move, target=target))
                 if mega_ok:
                     acts.append(Action(i, "move", move=move, target=target, mega=True))
+        if not acts:  # nothing left it may use, as a Fake Out held by Encore
+            acts.append(Action(i, "move", move="struggle"))  # (issue 3)
         me = {**st, "ability": st.get("ability") or mon.ability}
         me["item"] = st.get("item") or mon.item
         if can_switch and not trapped(me, [theirs[j] for j in foes], dex):
@@ -164,13 +195,17 @@ def _form(st: Mapping, dex: Dex) -> str:
 def _ability(st: Mapping, form: str, dex: Dex) -> str:
     """Its ability as known: shown or on the sheet, else the one its form can
     have when it can have only one (a Mega's)."""
-    ab = to_id(st.get("ability") or st.get("rev_ability") or "")
-    if ab:
-        return ab
     own = {
         to_id(a)
         for a in ((dex.species.get(form) or {}).get("abilities") or {}).values()
     }
+    ab = to_id(st.get("ability") or st.get("rev_ability") or "")
+    if ab and st.get("mega") and len(own) == 1 and ab not in own:
+        base = dex.species.get(to_id(st.get("species") or "")) or {}
+        if ab in {to_id(a) for a in (base.get("abilities") or {}).values()}:
+            return next(iter(own))  # shown before it Mega Evolved (issue 3)
+    if ab:
+        return ab
     return next(iter(own)) if len(own) == 1 else ""
 
 
@@ -189,9 +224,15 @@ def trapped(st: Mapping, foes: Sequence[Mapping], dex: Dex) -> bool:
     types = {t.lower() for t in (dex.species.get(form) or {}).get("types") or ()}
     if "ghost" in types or to_id(st.get("item") or "") == "shedshell":
         return False
+    if st.get("bound"):
+        return True  # by Magma Storm, Infestation and the like (issue 3)
     own = _ability(st, form, dex)
     item = to_id(st.get("item") or "")
-    grounded = "flying" not in types and own != "levitate" and item != "airballoon"
+    grounded = (
+        "flying" not in types
+        and own not in ("levitate", "eelevate")
+        and item != "airballoon"
+    )
     for f in foes:
         if not f.get("active") or f.get("fainted"):
             continue
@@ -216,6 +257,8 @@ def _locked(
     charging = st.get("charging")
     if charging:
         return (charging,), False
+    if st.get("rampage") and st.get("last_move") in mon.moves:
+        return (st["last_move"],), False  # Outrage and the like (issue 3)
     encore = st.get("encore")
     if encore and encore in mon.moves:
         return (encore,), True
@@ -567,7 +610,8 @@ def check(log: str, dex: Dex, sheets: Mapping | None = None) -> Counter:
     for t in turns(log, dex):
         if t.role not in sheets:
             continue
-        opts = options(t.ours, t.theirs, sheets[t.role], dex, brought.get(t.role))
+        foe = sheets.get("p2" if t.role == "p1" else "p1")
+        opts = options(t.ours, t.theirs, sheets[t.role], dex, brought.get(t.role), foe)
         for idx, act in t.taken.items():
             if isinstance(act, str):
                 counts[act] += 1

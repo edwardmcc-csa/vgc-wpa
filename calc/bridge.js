@@ -142,12 +142,14 @@ function field(f) {
     isDarkAura: !!f.darkaura,
     isGravity: !!f.gravity,
     defenderSide: {
+      isTailwind: !!f.tailwind_target, // Electro Ball, Gyro Ball (issue 3)
       isReflect: !!f.reflect,
       isLightScreen: !!f.lightscreen,
       isAuroraVeil: !!f.auroraveil,
       isFriendGuard: !!f.friendguard,
     },
     attackerSide: {
+      isTailwind: !!f.tailwind_user,
       isHelpingHand: !!f.helpinghand,
       isBattery: !!f.battery,
       isPowerSpot: !!f.powerspot,
@@ -181,6 +183,7 @@ const FIXED = {
   nightshade: () => 50,
   finalgambit: a => a.curHP(),
 };
+const MULTI_ACCURACY = new Set(['tripleaxel', 'triplekick', 'populationbomb']);
 const RETURNED = new Set(['counter', 'mirrorcoat', 'metalburst', 'comeuppance', 'bide', 'beatup']);
 
 function immune(move, attacker, defender) {
@@ -234,6 +237,8 @@ function answer(req) {
   // Week 20: M-D's calculator reads Flash Fire's boost from the field, the
   // release from the attacker (`ability_on`); both are given
   if (attacker.abilityOn && attacker.hasAbility('Flash Fire')) f.attackerSide.isFireBoost = true;
+  // issue 3: in Champions it stays when Heatran Mega Evolves and loses the ability
+  if (req.field && req.field.fireboost) f.attackerSide.isFireBoost = true;
   let result = calculate(gen, attacker, defender, move, f);
   // Week 20: Payback's power comes from the engine, by the turn's real order
   // (`Resolver._turn_order`); the calculator doubles a power it is given when
@@ -255,6 +260,8 @@ function answer(req) {
     rolls: totals(result.damage).map(after),
     hits: several ? result.damage.length : 1,
     first_hit: several ? result.damage[0].map(after) : undefined,
+    // each hit by itself, for a move whose every hit can miss (issue 3)
+    each: several && MULTI_ACCURACY.has(moveId) ? result.damage.map(h => h.map(after)) : undefined,
     max_hp: defender.maxHP(),
     cur_hp: defender.curHP(),
     species: [attacker.name, defender.name],
