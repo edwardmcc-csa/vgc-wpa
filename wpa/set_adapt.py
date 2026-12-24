@@ -38,21 +38,33 @@ PLANS: list[Plan] = [
 LEAD = np.array([[float(i in p[0]) for i in range(6)] for p in PLANS])
 FOUR = np.array([[float(i in (*p[0], *p[1])) for i in range(6)] for p in PLANS])
 SMOOTH = 20.0  # made-up sheets that hold a rare species' rates to the usual ones
-FEATURES = (
+# which four come, and then which two of those lead
+OF_FOUR = (
+    "came_rate",
+    "place_1",
+    "place_2",
+    "place_3",
+    "four_edge",
+    "came_again_won",
+    "came_again_lost",
+    "against_their_four",
+)
+OF_LEAD = (
     "lead_rate",
-    "back_rate",
+    "lead_came_rate",
     "first_two",
     "lead_edge",
-    "four_edge",
     "same_lead_won",
     "same_lead_lost",
     "led_again_won",
     "led_again_lost",
-    "came_again_won",
-    "came_again_lost",
     "against_their_leads",
-    "against_their_four",
 )
+FEATURES = (*OF_FOUR, *OF_LEAD)
+_FOURS = sorted({tuple(sorted((*lead, *back))) for lead, back in PLANS})
+# each plan's four, and which plans share it
+GROUP = np.array([_FOURS.index(tuple(sorted((*x, *y)))) for x, y in PLANS])
+SAME = (GROUP[:, None] == np.arange(len(_FOURS))[None, :]).astype(float)
 VALUE = ("lead_edge", "four_edge")
 DEFAULT = Path("reports/set_adapt_regmd.json")
 
@@ -130,7 +142,10 @@ def _features(m: Model, x: Example) -> np.ndarray:
     everyone = np.ones((1, 6))
     out: dict[str, np.ndarray] = {k: np.zeros(len(PLANS)) for k in FEATURES}
     out["lead_rate"] = LEAD @ lead
-    out["back_rate"] = (FOUR - LEAD) @ came
+    out["lead_came_rate"] = LEAD @ came
+    out["came_rate"] = FOUR @ came
+    for k in range(3):  # people put their usual ones first on the sheet
+        out[f"place_{k + 1}"] = FOUR[:, k]
     out["first_two"] = LEAD[:, :2].sum(axis=1)
     out["lead_edge"] = _lead_edges(x.edge, LEAD, everyone)[:, 0]
     out["four_edge"] = _four_edges(x.edge, FOUR, everyone)[:, 0]
@@ -157,11 +172,23 @@ def _fits(x: Example) -> np.ndarray:
     return lead & (FOUR @ _mask(x.seen) == len(x.seen))
 
 
+def _two_steps(X: np.ndarray, w: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """For each preview (rows of 90 plans x features): each plan's chance, and
+    its chance of these leads once the four are chosen."""
+    n = len(OF_FOUR)
+    lead = X[..., n:] @ w[n:]
+    lead = np.exp(lead - lead.max(axis=-1, keepdims=True))
+    within = lead / ((lead @ SAME)[..., GROUP])
+    four = X[..., :n] @ w[:n]
+    four = np.exp(four - four.max(axis=-1, keepdims=True))
+    # the same number for all six plans of a four, so a sixth of the sum
+    return 6 * four * within / four.sum(axis=-1, keepdims=True), within
+
+
 def chances(m: Model, x: Example) -> np.ndarray:
     """The chance of each of `PLANS` for this player."""
-    z = _features(m, x) @ np.array([m.weights.get(k, 0.0) for k in FEATURES])
-    z = np.exp(z - z.max())
-    return z / z.sum()
+    w = np.array([m.weights.get(k, 0.0) for k in FEATURES])
+    return _two_steps(_features(m, x), w)[0]
 
 
 def leads(p: np.ndarray) -> dict[frozenset[int], float]:
@@ -211,14 +238,19 @@ def fit(
     X = X * keep
     ok = np.stack([_fits(x) for x in data])
 
+    n = len(OF_FOUR)
+
     def loss(w: np.ndarray) -> tuple[float, np.ndarray]:
-        z = X @ w
-        z = z - z.max(axis=1, keepdims=True)
-        e = np.exp(z)
-        total, there = e.sum(axis=1), (e * ok).sum(axis=1) + 1e-300
-        value = float(-(np.log(there) - np.log(total)).sum() + ridge / 2 * w @ w)
-        pull = e / total[:, None] - e * ok / there[:, None]
-        return value, np.einsum("np,npf->f", pull, X) + ridge * w
+        p, within = _two_steps(X, w)
+        there = (p * ok).sum(axis=1) + 1e-300
+        value = float(-np.log(there).sum() + ridge / 2 * w @ w)
+        held = p * ok / there[:, None]  # each plan's chance given what was seen
+        grad = np.empty(len(w))
+        grad[:n] = np.einsum("np,npf->f", p - held, X[..., :n])
+        # the leads against the usual ones of the same four
+        mean = np.einsum("np,npf,pg->ngf", within, X[..., n:], SAME)[:, GROUP]
+        grad[n:] = np.einsum("np,npf->f", held, mean - X[..., n:])
+        return value, grad + ridge * w
 
     got = minimize(loss, np.zeros(len(FEATURES)), jac=True, method="L-BFGS-B")
     m.weights = {k: float(v) for k, v, u in zip(FEATURES, got.x, keep) if u}

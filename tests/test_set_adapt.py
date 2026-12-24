@@ -204,3 +204,29 @@ def test_a_saved_model_gives_the_same_chances_and_holds_no_names(tmp_path):
         chances(load(tmp_path / "m.json"), example()), chances(m, example())
     )
     assert "set1" not in json.dumps(json.loads((tmp_path / "m.json").read_text()))
+
+
+def test_the_fit_climbs_the_right_way():
+    """The slope the fit uses, against small steps of the same loss."""
+    from scipy.optimize import check_grad
+
+    from wpa import set_adapt as A
+
+    seen = {}
+
+    def keep(fun, x0, jac, method):
+        seen["f"] = fun
+        seen["n"] = len(x0)
+        raise StopIteration
+
+    import scipy.optimize
+
+    real, scipy.optimize.minimize = scipy.optimize.minimize, keep
+    try:
+        with pytest.raises(StopIteration):
+            A.fit([*repeaters(20), example((0, 1), (0, 1, 2))])
+    finally:
+        scipy.optimize.minimize = real
+    f = seen["f"]
+    at = np.random.default_rng(3).normal(size=seen["n"]) / 3
+    assert check_grad(lambda w: f(w)[0], lambda w: f(w)[1], at) < 1e-3
