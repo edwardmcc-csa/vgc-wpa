@@ -10,12 +10,13 @@ import pytest
 
 from wpa import exercises as E
 from wpa import replay as RP
+from wpa.durations import built
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURE = ROOT / "tests/fixtures/md_games/gen9championsvgc2026regmdbo3-2723356241.json"
 pytestmark = pytest.mark.skipif(
-    not (ROOT / "pokemon-showdown/data/moves.ts").exists(),
-    reason="needs the simulator's data",
+    not built("regmd", ROOT / "pokemon-showdown"),
+    reason="needs the simulator's data for the current rules",
 )
 GAME = FIXTURE.stem
 DID = "Alcremie Entrainment → Regigigas (ally); Regigigas Drain Punch → Kingambit"
