@@ -230,3 +230,16 @@ def test_the_fit_climbs_the_right_way():
     f = seen["f"]
     at = np.random.default_rng(3).normal(size=seen["n"]) / 3
     assert check_grad(lambda w: f(w)[0], lambda w: f(w)[1], at) < 1e-3
+
+
+def test_only_training_games_are_learned_from_when_the_splits_are_given(tmp_path):
+    from wpa.set_adapt import read
+
+    logs = {f"g-{k}": [100 + k, f"log {k}"] for k in range(4)}
+    (tmp_path / "logs_x.json").write_text(json.dumps(logs), encoding="utf-8")
+    line = json.dumps({"id": "g-4", "uploadtime": 1, "log": "log 4"})
+    (tmp_path / "logs_x.jsonl").write_text(line + "\n", encoding="utf-8")
+    splits = {"games": {"g-0": "train", "g-1": "test", "g-2": "val", "g-4": "train"}}
+    (tmp_path / "splits.json").write_text(json.dumps(splits), encoding="utf-8")
+    assert len(read(tmp_path)) == 5
+    assert [t for t, _ in read(tmp_path, tmp_path / "splits.json")] == ["g-0", "g-4"]

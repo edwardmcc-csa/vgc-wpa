@@ -5,7 +5,7 @@ who won. This module learns from real sets how people change their four after a
 win and after a loss, says what this opponent will probably lead and bring next,
 and ranks your own ninety ways to bring four and lead two against that.
 
-    python -m wpa.set_adapt build --logs FOLDER
+    python -m wpa.set_adapt build --logs FOLDER --splits SPLITS.json
     python -m wpa.set_adapt next GAME1.json [GAME2.json] --player NAME
     python -m wpa.set_adapt check --logs OTHER_FOLDER
 
@@ -471,12 +471,9 @@ def picks_score(m: Model, data: Sequence[Example]) -> list[tuple[str, float, boo
 
 
 def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
-    from collections import Counter
-
     from wpa import replay as R
     from wpa.damage import Calc, for_format
     from wpa.durations import FORMAT_MODS, showdown_for
-    from wpa.new_games import _records
     from wpa.spreads import UsageStore
     from wpa.team_sheets import load_dex
 
@@ -485,6 +482,7 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
     p.add_argument("games", nargs="*", help="next: the set's games so far, saved")
     p.add_argument("--player", default="", help="next: your Showdown name")
     p.add_argument("--logs", type=Path)
+    p.add_argument("--splits", type=Path, help="learn from its training games only")
     p.add_argument("--model", type=Path, default=DEFAULT)
     p.add_argument("--format", default="regmd")
     p.add_argument("--usage", type=Path, default=Path("usage_stats"))
@@ -506,9 +504,7 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
         return
     if a.logs is None or not a.logs.is_dir():
         p.error(f"{a.what} needs --logs with a folder of games")
-    data = examples(
-        ((r["id"], r["log"]) for r in read(a.logs, _records(a.logs, Counter()))), edges
-    )
+    data = examples(read(a.logs, a.splits), edges)
     if a.what == "build":
         m = fit(data)
         save(m, a.model)
@@ -517,12 +513,22 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
     print(report(load(a.model), data))
 
 
-def read(folder: Path, lines: Iterable[dict]) -> Iterable[dict]:  # pragma: no cover
-    """The games in a folder's `logs_*.jsonl` and `logs_*.json`."""
-    yield from lines
+def read(folder: Path, splits: Path | None = None) -> list[tuple[str, str]]:
+    """The games (tag, log) in a folder's `logs_*.jsonl` and `logs_*.json`. With
+    `splits` (the split file) only its training games: the test split stays
+    closed."""
+    from collections import Counter
+
+    from wpa.new_games import _records
+
+    out = {r["id"]: r["log"] for r in _records(folder, Counter())}
     for path in sorted(folder.glob("logs_*.json")):
         for tag, (_when, log) in json.loads(path.read_text("utf-8")).items():
-            yield {"id": tag, "log": log}
+            out[tag] = log
+    if splits is not None:
+        where = json.loads(splits.read_text(encoding="utf-8"))["games"]
+        out = {t: log for t, log in out.items() if where.get(t) == "train"}
+    return sorted(out.items())
 
 
 def next_game(
