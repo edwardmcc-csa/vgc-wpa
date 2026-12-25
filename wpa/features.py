@@ -806,11 +806,14 @@ def _usable_moves(
     from wpa.decisions import CHOICE_ITEMS
 
     locked = st.get("last_move") or ""
+    used = st.get("pp_used") or {}
     if locked == "struggle":  # still held to the move that is disabled (issue 3)
         locked = st.get("disabled") or ""
+        if not locked and dex is not None:  # or to the one that ran out (issue 82)
+            gone = (m for m in mon.moves if no_pp_left(m, used, dex.moves))
+            locked = next(gone, "")
     if st.get("item") in CHOICE_ITEMS and locked in mon.moves:
         return (locked,)
-    used = st.get("pp_used") or {}
     if dex is None or not used:
         return mon.moves
     left = tuple(m for m in mon.moves if not no_pp_left(m, used, dex.moves))

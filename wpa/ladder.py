@@ -417,6 +417,12 @@ def parser() -> argparse.ArgumentParser:
         "Task 5; fitted with `python -m wpa.ranker fit`)",
     )
     p.add_argument(
+        "--duels",
+        action="store_true",
+        help="with one Pokemon left on each side, the win chance counted turn by "
+        "turn to the end (issue 82)",
+    )
+    p.add_argument(
         "--freeze",
         type=Path,
         default=None,
@@ -557,6 +563,8 @@ async def _run(a) -> None:  # pragma: no cover - plays on a server
         tools = M.with_cores(tools, a.cores)
     if a.ranker:  # the ranker's order (Week 20, Task 5)
         tools = M.with_ranker(tools, a.format)
+    if a.duels:  # the last two counted (issue 82)
+        tools = M.with_duels(tools)
 
     def new_bot():
         """The bot, logged in afresh (at the start, and after a dropped

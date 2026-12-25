@@ -1413,6 +1413,9 @@ class Tools:
     # Week 20, Task 5: the bot's search goes the plays in this ranker's order
     # (`wpa.ranker`); None: the search's own order
     ranker: Any = None
+    # issue 82: with one Pokemon left on each side, the boards after a turn
+    # counted to the end (`wpa.duel`), at most so many opened; 0: the win model
+    duels: int = 0
 
     def for_format(self, fmt: str) -> Tools:
         """These tools with `fmt`'s own models where it has them (DEFINITIONS
