@@ -1413,6 +1413,9 @@ class Tools:
     # Week 20, Task 5: the bot's search goes the plays in this ranker's order
     # (`wpa.ranker`); None: the search's own order
     ranker: Any = None
+    # issue 90: boards less likely than this left out while a pair of plays is
+    # worked out (live advice only); 0: none (the DEFINITIONS)
+    rare: float = 0.0
 
     def for_format(self, fmt: str) -> Tools:
         """These tools with `fmt`'s own models where it has them (DEFINITIONS

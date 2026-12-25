@@ -417,6 +417,13 @@ def parser() -> argparse.ArgumentParser:
         "Task 5; fitted with `python -m wpa.ranker fit`)",
     )
     p.add_argument(
+        "--skip-rare",
+        action="store_true",
+        help="boards less likely than 1 in 100,000 are left out while a turn is "
+        "worked out: turns with several spread moves go two to four times faster "
+        "(issue 90)",
+    )
+    p.add_argument(
         "--freeze",
         type=Path,
         default=None,
@@ -557,6 +564,8 @@ async def _run(a) -> None:  # pragma: no cover - plays on a server
         tools = M.with_cores(tools, a.cores)
     if a.ranker:  # the ranker's order (Week 20, Task 5)
         tools = M.with_ranker(tools, a.format)
+    if a.skip_rare:  # next to impossible boards (issue 90)
+        tools = M.without_rare(tools)
 
     def new_bot():
         """The bot, logged in afresh (at the start, and after a dropped
