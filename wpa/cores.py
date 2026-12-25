@@ -50,6 +50,7 @@ class Turn:
     sets: Mapping | None = None
     at: str = "turn"
     beliefs: Sequence | None = None  # their whole sets (issue 81)
+    rare: float = 0.0  # boards less likely than this left out (issue 90)
 
 
 class _Fixed:
@@ -62,11 +63,12 @@ class _Fixed:
         return self.sets
 
 
-def default_tools():  # pragma: no cover - loads the models
-    """Each worker's tools: the engine's, as the runs and the ladder load them."""
+def default_tools(models=None):
+    """Each worker's tools: the engine's, as the runs and the ladder load them
+    (`models`: from this folder)."""
     from wpa import matches as M
 
-    return M._tools()
+    return M._tools(models)
 
 
 @dataclass
@@ -84,7 +86,8 @@ def build_turn(tools, turn: Turn) -> Built:
     from wpa import advise as AD
 
     own = AD._own(tools, turn.fmt, turn.log)
-    own = replace(own, hidden=None if turn.sets is None else _Fixed(turn.sets))
+    hidden = None if turn.sets is None else _Fixed(turn.sets)
+    own = replace(own, hidden=hidden, rare=turn.rare)
     if turn.beliefs is not None:
         from wpa.whole_sets import FixedSets
 

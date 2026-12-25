@@ -48,6 +48,8 @@ OPPONENTS = {
     "nocuts": "the same engine without the shortcuts",
     # Week 18, Task 5: the same strength on both sides, so the team is what differs
     "engine": "the engine itself",
+    # Issue 56: the bot as it is, with other switches and models (`--theirs`)
+    "twin": "the same bot with its own switches",
     # Week 18: the same engine with last week's choice model and strength
     "before": "the engine with the earlier choice model and strength",
     # Week 20 (the PO, 12 Dec): Perish Trap as SilverGale24 played it
@@ -80,6 +82,7 @@ VS_CODE = {
     "balance": 14,
     "offense": 15,
     "setup": 16,
+    "twin": 17,
 }
 
 
@@ -298,7 +301,9 @@ def summary(rows: Sequence[Mapping]) -> str:
         by.setdefault(r["vs"], []).append(r)
     out = []
     for vs, rs in by.items():
-        left_out = [r for r in rs if r.get("inactive") == "opponent"]
+        # a twin that runs out of time has lost: it is the bot too (issue 56)
+        twin = vs.startswith("twin")
+        left_out = [r for r in rs if r.get("inactive") == "opponent" and not twin]
         counted = [r for r in rs if r not in left_out and not r.get("crashed")]
         wins = sum(1 for r in counted if r.get("won"))
         lo, hi = wilson(wins, len(counted))
@@ -477,14 +482,34 @@ def _server(port: int):  # pragma: no cover
     )
 
 
-def _tools():  # pragma: no cover - loads the models
-    from wpa import attribution as A
+def engine_options(models=None) -> argparse.Namespace:
+    """What the bot's engine is loaded with. `models`: a folder of models as the
+    training writes it (docs/RETRAIN-REGMD.md) in place of today's."""
     from wpa import replay as RP
 
     ns = argparse.Namespace(
         dex_tables=None, moves_dir=None, models=None, hidden=True, public_models=None
     )
-    return A._tools(RP._options(ns))
+    o = RP._options(ns)
+    if models:
+        folder = Path(models)
+        o.models, o.public_models = folder / "win", folder / "hidden"
+        for name in ("bring", "policy", "leads", "replace"):
+            setattr(o, name, folder / f"{name}.json")
+    return o
+
+
+def check_models(folder) -> None:
+    """Stops with a plain message when `folder` holds no trained models."""
+    folder = Path(folder)
+    if not (folder / "win").is_dir() or not (folder / "policy.json").exists():
+        raise SystemExit(f"There are no trained models in {folder}.")
+
+
+def _tools(models=None):  # pragma: no cover - loads the models
+    from wpa import attribution as A
+
+    return A._tools(engine_options(models))
 
 
 def with_models(tools, fmt: str, folder) -> object:
@@ -507,14 +532,15 @@ def with_models(tools, fmt: str, folder) -> object:
     return old
 
 
-def with_cores(tools, n: int):  # pragma: no cover - starts the workers
+def with_cores(tools, n: int, models=None):  # pragma: no cover - starts the workers
     """`tools` with `n` worker processes for a turn's pairs (Week 19, Task 9),
-    once they have loaded the engine."""
+    once they have loaded the engine, with the models of the folder `models`."""
     import dataclasses
+    from functools import partial
 
-    from wpa.cores import Cores
+    from wpa.cores import Cores, default_tools
 
-    cores = Cores(n)
+    cores = Cores(n, partial(default_tools, models))
     print(f"Started {cores.warm()} workers for the bot's pairs")
     return dataclasses.replace(tools, cores=cores)
 
@@ -559,6 +585,35 @@ def without_rare(tools):
     return dataclasses.replace(tools, rare=RARE)
 
 
+# what the bot and its twin can differ in (issue 56)
+TWIN = ("models", "whole_sets", "duels", "skip_rare")
+
+
+def twin_of(a) -> argparse.Namespace:
+    """The settings of the bot's twin (`--vs twin`): the bot's own, but for the
+    things under test (`TWIN`), which are on only when `--theirs` says so."""
+    theirs = str(getattr(a, "theirs", "") or "").split()
+    own, plain = parser().parse_args(theirs), parser().parse_args([])
+    for key, value in vars(own).items():
+        if key not in TWIN and value != getattr(plain, key):
+            raise SystemExit(
+                f"--theirs: --{key.replace('_', '-')} is the same for both sides"
+            )
+    return argparse.Namespace(**{**vars(a), **{k: getattr(own, k) for k in TWIN}})
+
+
+def _under_test(a) -> str:
+    """The part of a run's name that says what a side has on."""
+    name = f"-{Path(a.models).name}" if getattr(a, "models", None) else ""
+    if getattr(a, "whole_sets", None):
+        name += "-wholesets"
+    if getattr(a, "duels", False):
+        name += "-duels"
+    if getattr(a, "skip_rare", False):
+        name += "-skiprare"
+    return name
+
+
 def run_name(a) -> str:
     """A run's folder: the opponent, "-untimed" for the measuring run,
     "-team<N>" for a candidate's run (Week 18), "-ahead<N>" for the bot
@@ -567,7 +622,8 @@ def run_name(a) -> str:
     its search in the ranker's order (Week 20), "-wholesets" for the
     opponent's sets guessed whole (issue 81), "-duels" for one against one
     counted to the end (issue 82), "-skiprare" for boards that almost never
-    happen left out (issue 90)."""
+    happen left out (issue 90), "-<folder>" for its models (issue 56). Against
+    its twin: "-against" and what the twin has on, "-plain" for nothing."""
     name = a.vs + ("-untimed" if getattr(a, "untimed", False) else "")
     if getattr(a, "team", None):
         name += f"-team{a.team}"
@@ -591,12 +647,9 @@ def run_name(a) -> str:
         name += f"-cores{a.cores}"
     if getattr(a, "ranker", False):
         name += "-ranker"
-    if getattr(a, "whole_sets", None):
-        name += "-wholesets"
-    if getattr(a, "duels", False):
-        name += "-duels"
-    if getattr(a, "skip_rare", False):
-        name += "-skiprare"
+    name += _under_test(a)
+    if a.vs == "twin":
+        name += "-against" + (_under_test(twin_of(a)) or "-plain")
     if getattr(a, "opponent_is", ""):  # Week 21
         from wpa.team_sheets import to_id
 
@@ -667,9 +720,13 @@ async def _play_opponent(a, w: int, games, pool, done) -> None:  # pragma: no co
             continue
         packed = pool[theirs]["packed"]
         if player is None:
-            player = _opponent(
-                a.vs, packed, opp_name, a.port, w, getattr(a, "before", "")
-            )
+            if a.vs == "twin":  # issue 56
+                b = twin_of(a)
+                player = engine_bot(b, side_tools(b), packed, opp_name)
+            else:
+                player = _opponent(
+                    a.vs, packed, opp_name, a.port, w, getattr(a, "before", "")
+                )
             # poke_env logs in on its own loop: its event is read, not awaited
             while not player.ps_client.logged_in.is_set():
                 await asyncio.sleep(0.2)
@@ -688,19 +745,12 @@ async def _play_opponent(a, w: int, games, pool, done) -> None:  # pragma: no co
             got.clear()
 
 
-async def _play_bot(
-    a, w: int, games, pool, done, out: Path
-) -> None:  # pragma: no cover
-    import asyncio
-
-    from poke_env.ps_client import AccountConfiguration
-
-    from wpa.bot import EngineBot
-
-    bot_name, opp_name = _names(a.run, w)
-    tools = _tools()
+def side_tools(a):  # pragma: no cover - loads the models
+    """The engine of the bot's side of a run, with what the run asks for."""
+    models = getattr(a, "models", None)
+    tools = _tools(models)
     if getattr(a, "cores", 0):  # the pairs on several cores (Week 19, Task 9)
-        tools = with_cores(tools, a.cores)
+        tools = with_cores(tools, a.cores, models)
     if getattr(a, "ranker", False):  # the ranker's order (Week 20, Task 5)
         tools = with_ranker(tools, a.format)
     if getattr(a, "whole_sets", None):  # the opponent's sets, whole (issue 81)
@@ -711,6 +761,44 @@ async def _play_bot(
         tools = with_duels(tools)
     if getattr(a, "skip_rare", False):  # next to impossible boards (issue 90)
         tools = without_rare(tools)
+    return tools
+
+
+def engine_bot(a, tools, packed: str, name: str):  # pragma: no cover
+    """The bot of a run, or its twin: the engine with the run's settings."""
+    from poke_env.ps_client import AccountConfiguration
+
+    from wpa.bot import EngineBot
+
+    return EngineBot(
+        tools,
+        packed,
+        FMT,
+        account_configuration=AccountConfiguration(name, None),
+        server_configuration=_server(a.port),
+        start_timer_on_battle_start=not a.untimed,
+        timed=not a.untimed,
+        shortcuts=not a.no_shortcuts,
+        value_last=a.value_last,
+        ahead=getattr(a, "ahead", 0),
+        mega_four=getattr(a, "mega_four", False),
+        mix_leads=getattr(a, "mix_leads", False),
+        lead_turns=getattr(a, "lead_turns", False),
+        two_turns=getattr(a, "two_turns", False),
+        fixed_preview=getattr(a, "fixed_preview", None),
+        answers=not getattr(a, "no_answers", False),
+        bring_for=getattr(a, "bring_for", False),
+        log_level=40,
+    )
+
+
+async def _play_bot(
+    a, w: int, games, pool, done, out: Path
+) -> None:  # pragma: no cover
+    import asyncio
+
+    bot_name, opp_name = _names(a.run, w)
+    tools = side_tools(a)
     if getattr(a, "book", None):  # Week 21: the book, the sparring taken for a player
         from dataclasses import replace
 
@@ -734,26 +822,7 @@ async def _play_bot(
             continue
         packed = pool[mine]["packed"]
         if bot is None:
-            bot = EngineBot(
-                tools,
-                packed,
-                FMT,
-                account_configuration=AccountConfiguration(bot_name, None),
-                server_configuration=_server(a.port),
-                start_timer_on_battle_start=not a.untimed,
-                timed=not a.untimed,
-                shortcuts=not a.no_shortcuts,
-                value_last=a.value_last,
-                ahead=getattr(a, "ahead", 0),
-                mega_four=getattr(a, "mega_four", False),
-                mix_leads=getattr(a, "mix_leads", False),
-                lead_turns=getattr(a, "lead_turns", False),
-                two_turns=getattr(a, "two_turns", False),
-                fixed_preview=getattr(a, "fixed_preview", None),
-                answers=not getattr(a, "no_answers", False),
-                bring_for=getattr(a, "bring_for", False),
-                log_level=40,
-            )
+            bot = engine_bot(a, tools, packed, bot_name)
         else:
             bot.set_team(packed)
         before, start, crashed = set(bot.battles), time.time(), ""
@@ -927,6 +996,21 @@ def parser() -> argparse.ArgumentParser:
         "(issue 90)",
     )
     p.add_argument(
+        "--models",
+        default=None,
+        metavar="FOLDER",
+        help="the bot's models from this folder, as the training writes it, in "
+        "place of today's (issue 56: models_md2)",
+    )
+    p.add_argument(
+        "--theirs",
+        default="",
+        metavar="SWITCHES",
+        help="with --vs twin: what the bot's twin has on, written with an equals "
+        'sign: --theirs="--whole-sets --duels"; also --models FOLDER and '
+        "--skip-rare (all else is as the bot has it)",
+    )
+    p.add_argument(
         "--value-last",
         action="store_true",
         help="the bot values rare plays last too (off since 22 Nov)",
@@ -1048,6 +1132,9 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
             f"--out-dir {out / 'check'}"
         )
         return
+    for side in (a, twin_of(a)):
+        if side.models:
+            check_models(side.models)
     if a.side:  # one worker's side
         _worker(a, a.worker, a.side)
         return
