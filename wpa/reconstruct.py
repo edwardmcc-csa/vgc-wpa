@@ -5,13 +5,47 @@ import json
 import re
 from copy import deepcopy
 from difflib import SequenceMatcher
+from functools import lru_cache
 from pathlib import Path
 
+from wpa.announcements import read
 from wpa.battle_events import MON, project_capture
 from wpa.hud import detect
 from wpa.ocr_score import score
 
-MOVE = re.compile(r"(.+?) used ([^!|]+)(!?)$", re.I)
+MOVE = re.compile(r"(.+?) us[a-z]d ([^!|]+)(!?)$", re.I)
+
+
+def nearest(text, names, alike=0.8, clear=0.08):
+    """The known name this is a misreading of, or None when none is clearly
+    closest."""
+    if text in names:
+        return text
+    if len(text) < 4:
+        return None
+    close = sorted(
+        (
+            (SequenceMatcher(None, text.casefold(), n.casefold()).ratio(), n)
+            for n in names
+        ),
+        reverse=True,
+    )
+    if not close or close[0][0] < alike:
+        return None
+    return None if len(close) > 1 and close[0][0] - close[1][0] < clear else close[0][1]
+
+
+@lru_cache(maxsize=1)
+def known_moves():
+    """Every move's id."""
+    path = Path(__file__).resolve().parent.parent / "data" / "moves.json"
+    return frozenset(json.loads(path.read_text(encoding="utf-8")))
+
+
+@lru_cache(maxsize=4096)
+def move_id(text):
+    """The id of the move this is, or is clearly a misreading of; else ""."""
+    return nearest(re.sub(r"[^a-z0-9]", "", text.lower()), known_moves()) or ""
 
 
 def timestamp(event):
@@ -42,6 +76,7 @@ def observations(raw, notes):
         text = data.get("text", "").split("|")[0].strip()
         actor = data.get("actor_text", "")
         match = MOVE.fullmatch(text)
+        said = read(text) if e["kind"] == "unknown" and not match else None
         if e["kind"] != "unknown":
             row["data"] = deepcopy(data)
         elif match:
@@ -67,11 +102,16 @@ def observations(raw, notes):
         elif text.endswith(" fainted!"):
             actor = text.removesuffix(" fainted!")
             row.update(kind="faint", data={"actor_text": actor})
-        elif text == "It started to rain!":
-            row.update(kind="field", data={"key": "weather", "value": "rain"})
+        elif said:
+            actor = said.actor
+            row.update(kind=said.kind, data={**said.data, "actor_text": actor})
+            if said.kind == "switch":
+                row["data"]["position"] = None
         else:
             continue
-        row["actor"] = row["actor"] or aliases.get(actor)
+        row["actor"] = row["actor"] or aliases.get(nearest(actor, aliases))
+        if row["kind"] == "move" and not row.get("partial"):
+            row["data"]["move_id"] = move_id(row["data"]["move"])
         if row["kind"] == "move":
             row["data"]["move"] = names.get(
                 row["data"]["move"].casefold(), row["data"]["move"]
@@ -83,6 +123,16 @@ def observations(raw, notes):
                     row[key] = link[key]
             row["hud_link"] = True
         rows.append(row)
+    # a misread name is spelled as the same move is elsewhere in the record
+    spelled = {}
+    for row in rows:
+        if row["kind"] == "move" and row["data"].get("move_id"):
+            text = row["data"]["move"]
+            if re.sub(r"[^a-z0-9]", "", text.lower()) in known_moves():
+                spelled.setdefault(row["data"]["move_id"], text)
+    for row in rows:
+        if row["kind"] == "move" and row["data"].get("move_id") in spelled:
+            row["data"]["move"] = spelled[row["data"]["move_id"]]
     for i, note in enumerate(deepcopy(notes.get("hud", []))):
         rows.append({**note, "source": "hud", "refs": [f"hud-{i}"]})
     return sorted(rows, key=lambda r: r["ms"])
@@ -98,12 +148,20 @@ def repeated(a, b):
         for k in ("actor", "targets", "position", "target_positions")
     ):
         return False
+    x, y = a["data"], b["data"]
+    if a["kind"] in ("field", "status", "cant", "switch", "leave"):
+        same = {k: v for k, v in x.items() if k != "actor_text"} == {
+            k: v for k, v in y.items() if k != "actor_text"
+        }
+        one, two = (str(d.get("actor_text", "")) for d in (x, y))
+        return same and SequenceMatcher(None, one, two).ratio() >= 0.7
     if a["kind"] not in ("move", "faint"):
         return False
-    x, y = a["data"], b["data"]
     if x.get("phase") != y.get("phase"):
         return False
     left, right = x.get("actor_text", ""), y.get("actor_text", "")
+    if a["actor"] and a["actor"] == b["actor"]:
+        left = right  # both are known to be the same Pokemon
     if left != right and all(
         re.fullmatch(r"The opposing [A-Za-z]{3,}", v) for v in (left, right)
     ):
@@ -127,6 +185,8 @@ def repeated(a, b):
         return False
     if a["kind"] == "faint":
         return True
+    if x.get("move_id") and y.get("move_id"):
+        return x["move_id"] == y["move_id"]
     return SequenceMatcher(None, x["move"].lower(), y["move"].lower()).ratio() >= 0.78
 
 
@@ -166,12 +226,69 @@ def group(rows, windows):
             continue
         row["variants"] = [row["data"]]
         groups.append(row)
-        if row["kind"] not in ("hp", "status"):
+        if row["kind"] != "hp" and (row["kind"] != "status" or row["source"] == "ocr"):
             previous = row
     for row in groups:
         if row["kind"] == "move":
             row["partial"] = row["data"]["partial"]
     return groups
+
+
+def free_place(row, active, left):
+    """Where a Pokemon came in, when the screen doesn't show it: the one place of
+    its side whose Pokemon is known to have left. Otherwise None."""
+    actor = row.get("actor")
+    if not actor:
+        return None
+    open_ = [p for p in sorted(left) if p[:2] == actor[:2] and p not in active]
+    return open_[0] if len(open_) == 1 and actor not in active.values() else None
+
+
+def begins(row, events, first):
+    """The turn an announced effect counts from, and whether that may be one too
+    early: a Pokemon sent in after the turn's end starts it for the next one."""
+    if not row["turn"]:
+        # before the first turn (an ability at the start of the game)
+        return (1, 0) if first and row["ms"] < first[1] and first[0] == 1 else (0, 0)
+    same = [r for r in events if r["turn"] == row["turn"]]
+    before = [r for r in same if r["ms"] < row["ms"]]
+    after = [r for r in same if r["ms"] > row["ms"]]
+    moved = any(r["kind"] == "move" for r in before)
+    came = next((r for r in reversed(before) if r["kind"] in ("switch", "move")), None)
+    late = moved and came is not None and came["kind"] == "switch"
+    if late and not any(r["kind"] == "move" for r in after):
+        fell = any(r["kind"] == "faint" for r in before)
+        return (row["turn"] + 1, 0) if fell else (row["turn"], 1)
+    return row["turn"], 0
+
+
+def link_actions(events):
+    """What became of each chosen move: "executed", why it wasn't, or "not seen"."""
+    for row in events:
+        if row["kind"] != "move" or row["data"].get("phase") != "selected":
+            continue
+        later = [
+            r
+            for r in events
+            if r["turn"] == row["turn"] and r.get("actor") == row.get("actor")
+        ]
+        done = [
+            r
+            for r in later
+            if r["kind"] == "move" and r["data"].get("phase") != "selected"
+        ]
+        stopped = [r["data"]["why"] for r in later if r["kind"] == "cant"]
+        if not row.get("actor") or not row["turn"]:
+            row["outcome"] = "not seen"
+        elif done:
+            same = done[0]["data"]["move"] == row["data"]["move"]
+            row["outcome"] = "executed" if same else "another move"
+        elif stopped:
+            row["outcome"] = stopped[0]
+        elif any(r["kind"] == "faint" for r in later):
+            row["outcome"] = "fainted first"
+        else:
+            row["outcome"] = "not seen"
 
 
 def reconstruct(record, notes, *, auto_hud=False):
@@ -202,6 +319,7 @@ def reconstruct(record, notes, *, auto_hud=False):
         rows.sort(key=lambda r: r["ms"])
     events = group(rows, windows)
     active, mons, field = {}, {}, {}
+    left: set[str] = set()  # places whose Pokemon is known to be gone
     prior_turn = 0
     for row in events:
         kind, d, t = row["kind"], row["data"], row["turn"]
@@ -209,6 +327,7 @@ def reconstruct(record, notes, *, auto_hud=False):
             raise ValueError("Inconsistent turn anchors")
         if t and prior_turn and t > prior_turn + 1:
             active, mons, field = {}, {}, {}
+            left = set()
         prior_turn = t or prior_turn
         actor = row.get("actor")
         if kind != "switch" and not actor:
@@ -226,16 +345,29 @@ def reconstruct(record, notes, *, auto_hud=False):
             for key, item in list(field.items()):
                 if item["expires"] is not None and t >= item["expires"]:
                     del field[key]
+                elif "until" in item:
+                    item["left"] = [max(0, x - t) for x in item["until"]]
         if kind == "switch":
             pos = d["position"]
+            if pos is None and row["source"] == "ocr":
+                pos = d["position"] = free_place(row, active, left)
+                if not pos:
+                    row["state"] = deepcopy(dict(active=active, mons=mons, field=field))
+                    row["needs_review"] = True
+                    continue
             if not actor or not re.fullmatch(r"p[12][ab]", pos) or actor[:2] != pos[:2]:
                 raise ValueError("Invalid switch slot")
             if actor in active.values() and active.get(pos) != actor:
                 raise ValueError("Duplicate active slot")
             active[pos] = actor
+            left.discard(pos)
         elif kind == "faint" and actor:
+            left.update(k for k, v in active.items() if v == actor)
             active = {k: v for k, v in active.items() if v != actor}
             mons.setdefault(actor, {}).update(hp=[0, 0], fainted=True)
+        elif kind == "leave" and actor:
+            left.update(k for k, v in active.items() if v == actor)
+            active = {k: v for k, v in active.items() if v != actor}
         elif kind == "hp" and actor:
             lo, hi = d["lower"], d["upper"]
             if not 0 <= lo <= hi <= 1:
@@ -243,6 +375,8 @@ def reconstruct(record, notes, *, auto_hud=False):
             mons.setdefault(actor, {})["hp"] = [lo, hi]
         elif kind == "status" and actor:
             mons.setdefault(actor, {})["status"] = d["status"]
+            if d["status"] is None:
+                del mons[actor]["status"]
         elif kind == "field":
             key = d["key"]
             duration = d.get("duration")
@@ -250,6 +384,13 @@ def reconstruct(record, notes, *, auto_hud=False):
                 raise ValueError("Invalid duration")
             if d.get("value") is None:
                 field.pop(key, None)
+            elif d.get("lasts"):
+                start, slack = begins(row, events, windows[0] if windows else None)
+                lo, hi = d["lasts"]
+                until = [start + lo, start + hi + slack]
+                field[key] = dict(value=d["value"], expires=until[1] if start else None)
+                if start:
+                    field[key].update(until=until, left=[x - max(t, 1) for x in until])
             else:
                 expires = (
                     t + duration + int(d.get("after_residual", False))
@@ -266,6 +407,7 @@ def reconstruct(record, notes, *, auto_hud=False):
             or row["source"] == "ocr"
             or (kind == "move" and (not actor or row.get("targets") is None))
         )
+    link_actions(events)
     turns = {t for t, _, _ in windows} | {r["turn"] for r in events}
     return dict(
         game_id=record["game_id"],
