@@ -880,6 +880,7 @@ class _Point:
     brought: dict
     idx: int  # the player's own state for the board
     hidden: bool
+    foes: Any = None  # the opponent's whole sets (issue 81, `wpa.whole_sets`)
 
 
 def _point(tag: str, log: str, fmt: str, tools, role: str, at: str) -> _Point:
@@ -891,6 +892,7 @@ def _point(tag: str, log: str, fmt: str, tools, role: str, at: str) -> _Point:
     from wpa import attribution as A
     from wpa import decisions as D
     from wpa import resolver as R
+    from wpa import whole_sets as WS
     from wpa.bring import brought_from_log
     from wpa.features import (
         _blank_contexts,
@@ -927,7 +929,7 @@ def _point(tag: str, log: str, fmt: str, tools, role: str, at: str) -> _Point:
     fld = R.field_from_timers(joined[kb], role)
     cols = columns(tools.groups)
     hidden = tools.hidden is not None
-    theirs = None
+    theirs = foes = None
     if not hidden:
         ctx_all = damage_contexts(
             tag, log, game, sheets, dex, tools.calc, tools.store, tools.bring
@@ -946,6 +948,14 @@ def _point(tag: str, log: str, fmt: str, tools, role: str, at: str) -> _Point:
         usage = tools.store.for_game(tag, log)
         sets = tools.hidden.for_game(tag, log)
         view, theirs = A.player_view(sheets, role, mine["opp_pokemon"], sets, dex)
+        beliefs = None
+        if at == "turn":
+            beliefs = WS.beliefs_for(tools, log, role, mine["turn"], dex)
+        if beliefs is not None:
+            from wpa.hidden import hidden_side
+
+            foes, view[other] = WS.foes(beliefs, view[other])
+            theirs = hidden_side(mine["opp_pokemon"], view[other])
         sides = {
             role: [dict(m) for m in mine["our_pokemon"]],
             other: [dict(m) for m in theirs],
@@ -1020,6 +1030,7 @@ def _point(tag: str, log: str, fmt: str, tools, role: str, at: str) -> _Point:
         brought,
         kb,
         hidden,
+        foes,
     )
 
 
@@ -1044,6 +1055,7 @@ def _turn_mixes(
     `lasts`."""
     from wpa import attribution as A
     from wpa import choices as C
+    from wpa import whole_sets as WS
     from wpa.policy_data import _timers_by_turn, turn_options
 
     other = "p2" if role == "p1" else "p1"
@@ -1066,7 +1078,8 @@ def _turn_mixes(
         from wpa.cores import Turn
 
         sets = tools.hidden.for_game(tag, log) if tools.hidden is not None else None
-        turn_ = Turn(tag, log, fmt, role, sets)
+        beliefs = WS.beliefs_for(tools, log, role, turn, dex)
+        turn_ = Turn(tag, log, fmt, role, sets, beliefs=beliefs)
         tv = cores.turn_values(pt.rv, pt.sides, pt.fld, pt.bw, turn_)
     else:
         tv = A.TurnValues(pt.rv, pt.sides, pt.fld, pt.bw)
@@ -1079,10 +1092,14 @@ def _turn_mixes(
                 if q == other
                 else replace(t, theirs=[dict(m) for m in pt.theirs])
             )
+        view, foes = pt.view, pt.foes if q == other else None
+        if foes is not None:  # issue 81: every play some set allows
+            mons, listed = WS.offered(t.ours, pt.view[other], foes)
+            t, view = replace(t, ours=mons), {**pt.view, other: listed}
         feats = turn_options(
             t,
             timers[q].get(turn),
-            pt.view,
+            view,
             pt.pol_spreads,
             dex,
             tools.moves[fmt],
@@ -1091,10 +1108,17 @@ def _turn_mixes(
             pt.odds,
             shortcuts=fired,
         )
+        each = {
+            i: (list(o), list(tools.policy.chances(X))) for i, (o, X) in feats.items()
+        }
+        for i, foe in enumerate(foes or ()):
+            if foe is not None and i in each:
+                stones = WS.stones_of(t.ours[i]["species"], dex)
+                each[i] = WS.shared_out(*each[i], foe, t.ours[i], dex.moves, stones)
         opts, chances = A.only_brought(
             *A.expand_pivots(
-                {i: o for i, (o, _X) in feats.items()},
-                {i: list(tools.policy.chances(X)) for i, (_o, X) in feats.items()},
+                {i: o for i, (o, _p) in each.items()},
+                {i: p for i, (_o, p) in each.items()},
             ),
             four[q],
         )
@@ -1193,6 +1217,12 @@ def advise(
         LAST_RULES if value_last else DEFAULT_LAST,
     )
     strength = getattr(tools, "main_strength", tools.strength)
+    duel = _duel(pt, tools, fmt, role, own_four, full, stop)
+    if duel is not None:  # one Pokemon left on each side: counted (issue 82)
+        from wpa.duel import turn_values
+
+        tv, ahead, second = turn_values(pt, duel), 0, 0.0
+        stop = after_count(stop)
     look = None
     if ahead:
         look = _look_ahead(tv, pt, tools, fmt, role, own_four, strength, ahead, stop)
@@ -1282,6 +1312,35 @@ def advise(
         return replace(adv, ahead=look is not None)
     choices, _ = A.trim(full[role], 1.0, tools.alternatives)  # the old way
     return _advice(tag, turn, role, pt, tv, choices, mine, replies, kept)
+
+
+def after_count(stop: Callable[[], bool] | None) -> Callable[[], bool] | None:
+    """The search's stop once the turn was counted (`wpa.duel`): every pair of
+    plays has its value, so nothing is left that takes time."""
+    return None if stop is None else _never
+
+
+def _duel(pt, tools, fmt, role, own_four, full, stop):
+    """Issue 82: with `Tools.duels` and one Pokemon left on each side, the boards
+    after this turn counted to the end (`wpa.duel.Duel`); None otherwise."""
+    most = getattr(tools, "duels", 0)
+    if not most:
+        return None
+    from wpa import attribution as A
+    from wpa import choices as C
+    from wpa.duel import counted
+
+    four = A.brought_four({r: pt.brought.get(r, set()) for r in ("p1", "p2")})
+    if own_four:
+        four[role] = set(own_four)
+    dex = tools.dexes[fmt]
+
+    def plays(sides, q):
+        o = "p2" if q == "p1" else "p1"
+        opts = C.options(sides[q], sides[o], pt.view[q], dex, four[q], pt.view[o])
+        return C.joint(opts)
+
+    return counted(pt, plays, four, full, most, stop)
 
 
 def _look_ahead(tv, pt, tools, fmt, role, own_four, strength, depth, stop):

@@ -9,6 +9,7 @@ the target standing give two different boards, never one averaged board.
 
 from __future__ import annotations
 
+import dataclasses
 from fractions import Fraction
 from pathlib import Path
 
@@ -521,6 +522,82 @@ def test_u_turn_brings_in_the_chosen_pokemon_after_its_hit(dex, moves, calc):
         assert o.sides["p1"][2]["active"] and not o.sides["p1"][0]["active"]
         assert o.sides["p2"][0]["hp_fraction"] < 1.0
     assert not any(o.partial for o in outs)
+
+
+def unseen(b):
+    """The board with p1's bench not seen yet: no hit points shown, as in a log
+    before a Pokemon's first time on the field."""
+    b["p1"][2]["hp_fraction"] = 0.0
+    return b
+
+
+@pytest.mark.parametrize("move", ["uturn", "partingshot", "flipturn", "voltswitch"])
+def test_a_switching_move_brings_in_a_pokemon_that_was_not_seen_yet(
+    move, dex, moves, calc
+):
+    """From the Registeel video, 24 Dec: Flip Turn on turn 1 left its user on the
+    field, as nobody on the bench had been out yet."""
+    b, sh, sp = with_bench()
+    go = Action(0, "move", move=move, target=("foe", 0), switch_to=2)
+    outs = run(
+        (go, QUIET["p1"][1]),
+        QUIET["p2"],
+        unseen(b),
+        sh,
+        sp,
+        dex=dex,
+        moves=moves,
+        calc=calc,
+    )
+    for o in outs:
+        assert o.sides["p1"][2]["active"] and not o.sides["p1"][0]["active"]
+        assert o.sides["p1"][2]["hp_fraction"] == 1.0
+    assert not any(o.partial for o in outs)
+
+
+def test_the_chosen_one_comes_in_and_not_the_one_seen_before(dex, moves, calc):
+    b, sh, sp = with_bench()
+    b["p1"].append(dict(mon("garchomp"), active=False))  # seen; not the choice
+    sheets = dict(sh, p1=(*sh["p1"], dataclasses.replace(sh["p1"][0], position=4)))
+    u = Action(0, "move", move="uturn", target=("foe", 0), switch_to=2)
+    outs = run(
+        (u, QUIET["p1"][1]),
+        QUIET["p2"],
+        unseen(b),
+        sheets,
+        {**sp, ("p1", 3): FULL},
+        dex=dex,
+        moves=moves,
+        calc=calc,
+    )
+    assert all(o.sides["p1"][2]["active"] for o in outs)
+    assert not any(o.sides["p1"][3]["active"] for o in outs)
+
+
+def test_shed_tail_works_with_nobody_seen_on_the_bench(dex, moves, calc):
+    b, sh, sp = with_bench()
+    s = Action(0, "move", move="shedtail", switch_to=2)
+    outs = run(
+        (s, QUIET["p1"][1]),
+        QUIET["p2"],
+        unseen(b),
+        sh,
+        sp,
+        dex=dex,
+        moves=moves,
+        calc=calc,
+    )
+    assert all(o.sides["p1"][2]["active"] and o.sides["p1"][2]["sub"] for o in outs)
+
+
+def test_nobody_comes_in_for_a_choice_that_fell_or_is_out(dex, moves, calc):
+    b, sh, sp = with_bench()
+    b["p1"][2].update(fainted=True, hp_fraction=0.0)
+    u = Action(0, "move", move="uturn", target=("foe", 0), switch_to=2)
+    outs = run(
+        (u, QUIET["p1"][1]), QUIET["p2"], b, sh, sp, dex=dex, moves=moves, calc=calc
+    )
+    assert all(o.sides["p1"][0]["active"] for o in outs)
 
 
 def test_no_switch_when_the_hit_did_not_land(dex, moves, calc):

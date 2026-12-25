@@ -212,3 +212,26 @@ def test_a_lead_transformed_by_imposter_uses_borrowed_moves_until_it_leaves():
 def test_a_confusion_self_hit_hides_the_choice():
     hurt = "|t:|2\n|-activate|p1a: Whim|confusion\n|-damage|p1a: Whim|80/100|[from] confusion"
     assert _turn2(hurt, "p1").taken[0] == "confused"
+
+
+def test_a_choice_item_still_holds_after_struggle():
+    """From the Registeel video, 24 Dec: Basculegion, held in Last Respects by its
+    Choice Scarf with no uses left, was given Wave Crash back after its first
+    Struggle."""
+    one = {"target": "normal", "category": "Physical"}
+    moves = {"lastrespects": {**one, "pp": 12}, "wavecrash": {**one, "pp": 12}}
+    dex = Dex(species={}, moves=moves, items={})
+    sheet = (SheetMon(1, "basculegion", "choicescarf", "", tuple(moves), ""),)
+    up = {"active": True, "fainted": False, "hp_fraction": 1.0}
+    me = {**up, "species": "basculegion", "item": "choicescarf", "moved": True}
+    me |= {"last_move": "struggle", "pp_used": {"lastrespects": 12}}
+    foe = [{**up, "species": "registeel"}]
+
+    def plays(st):
+        return {a.move for a in C.options([st], foe, sheet, dex, brought={0})[0]}
+
+    assert plays(me) == {"struggle"}
+    # its item gone, another move is free again
+    free = (SheetMon(1, "basculegion", "", "", tuple(moves), ""),)
+    got = C.options([{**me, "item": ""}], foe, free, dex, brought={0})[0]
+    assert {a.move for a in got} == {"wavecrash"}
