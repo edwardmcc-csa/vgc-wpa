@@ -378,6 +378,12 @@ class _Walker:
             key = ("weather", effect_id)
         elif attach in ("pseudoWeather", "terrain"):
             key = ("field", effect_id)
+            if attach == "terrain":
+                # one terrain at a time; Showdown prints no end line for the one
+                # that was there (issue 3)
+                for k, a in list(self.active.items()):
+                    if k != key and k[0] == "field" and a.effect.attach == "terrain":
+                        self.close(k, "replaced")
         elif attach == "slotCondition":
             key = ("slot", effect_id, target_key[:2])
         else:

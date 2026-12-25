@@ -2539,7 +2539,8 @@ Life Orb Kingambit, White Herb Sneasler; usual spreads).
 
 The models learnt M-D from 2 to 6 December (4,392 games). The replays since
 then are added beside that corpus, in `data_md2`, so nothing the bot loads
-changes. `build\w21\w21_tonight.cmd` runs these steps; by hand (about 45 minutes):
+changes. The training that follows is in `docs/RETRAIN-REGMD.md`.
+`build\w21\w21_tonight.cmd` runs these steps; by hand (about 45 minutes):
 ```
 python -m wpa.new_games --corpus battle_logs_md --new reports\md_fresh --out data_md2 --hold-from 2026-12-18
 python -m wpa.reparse --battle_logs_dir data_md2\battle_logs --out_dir data_md2\states --num_workers 6
@@ -2558,6 +2559,20 @@ python -m wpa.features --split-logs data_md2\logs --logs data_md2\battle_logs --
   the step stops if any game already split would move or is missing. Its last
   line must read `moved: 0`.
 - `splits.json` itself is only read.
+
+## 50. Issue 57: an answer to Regidrago behind the leads (a switch, off)
+
+`--bring-for` on `wpa.matches`: against a team with Regidrago, a four without
+a Pokemon that Dragon Energy cannot touch takes one (our Primarina) in place
+of one of its back two. The leads never change. Which of the pool's teams it
+matters against (about 10 minutes, plays nothing):
+```
+python -m wpa.bring_for --pool reports\bot\pool_regmd.json --team 5 --cores 3 --out reports\bring_for
+```
+On 23 December it changed the four against 5 of 13; the bot already brought
+Primarina against the rest. `build\w21\w21_tonight.cmd` then plays the three most
+played of the 5 against the engine, 60 games with the switch and 60 without on
+each. The rule for making it the default is in issue 57, set before the games.
 
 ## If something goes wrong
 

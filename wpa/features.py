@@ -447,6 +447,9 @@ def _board_state(p: Mapping, fainted: int = 0) -> dict:
         "last_move": p.get("last_move") or "",
         "fainted": int(fainted),
         "hits": int(p.get("hits") or 0),
+        # issue 3: Stomping Tantrum after a failed move, another form's stats
+        "failed": bool(p.get("failed")),
+        "form": p.get("form") or "",
     }
 
 
@@ -803,6 +806,8 @@ def _usable_moves(
     from wpa.decisions import CHOICE_ITEMS
 
     locked = st.get("last_move") or ""
+    if locked == "struggle":  # still held to the move that is disabled (issue 3)
+        locked = st.get("disabled") or ""
     if st.get("item") in CHOICE_ITEMS and locked in mon.moves:
         return (locked,)
     used = st.get("pp_used") or {}

@@ -24,6 +24,7 @@ old log reader also took a snapshot.
 
 from __future__ import annotations
 
+import copy
 import re
 from collections import Counter
 from dataclasses import dataclass, field
@@ -132,6 +133,8 @@ WEEK13 = (
     "glaiverush",
     "flashfire",  # Week 14
     "bound_by",  # Week 14: who bound it (the bind ends when that one is gone)
+    "bound_for",  # issue 3: the ends of turn it has been held
+    "afloat",  # issue 3: Magnet Rise, the turns left
 )
 # what leaving the field ends (Rage Fist's hits too, in Champions; the Toxic
 # count starts again; Leech Seed, Taunt, Yawn and Disable end)
@@ -150,8 +153,18 @@ LEAVING = (
     "protean",
     "bound",
     "slowstart",  # Week 20: it starts again when it comes back in
+    "bare",
+    "throatchop",
+    "failed",
+    "rampage",
     *WEEK13,
 )
+# issue 3: held to for two or three turns, then confused
+RAMPAGES = {"outrage", "ragingfury", "thrash", "petaldance"}
+# issue 3: forms that last (Mimikyu's Disguise broken, Palafin back as its Hero)
+# and the one that ends when it leaves the field
+LASTING_FORMS = {"mimikyubusted", "palafinhero"}
+FORMS = {*LASTING_FORMS, "aegislashblade"}
 # what `side` passes on when present
 TRACKED = (
     "slp_n",
@@ -181,6 +194,15 @@ TRACKED = (
     # that comes in where its user was
     "rest_sleep",
     "healingwish",
+    # issue 3: came in without an item; no sound moves (Throat Chop); its last
+    # move failed (Stomping Tantrum); a form with other stats; the user of a
+    # Future Sight that has not struck yet
+    "bare",
+    "throatchop",
+    "failed",
+    "form",
+    "futuresight",
+    "rampage",  # how often in a row it has used Outrage or the like
 )
 # the moves that bind (an eighth at each end of turn, for 4 or 5 turns)
 BINDING = {
@@ -237,11 +259,16 @@ class _Board:
         self._protecting: dict | None = None  # the Pokemon whose Protect is pending
         self._fakeout: tuple | None = None  # a Fake Out just used, for the check
         self._last: list[str] | None = None  # the line before (a substitute paid for)
+        self._stopped = False
+        self._trying: list | None = None  # the move under way: whose, whether it did
+        # something, whether something failed (issue 3)
         self._mover: int | None = None  # sheet position of the last Pokemon to move
         self._mover_at: tuple[str, str] | None = None  # its side and place (a, b)
         # Week 13: hazards on each side (layers); the timers keep only what
         # has a length
         self.hazards: dict[str, dict[str, int]] = {r: {} for r in ROLES}
+        # who came in at each place, and as what (Illusion: `_unmasked`)
+        self._came: dict[tuple[str, str], tuple[int, dict]] = {}
 
     def sheet(self, line: str) -> None:
         role, mons = parse_showteam_message(line)
@@ -345,7 +372,8 @@ class _Board:
             if len(p) > 3 and "[eat]" in p[4:]:
                 m["eaten"] = to_id(p[3])  # Week 14: Harvest can bring it back
         elif t == "-item" and len(p) > 3:
-            if to_id(p[3]) != m["item"]:
+            seen = "[from] ability: Frisk" in p[4:]  # shown, not changed (issue 3)
+            if to_id(p[3]) != m["item"] and not seen:
                 m["last_move"] = ""  # a new Choice item locks from the next move
             m["item"] = to_id(p[3])
             if "[from] ability: Harvest" in p[4:]:
@@ -426,6 +454,8 @@ class _Board:
         of = next((x[5:] for x in p[3:] if x.startswith("[of] ")), None)
         holder = self._mon(of) if of else own
         for x in p[3:]:
+            if x == "[from] ability: Trace":  # `[of]` is whose ability it took
+                holder = own
             if holder is not None and x.startswith("[from] item: "):
                 holder["rev_item"] = to_id(x[len("[from] item: ") :])
             elif holder is not None and x.startswith("[from] ability: "):
@@ -457,17 +487,30 @@ class _Board:
             m["recharge"] = 1  # Meteor Assault and the like: it rests next turn
             return
         if t == "cant":
+            if what.startswith("ability"):
+                # Armor Tail and the like: the line is about their holder, `[of]`
+                # is the one that could not use its move (issue 3)
+                of = next((x[5:] for x in p[4:] if x.startswith("[of] ")), "")
+                stopped = self._mon(of) if of else None
+                if stopped is None:
+                    return
+                m = stopped
             m.pop("glaiverush", None)  # it tried to move: Glaive Rush is over
             # Week 20: Showdown counts the try before flinch, sleep, paralysis
             # and the rest stop it (`runMove`'s activeMoveActions), so its
             # first turn is over: Champions then disables Fake Out
             m["moved"] = True
+            # nor did it protect itself: a run of Protects is over (issue 3)
+            m["protect_streak"] = 0
+            m.pop("charging", None)  # nor does its charge go on
             if what == "recharge":
                 m.pop("recharge", None)
         if t == "-damage":
             # badly poisoned: each end of turn's damage counts one more
             if len(p) > 4 and "[from] psn" in p[4:] and p[3].endswith("tox"):
                 m["tox_n"] = m.get("tox_n", 0) + 1
+            if "[partiallytrapped]" in p[4:] and "bound_for" in m:
+                m["bound_for"] += 1  # it ends after four or five (issue 3)
             return
         if t in ("-status", "-curestatus"):
             m.pop("slp_n", None)  # a new status, or none, starts the count again
@@ -481,6 +524,8 @@ class _Board:
             m[what + "_n"] = m.get(what + "_n", 0) + 1
         elif t == "-start" and what == "confusion":
             m["confused"] = 0
+            if "[fatigue]" in p[4:]:
+                m.pop("rampage", None)  # its Outrage is over (issue 3)
         elif t == "-activate" and what == "confusion" and "confused" in m:
             m["confused"] += 1
         elif t == "-end" and what == "confusion":
@@ -493,6 +538,14 @@ class _Board:
             m.pop("charging", None)
         elif t == "-enditem" and what == "powerherb":
             m.pop("charging", None)  # it went off at once
+        elif t == "-start" and what == "magnetrise":
+            m["afloat"] = 5  # off the ground for five turns (issue 3)
+        elif t == "-end" and what == "magnetrise":
+            m.pop("afloat", None)
+        elif t == "-start" and what == "throatchop":
+            m["throatchop"] = 1  # to the end of the next turn (issue 3)
+        elif t == "-end" and what == "throatchop":
+            m.pop("throatchop", None)
         elif t == "-start" and what == "encore":
             m["encore"] = m.get("last_move") or ""
         elif t == "-start" and what == "abilityflashfire":
@@ -527,15 +580,17 @@ class _Board:
             m.pop("types", None)
         elif t == "-activate" and what in BINDING:
             m["bound"] = 8  # an eighth each end of turn (Week 12)
+            m["bound_for"] = 0
             # Week 14: who bound it (`[of]`), and a sixth with its Binding Band
             of = next((x[5:] for x in p[4:] if x.startswith("[of] ")), None)
             k = self._index(of[:2], of) if of and of[:2] in self.mons else None
-            if of and k is not None:
+            if of and k is not None and of[:2] != p[2][:2]:
                 m["bound_by"] = k
                 if self.mons[of[:2]][k]["item"] == "bindingband":
                     m["bound"] = 6
         elif t == "-end" and "[partiallytrapped]" in p[4:]:
             m.pop("bound", None)
+            m.pop("bound_for", None)
         elif t == "-start" and what == "abilityslowstart":
             m["slowstart"] = 1  # Week 20 (Reg M-D): half Attack and Speed
         elif t == "-end" and what == "slowstart":
@@ -558,9 +613,15 @@ class _Board:
                 m["ability"] = to_id(p[4])
             if other is not None and p[5]:
                 other["ability"] = to_id(p[5])
-        elif t == "-ability" and any(
-            x in ("[from] move: Entrainment", "[from] move: Simple Beam") for x in p[4:]
+        elif (
+            t == "-ability"
+            and len(p) > 5
+            and p[4]
+            and p[4] != "boost"
+            and not p[4].startswith("[")
         ):
+            # its ability changed: the line has the old one too (Entrainment, Simple
+            # Beam, and since issue 3 Trace, Doodle, Worry Seed, Mummy and the like)
             m["ability"] = to_id(p[3])
         elif t == "-start" and what == "curse":
             m["cursed"] = 1
@@ -622,8 +683,9 @@ class _Board:
         released = m.get("charging") == move and "[still]" not in p[4:]
         if released:
             m.pop("charging", None)  # the charged move goes off
-        if move != "destinybond":
-            m.pop("destinybond", None)  # it ends when the Pokemon moves again
+        # it ends when the Pokemon moves again; one that works has its own line,
+        # and a second in a row fails (issue 3)
+        m.pop("destinybond", None)
         m.pop("glaiverush", None)  # so does Glaive Rush (its own line follows)
         called = any(x.startswith("[from]") and "lockedmove" not in x for x in p[4:])
         # the real-data check: Fake Out only before moving, and Choice locks
@@ -643,6 +705,7 @@ class _Board:
             self.counts["choice_locked_used_its_move"] += 1
         m["moved"] = True
         m["last_move"] = move
+        self._trying, self._stopped = [m, False, False], False
         if move == "healingwish" and not called:
             m["healingwish"] = 1  # Week 20: for the one that comes in after
         if not called:
@@ -654,15 +717,69 @@ class _Board:
         if not (called or released or locked or move == "struggle"):
             used = m.setdefault("pp_used", {})
             used[move] = used.get(move, 0) + 1
-        if move in PROTECT_MOVES:
+        if move in PROTECT_MOVES or move in ("wideguard", "quickguard"):
+            # the guards of a whole side never fail for being used in a row, but
+            # the Protect after them does (issue 3)
             m["protect_streak"] += 1
             self._protecting = m
         else:
             m["protect_streak"] = 0
             self._protecting = None
 
+    def _outcome(self, p: list[str]) -> None:
+        """Whether each Pokemon's move this turn failed (issue 3; Stomping Tantrum
+        hits twice as hard after one): it missed, met an immunity or failed, and
+        nothing else came of it, or something kept it from moving. Showdown does
+        not count a Protect, or an ability that takes the move in."""
+        t = p[1]
+        if t in ("move", "cant", "switch", "drag", "turn", "upkeep", ""):
+            if self._trying is not None:
+                m, good, bad = self._trying
+                if bad and not good:
+                    m["failed_now"] = 1
+                else:
+                    m.pop("failed_now", None)
+                if m.get("last_move") in RAMPAGES and not bad and not self._stopped:
+                    m["rampage"] = m.pop("rampage", 0) + 1 if not m["fainted"] else 0
+                    if "confused" in m or not m["rampage"]:
+                        m.pop("rampage")
+                else:
+                    m.pop("rampage", None)
+                self._trying = None
+            if t == "cant" and len(p) > 3 and p[3] != "recharge":
+                of = next((x[5:] for x in p[4:] if x.startswith("[of] ")), p[2])
+                m = self._mon(of)
+                if m is not None:
+                    m["failed_now"] = 1
+            if t == "turn":
+                for side in self.mons.values():
+                    for m in side:
+                        m.pop("failed", None)
+                        if m.get("afloat"):
+                            m["afloat"] -= 1
+                        if m.pop("failed_now", None) and m["active"]:
+                            m["failed"] = 1
+            return
+        if self._trying is None or any(x.startswith("[from]") for x in p[4:]):
+            if t != "-immune" or self._trying is None:
+                return
+        if t in ("-miss", "-fail", "-notarget"):
+            self._trying[2] = True
+        elif t == "-immune":
+            taken_in = any(
+                x.startswith("[from] ability") and not x.endswith("Levitate")
+                for x in p[3:]
+            )
+            self._trying[1 if taken_in else 2] = True
+        elif t.startswith("-") and t not in ("-hint", "-message", "-anim", "-ability"):
+            self._trying[1] = True
+            if t == "-activate":
+                self._stopped = True  # by Protect, Wide Guard or Psychic Terrain
+
     def handle(self, p: list[str]) -> None:
         last, self._last = self._last, p
+        if len(p) > 1:
+            self._outcome(p)
         if len(p) > 3 and p[1] in ("-sidestart", "-sideend") and p[2][:2] in ROLES:
             hz = to_id(p[3].removeprefix("move: "))
             if hz in HAZARD_LAYERS:
@@ -753,17 +870,27 @@ class _Board:
                 self.mons[role][old].pop("sub_up", None)
                 for k in LEAVING:
                     self.mons[role][old].pop(k, None)
+                if self.mons[role][old].get("form") not in LASTING_FORMS:
+                    self.mons[role][old].pop("form", None)
+                if self.abilities.get(role, [""] * 6)[old] == "zerotohero":
+                    self.mons[role][old]["form"] = "palafinhero"
                 self.mons[role][old]["active"] = False
                 self.mons[role][old]["boosts"] = {}
                 self.mons[role][old].update(moved=False, last_move="", protect_streak=0)
-                # Regenerator heals a third on switching out; the log does not
-                # print it (the stored states apply it too)
+                # Regenerator heals a third on switching out. The older formats'
+                # logs do not print it (the stored states apply it too); Reg M-D's
+                # do, just before the switch (issue 3)
+                o = self.mons[role][old]
+                shown = o.pop("regenerated", None)
                 if self.abilities.get(role, [""] * 6)[old] == "regenerator":
-                    o = self.mons[role][old]
-                    if not o["fainted"]:
+                    if not (o["fainted"] or shown or o["mega"]):
                         o["hp"] = min(1.0, round(o["hp"] + 1 / 3, 2))
             m = self.mons[role][idx]
+            # as it was, if this turns out to be Illusion (issue 3)
+            self._came[role, slot] = (idx, copy.deepcopy(m))
             m.update(moved=False, last_move="", protect_streak=0)
+            if not m["item"]:
+                m["bare"] = 1  # came in with nothing to lose: no Unburden (issue 3)
             m["active"] = True
             m["seen"] = True
             # its gender, as its switch-in shows it (Cute Charm, Week 13): none
@@ -785,7 +912,11 @@ class _Board:
             idx = self._index(role, ident)
             if idx is not None:
                 m = self.mons[role][idx]
+                if t == "-heal" and "[from] ability: Regenerator" in p[4:]:
+                    m["regenerated"] = True
                 m["hp"], fainted = _hp(p[3])
+                if t == "-heal" and m["hp"] > 0:
+                    m["fainted"] = False  # by Revival Blessing (issue 3)
                 m["status"] = "" if fainted else _status(p[3])
                 paid = (
                     last is not None
@@ -830,6 +961,22 @@ class _Board:
                 # given afresh, so Protean can act again (Showdown's forme change)
                 for k in ("types", "typeadd", "protean"):
                     self.mons[role][idx].pop(k, None)
+                self.mons[role][idx].pop("ability", None)
+        elif t in ("detailschange", "-formechange") and len(p) > 3:
+            idx = self._index(role, ident)
+            if idx is not None:
+                now = to_id(p[3].split(",")[0])
+                if now in FORMS:
+                    self.mons[role][idx]["form"] = now
+                else:
+                    self.mons[role][idx].pop("form", None)
+        elif t == "-start" and len(p) > 3 and p[3] == "move: Future Sight":
+            idx = self._index(role, ident)
+            if idx is not None:
+                self.mons[role][idx]["futuresight"] = 1
+        elif t == "-end" and len(p) > 3 and p[3] == "move: Future Sight":
+            for m in self.mons["p1" if role == "p2" else "p2"]:
+                m.pop("futuresight", None)
         elif t == "swap":
             a, b = self.slots[role]["a"], self.slots[role]["b"]
             self.slots[role]["a"], self.slots[role]["b"] = b, a
@@ -839,10 +986,34 @@ class _Board:
             old = self.slots[role].get(slot)
             if idx is not None and slot in ("a", "b"):
                 if old is not None and old != idx:
-                    self.mons[role][idx]["hp"] = self.mons[role][old]["hp"]
-                    self.mons[role][old]["active"] = False
+                    self._unmasked(role, slot, old, idx)
                 self.mons[role][idx].update(active=True, seen=True)
                 self.slots[role][slot] = idx
+
+    def _unmasked(self, role: str, slot: str, old: int, idx: int) -> None:
+        """Illusion is over (issue 3): what was written down for the Pokemon it
+        looked like happened to this one, and the other is as it was."""
+        seemed, me = self.mons[role][old], self.mons[role][idx]
+        was = self._came.get((role, slot))
+        if was is None or was[0] != old:
+            me["hp"] = seemed["hp"]
+            seemed["active"] = False
+            return
+        before = was[1]
+        if before["item"] and not seemed["item"]:
+            me["item"] = ""  # used up, or knocked off
+        for k in ("hp", "status", "boosts", "moved", "last_move", "protect_streak"):
+            me[k] = seemed[k]
+        for k in ("perish", "sub_up", *TRACKED, *LEAVING):
+            if k in seemed:
+                me[k] = seemed[k]
+        me["rev_moves"] |= seemed["rev_moves"] - before["rev_moves"]
+        used, already = seemed.get("pp_used") or {}, before.get("pp_used") or {}
+        for mv, n in used.items():
+            if n > already.get(mv, 0):
+                pp = me.setdefault("pp_used", {})
+                pp[mv] = pp.get(mv, 0) + n - already.get(mv, 0)
+        self.mons[role][old] = {**before, "active": False}
 
     def hazard_spans(self) -> tuple[tuple[str, str, int, int], ...]:
         """The hazards as timer spans (no length: 99 turns), with their layers
@@ -986,6 +1157,7 @@ def build_game(log: str, table: Durations) -> Game:
     for i, block in enumerate(log.split("\n|\n")):
         if i > 0:
             walker.feed("|")
+            board.handle(["", ""])  # it ends the move before it (issue 3)
         lines = block.split("\n")
         if i == 1:
             for r in ROLES:

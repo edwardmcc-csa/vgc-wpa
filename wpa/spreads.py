@@ -653,7 +653,31 @@ _LOWERS = {
     "spe": "brave",
 }
 USES_DEFENSE = {"psyshock", "psystrike", "secretsword"}
-HP_MOVES = {"eruption", "waterspout", "dragonenergy", "flail", "reversal"}
+SHARE_OF_HP = {
+    "superfang",
+    "ruination",
+    "naturesmadness",
+    "endeavor",
+    "crushgrip",
+    "wringout",
+    "hardpress",
+}
+HP_MOVES = {
+    "eruption",
+    "waterspout",
+    "dragonenergy",
+    "flail",
+    "reversal",
+    "endeavor",
+    "finalgambit",
+}
+# what a status changes for the one that attacks (issue 3): these abilities, and
+# these moves; else only a burn matters
+STATUS_ABILITIES = {"guts", "toxicboost", "flareboost"}
+STATUS_ON_USER = {"facade"}
+SPEED_MOVES = {"electroball", "gyroball"}  # their power comes from both Speeds
+# forms with other stats than the sheet's (issue 3)
+FORM_STATS = {"aegislashblade", "palafinhero"}
 STATUS_MOVES = {
     "hex",
     "infernalparade",
@@ -678,27 +702,38 @@ def _damage_mon(
     the calculator's cache answers spreads that differ elsewhere."""
     from wpa.team_sheets import form_of
 
-    species, ability = st.get("form") or mon.species, mon.ability
+    form = st.get("form")
+    species = form if form in FORM_STATS else mon.species
+    ability = mon.ability
     if st.get("mega") and dex is not None:
         entry = form_of(mon, dex)
         if entry.get("isMega"):
             species = _id(entry["name"])
             ability = _id((entry.get("abilities") or {}).get("0", ability))
+    ability = st.get("ability") or ability  # changed since (Skill Swap; issue 3)
     if ability in WHOLE_SPREAD:
         sps, nature = spread.as_dict(), spread.nature
     else:
         sps = {k: v for k, v in spread.as_dict().items() if k in stats and v}
         nature = "serious"
-        for s in stats:
-            if s != "hp" and _nature_for(spread.nature, s) != "serious":
-                nature = _nature_for(spread.nature, s)
+        changed = [s for s in stats if _nature_for(spread.nature, s) != "serious"]
+        if len(changed) == 1:
+            nature = _nature_for(spread.nature, changed[0])
+            if len([s for s in stats if s in NATURES.get(nature, ())]) > 1:
+                nature = spread.nature  # the stand-in would change another (issue 3)
+        elif changed:
+            nature = spread.nature  # it raises one and lowers the other (issue 3)
     out = {
         "species": species,
         "nature": nature,
         "sps": sps,
         "item": st.get("item") or "",
         "ability": ability,
-        "boosts": {k: v for k, v in (st.get("boosts") or {}).items() if k in stats},
+        "boosts": {
+            k: v
+            for k, v in (st.get("boosts") or {}).items()
+            if k in stats or "boosts" in stats
+        },
         "status": st.get("status") or "",
         "hp": keep_hp(st.get("hp", 1.0)),
     }
@@ -714,6 +749,8 @@ def history_power(move: str, state: Mapping) -> int | None:
         return 50 + 50 * int(state.get("fainted") or 0)
     if move == "ragefist":
         return min(350, 50 + 50 * int(state.get("hits") or 0))
+    if move in ("stompingtantrum", "temperflare") and state.get("failed"):
+        return 150  # its move last turn failed (issue 3)
     return None
 
 
@@ -737,18 +774,40 @@ def damage_request(
     cat = dex.moves.get(move, {}).get("category", "Physical")
     attack = "atk" if cat == "Physical" else "spa"
     defense = "def" if cat == "Physical" or move in USES_DEFENSE else "spd"
+    theirs = ("hp", defense)
+    if move == "bodypress":
+        attack = "def"  # issue 3: it hits with Defense, which was left out
+    elif move == "foulplay":
+        theirs = ("hp", defense, "atk")  # and this one with the target's Attack
 
     def a_hp(h: float) -> float:
-        return round(h, 2) if move in HP_MOVES else (1.0 if h > 1 / 3 else 0.33)
+        # its hit points decide the power or the damage: exactly (issue 3)
+        return round(h, 4) if move in HP_MOVES else (1.0 if h > 1 / 3 else 0.33)
 
     def d_hp(h: float) -> float:
+        if move in SHARE_OF_HP:
+            return round(h, 4)  # what it takes is what is left, halved (issue 3)
         return 1.0 if h >= 1.0 else 0.5
 
-    a = _damage_mon(a_mon, a_state, a_spread, dex, (attack,), a_hp)
-    d = _damage_mon(d_mon, d_state, d_spread, dex, ("hp", defense), d_hp)
-    if a["status"] != "brn" and a["ability"] != "guts" and move != "facade":
+    if move in SPEED_MOVES:
+        theirs = ("hp", defense, "spe")
+    ours: tuple[str, ...] = (attack,)
+    if move in SPEED_MOVES:
+        ours = (attack, "spe")
+    if move in HP_MOVES:
+        ours = ("hp", attack)
+    elif move in ("storedpower", "powertrip"):
+        ours = (attack, "boosts")  # the calculator counts every raise itself
+    a = _damage_mon(a_mon, a_state, a_spread, dex, ours, a_hp)
+    d = _damage_mon(d_mon, d_state, d_spread, dex, theirs, d_hp)
+    if (
+        a["status"] != "brn"
+        and a["ability"] not in STATUS_ABILITIES
+        and move not in STATUS_ON_USER
+        and move not in SPEED_MOVES
+    ):
         a["status"] = ""
-    if move not in STATUS_MOVES:
+    if move not in {*STATUS_MOVES, *SPEED_MOVES} and d["ability"] != "marvelscale":
         d["status"] = ""
     f = field or {}
     return request(
@@ -769,6 +828,11 @@ def damage_request(
             **{k: f.get(k) for k in ("fairyaura", "darkaura", *sorted(ALLY_BOOSTS))},
             # Week 13: only when up, so every other request stays as it was
             **({"gravity": True} if f.get("gravity") else {}),
+            **{
+                k: True
+                for k in ("tailwind_user", "tailwind_target", "fireboost")
+                if f.get(k)
+            },
         },
     )
 

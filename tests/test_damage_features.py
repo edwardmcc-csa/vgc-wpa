@@ -258,6 +258,9 @@ def test_damage_features_read_only_public_fields(calc, dex):
             "item",
             "last_move",
             "hits",
+            # both shown by the log too (issue 3): its last move failed, its form
+            "failed",
+            "form",
         }
 
     s = state()
