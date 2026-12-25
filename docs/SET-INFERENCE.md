@@ -48,7 +48,38 @@ To measure again: `python -m wpa.set_inference check --logs FOLDER`, with games 
 
 ## What it doesn't show
 
-- **The engine doesn't use this yet,** and nobody knows whether its choices get better with it. `sheet_guess` gives the likeliest whole sets in the shape the engine reads, but the comparison needs the trained models and games on the PC.
+- **Whether the bot wins more with it.** The engine can use these sets since #81 (below), as a switch that is off. Only games on the PC can show whether its choices get better.
 - The test games are best-of-three games with open sheets. People on the closed-sheet ladder may bring other sets.
 - Which four they brought is not part of a set here. `wpa.bring` does that, and #14 improves it.
 - Stat points are averaged over the ones people most often run.
+
+# What they can do, counted from whole sets (#81, a switch, off)
+
+The engine's one guess has four moves and one item for each hidden Pokemon. A play outside that guess is impossible to it, and a Choice item it only guessed locks the Pokemon to its last move. In an expert's 12 ladder games it had ruled out the opponent's real play on 15 of 64 turns, among them the surprise Trick Room in his only loss.
+
+With `--whole-sets`, every play counts by the chance that the Pokemon can make it. The opponent model says how a player with a given set chooses; that is averaged over the sets the game still allows. In a set with a Choice item only the last move is left, an Assault Vest means no status moves, and a Mega Evolution needs its stone. Damage, Speed and items use the likeliest whole set. A Pokemon that the opponent book has seen this very player bring keeps the book's guess.
+
+    python -m wpa.set_inference build --logs data_md2\battle_logs --splits data_md2\splits.json
+    python -m wpa.matches --vs engine --whole-sets
+
+(and `--whole-sets` for `python -m wpa.ladder`).
+
+## Does the engine foresee their play better?
+
+All 377 validation games of Reg M-D with open sheets, both sides, every turn: 4,720 turns. Their sheet was hidden from the engine; the sets come from 3,446 training games.
+
+| | One guess (today) | Whole sets | Their sheet known |
+|---|---|---|---|
+| ruled out what they really did | 16.2% | **3.3%** | 0.7% |
+| called it at least 5% likely | 38.8% | 39.3% | 45.0% |
+| had it on the search's list of 12 | 48.9% | **52.0%** | 58.7% |
+| log chance given to it (higher is better) | -3.817 | **-3.622** | -3.232 |
+
+The gain in log chance is +0.195 a turn (95% interval +0.164 to +0.228, whole games drawn), a third of what knowing their sheet would give. It adds about a twentieth of a second a turn.
+
+To measure again:
+
+    python -m wpa.reply_check --logs data_md2\battle_logs --splits data_md2\splits.json --games 400 --out reports\replies_today.jsonl
+    python -m wpa.reply_check --logs data_md2\battle_logs --splits data_md2\splits.json --games 400 --against reports\replies_today.jsonl --whole-sets
+
+**What it doesn't fix.** The real play is still off the list on nearly half of the turns, and mostly not for want of the right set: with the sheet known it is off on 41%. That is #84. On turns where one guess already allowed the real play, spreading the chance costs a little (-0.077 a turn); 611 of the 766 turns it had ruled out are now allowed for.
