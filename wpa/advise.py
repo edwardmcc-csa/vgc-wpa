@@ -1079,7 +1079,8 @@ def _turn_mixes(
 
         sets = tools.hidden.for_game(tag, log) if tools.hidden is not None else None
         beliefs = WS.beliefs_for(tools, log, role, turn, dex)
-        turn_ = Turn(tag, log, fmt, role, sets, beliefs=beliefs)
+        rare = getattr(tools, "rare", 0.0)
+        turn_ = Turn(tag, log, fmt, role, sets, beliefs=beliefs, rare=rare)
         tv = cores.turn_values(pt.rv, pt.sides, pt.fld, pt.bw, turn_)
     else:
         tv = A.TurnValues(pt.rv, pt.sides, pt.fld, pt.bw)

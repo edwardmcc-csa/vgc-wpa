@@ -36,3 +36,7 @@ The 30 slowest turns of the sample, 40 seconds each, one processor core:
 - The same play was picked on 29 of 30 turns. On the other one the new pick was 3.3 points better.
 
 The gain is small because even the slow turns usually look at the best play first. More would come from making the resolver itself faster: most of the time goes into comparing boards (`_World.key`) and into the chances of side effects (`_secondaries`).
+
+## With several cores
+
+Until 25 December the switch did nothing in games with `--cores`, and the ladder bot plays with 6. The pairs are worked out by worker processes there, and they were not told. Now they are.

@@ -36,6 +36,10 @@ Team preview now brings the hardest hitters behind the leads, not the team's
 first Pokemon (the balance player had brought Audino, which used status moves
 in 46% of its choices where people use 7%).
 
+**Too weak to show progress (25 Dec).** The bot wins 90% or more against seven of
+the eight, and 42% against hyper offense. To see whether a change makes the bot
+win more, it plays its twin: `docs/TWINS.md`.
+
 Make the pool files (one per style, the bot's team 5 first, the partner's second):
 
     python -m wpa.sparring_pools
