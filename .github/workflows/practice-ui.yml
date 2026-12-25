@@ -1,0 +1,51 @@
+name: Practice page browser checks
+on:
+  pull_request:
+    paths:
+      - "practice/**"
+      - "wpa/exercises.py"
+      - "tests/test_exercises.py"
+      - ".github/workflows/practice-ui.yml"
+permissions:
+  contents: read
+jobs:
+  practice:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node practice/practice.test.cjs
+      - name: Answer the example at 320, 375 and 1280 pixels
+        run: |
+          npm install --prefix "$RUNNER_TEMP/ui" --ignore-scripts --no-audit --no-fund playwright-core@1.56.1
+          export NODE_PATH="$RUNNER_TEMP/ui/node_modules"
+          export CHROME="$(command -v google-chrome)"
+          test -x "$CHROME"
+          node practice/check.cjs
+  exercises:  # the other checks don't build the simulator's current rules
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: pip install -e ".[dev,model]"
+      - run: npm ci && node build
+        working-directory: pokemon-showdown-md
+      - name: Make the exercises of a public game
+        run: |
+          set -o pipefail
+          python -m pytest tests/test_exercises.py -v --tb=short -rs | tee out.txt
+          if grep -q SKIPPED out.txt; then exit 1; fi
