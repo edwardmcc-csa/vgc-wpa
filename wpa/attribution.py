@@ -1419,6 +1419,9 @@ class Tools:
     # issue 82: with one Pokemon left on each side, the boards after a turn
     # counted to the end (`wpa.duel`), at most so many opened; 0: the win model
     duels: int = 0
+    # issue 90: boards less likely than this left out while a pair of plays is
+    # worked out (live advice only); 0: none (the DEFINITIONS)
+    rare: float = 0.0
 
     def for_format(self, fmt: str) -> Tools:
         """These tools with `fmt`'s own models where it has them (DEFINITIONS

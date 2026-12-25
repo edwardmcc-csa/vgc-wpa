@@ -434,6 +434,13 @@ def parser() -> argparse.ArgumentParser:
         "turn to the end (issue 82)",
     )
     p.add_argument(
+        "--skip-rare",
+        action="store_true",
+        help="boards less likely than 1 in 100,000 are left out while a turn is "
+        "worked out: turns with several spread moves go two to four times faster "
+        "(issue 90)",
+    )
+    p.add_argument(
         "--freeze",
         type=Path,
         default=None,
@@ -580,6 +587,8 @@ async def _run(a) -> None:  # pragma: no cover - plays on a server
         tools = with_whole_sets(tools, a.whole_sets)
     if a.duels:  # the last two counted (issue 82)
         tools = M.with_duels(tools)
+    if a.skip_rare:  # next to impossible boards (issue 90)
+        tools = M.without_rare(tools)
 
     def new_bot():
         """The bot, logged in afresh (at the start, and after a dropped

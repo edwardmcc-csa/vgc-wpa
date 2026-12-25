@@ -894,3 +894,29 @@ def test_solar_beam_in_rain(dex, moves, calc, ability, charge):
         assert outcome.field.weather == "raindance"
         assert (outcome.sides["p1"][0].get("charging") == "solarbeam") == charge
         assert (outcome.sides["p2"][0]["hp_fraction"] == 1) == charge
+
+
+def test_rare_boards_can_be_left_out_and_the_rest_still_adds_up(dex, moves, calc):
+    """Issue 90: four Blizzards give every mix of freezes, misses and critical
+    hits, most of them next to impossible."""
+    blow = {
+        q: tuple(Action(i, "move", move="blizzard") for i in (0, 1))
+        for q in ("p1", "p2")
+    }
+
+    def play(rare):
+        rv = R.Resolver(
+            dex, moves, calc, SHEETS, SPREADS, resolution=0.05, cap=300, prune=rare
+        )
+        return rv, rv.resolve(board(), R.Field(), blow)
+
+    (_all, every), (rv, most) = play(0.0), play(1e-5)
+    assert len(most) < len(every)
+    assert sum(o.prob for o in most) == pytest.approx(1.0)
+    assert 0 < rv.dropped < 0.03
+
+    def left(outs, q):
+        return sum(o.prob * sum(m["hp_fraction"] for m in o.sides[q]) for o in outs)
+
+    for q in ("p1", "p2"):
+        assert left(most, q) == pytest.approx(left(every, q), abs=0.01)

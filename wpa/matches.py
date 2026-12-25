@@ -548,6 +548,17 @@ def with_duels(tools):
     return dataclasses.replace(tools, duels=MOST)
 
 
+RARE = 1e-5  # a board less likely than this is left out with --skip-rare
+
+
+def without_rare(tools):
+    """`tools` leaving out boards that almost never happen (issue 90)."""
+    import dataclasses
+
+    print("Boards less likely than 1 in 100,000 are left out")
+    return dataclasses.replace(tools, rare=RARE)
+
+
 def run_name(a) -> str:
     """A run's folder: the opponent, "-untimed" for the measuring run,
     "-team<N>" for a candidate's run (Week 18), "-ahead<N>" for the bot
@@ -555,7 +566,8 @@ def run_name(a) -> str:
     switches, "-cores<N>" for the bot on N cores (Week 19), "-ranker" for
     its search in the ranker's order (Week 20), "-wholesets" for the
     opponent's sets guessed whole (issue 81), "-duels" for one against one
-    counted to the end (issue 82)."""
+    counted to the end (issue 82), "-skiprare" for boards that almost never
+    happen left out (issue 90)."""
     name = a.vs + ("-untimed" if getattr(a, "untimed", False) else "")
     if getattr(a, "team", None):
         name += f"-team{a.team}"
@@ -583,6 +595,8 @@ def run_name(a) -> str:
         name += "-wholesets"
     if getattr(a, "duels", False):
         name += "-duels"
+    if getattr(a, "skip_rare", False):
+        name += "-skiprare"
     if getattr(a, "opponent_is", ""):  # Week 21
         from wpa.team_sheets import to_id
 
@@ -695,6 +709,8 @@ async def _play_bot(
         tools = with_whole_sets(tools, a.whole_sets)
     if getattr(a, "duels", False):  # the last two counted (issue 82)
         tools = with_duels(tools)
+    if getattr(a, "skip_rare", False):  # next to impossible boards (issue 90)
+        tools = without_rare(tools)
     if getattr(a, "book", None):  # Week 21: the book, the sparring taken for a player
         from dataclasses import replace
 
@@ -902,6 +918,13 @@ def parser() -> argparse.ArgumentParser:
         action="store_true",
         help="with one Pokemon left on each side, the win chance counted turn by "
         "turn to the end (issue 82)",
+    )
+    p.add_argument(
+        "--skip-rare",
+        action="store_true",
+        help="boards less likely than 1 in 100,000 are left out while a turn is "
+        "worked out: turns with several spread moves go two to four times faster "
+        "(issue 90)",
     )
     p.add_argument(
         "--value-last",

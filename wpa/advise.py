@@ -1006,6 +1006,7 @@ def _point(tag: str, log: str, fmt: str, tools, role: str, at: str) -> _Point:
         rv_spreads,
         resolution=tools.resolution,
         cap=tools.cap,
+        prune=getattr(tools, "rare", 0.0),
         dists=rv_dists
         if tools.speed_beliefs or tools.spread_hits or tools.spread_damage
         else None,
