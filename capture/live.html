@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Record a practice game</title>
+<meta name="color-scheme" content="light dark">
+<style>
+:root{color-scheme:light dark;--ground:light-dark(#f3efe6,#16140f);--sheet:light-dark(#fffdf8,#211e17);
+  --ink:light-dark(#201c14,#f3eee2);--soft:light-dark(#655d4d,#b3aa98);--rule:light-dark(#d8d0bf,#3d382c);
+  --mark:light-dark(#7a2e52,#f0a3c4);--on-mark:light-dark(#fff,#2a0d1a);
+  --good:light-dark(#1f6b45,#7fd6a8);--poor:light-dark(#9c3b1c,#f0a287)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--ground);color:var(--ink);font:1rem/1.5 "Segoe UI",system-ui,sans-serif;overflow-wrap:break-word}
+main,header{max-width:72rem;margin:0 auto;padding:1rem}
+header{padding-bottom:0}h1{font-size:1.375rem;margin:0}h2{font-size:1.125rem;line-height:1.3;margin:0 0 .25rem}
+p{margin:.375rem 0;max-width:62ch}[hidden]{display:none!important}
+:focus-visible{outline:3px solid var(--mark);outline-offset:2px}
+button,select,input[type=text]{font:inherit;min-height:2.75rem;border-radius:.5rem}
+button{cursor:pointer}button:disabled{opacity:.5;cursor:default}
+select,input[type=text]{max-width:100%;padding:0 .625rem;border:2px solid var(--rule);background:var(--sheet);color:var(--ink)}
+.go{font-weight:600;padding:.5rem 1.25rem;border:0;background:var(--mark);color:var(--on-mark)}
+.plain{padding:.5rem 1rem;border:2px solid var(--rule);background:none;color:var(--ink)}
+.row{display:flex;flex-wrap:wrap;gap:.75rem;align-items:center;margin:.625rem 0}
+label.tick{display:flex;gap:.625rem;align-items:center;min-height:2.75rem}label.tick input{width:1.25rem;height:1.25rem;accent-color:var(--mark)}
+.poor{color:var(--poor)}.said{font-weight:600}.soft{color:var(--soft)}
+#game{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);gap:1rem 2rem;margin-top:1rem}
+@media (max-width:56rem){#game{grid-template-columns:minmax(0,1fr)}}
+#screen{position:relative;background:#000;border-radius:.5rem;overflow:hidden;line-height:0}#screen video{width:100%}
+#strip{position:absolute;border:3px solid #f0a3c4}
+ol{margin:0;padding:0;list-style:none}#list{max-height:70vh;overflow-y:auto;background:var(--sheet);border-radius:.5rem}
+#list li{display:grid;grid-template-columns:3.5rem 1fr auto;gap:0 .75rem;align-items:center;padding:.375rem .75rem;border-top:1px solid var(--rule)}
+#list li:first-child{border-top:0}#list time{color:var(--soft);font-variant-numeric:tabular-nums}
+#list .turn{font-weight:600}#list .hole{color:var(--poor)}#list small{display:block;color:var(--soft)}
+#list form{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:.5rem;padding:.375rem 0}#list form input{flex:1 1 9rem}
+.fix{min-height:2.75rem;padding:0 .75rem;border:0;background:none;color:var(--mark);text-decoration:underline}
+#lost{background:var(--sheet);border-left:4px solid var(--poor);padding:.5rem 1rem}
+#speed{border-top:1px solid var(--rule);margin-top:1.5rem;padding-top:1rem}
+</style>
+</head>
+<body>
+<header><h1>Record a practice game</h1>
+<p>Reads the messages of a game while you play it, for looking at afterwards. It gives no advice. Everything stays on this computer, and no video is kept.</p></header>
+<main>
+<section id="before">
+  <div class="row"><select id="device" aria-label="Capture device"></select></div>
+  <label class="tick"><input id="practice" type="checkbox"> This is a practice game, not an official event</label>
+  <div class="row"><button id="start" class="go" disabled>Start</button></div>
+  <p>Check the card first with check_capture.cmd. The game must be in English.</p>
+  <p id="trouble" class="poor" role="alert" hidden></p>
+</section>
+<section id="game" hidden>
+  <div>
+    <p id="lost" role="status" hidden></p>
+    <div id="screen"><video id="live" muted playsinline autoplay></video><div id="strip"></div></div>
+    <p>The pink frame must sit on the game's messages.</p>
+    <div class="row"><button id="turn" class="plain">New turn</button><button id="edges" class="plain">Find the edges again</button><button id="stop" class="plain">Stop</button></div>
+    <p id="pace" class="soft" role="status"></p>
+    <p id="file" class="soft"></p>
+  </div>
+  <div><h2 id="heading">What happened</h2><ol id="list"></ol><p id="empty" class="soft">The first message will show up here.</p></div>
+</section>
+<section id="speed">
+  <h2>How fast does this computer read?</h2>
+  <p>Shows 20 made-up messages to itself for half a minute and reads them the same way. No capture card is needed.</p>
+  <div class="row"><button id="test" class="plain">Test it</button></div>
+  <p id="result" class="said" role="status"></p>
+  <p id="wrong" class="soft"></p>
+</section>
+</main>
+<script src="measure.js"></script>
+<script src="watch.js"></script>
+<script src="live.js"></script>
+</body>
+</html>
