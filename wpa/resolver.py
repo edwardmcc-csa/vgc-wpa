@@ -3628,6 +3628,18 @@ class Resolver:
             and (x["hp_fraction"] > 0 or x.get("_brought"))
         ]
 
+    def _can_come(self, w: _World, role: str, to: int | None) -> bool:
+        """The Pokemon a choice names can come in: neither on the field nor
+        fainted. One not seen yet counts (issue 87: before a Pokemon had been
+        out once, U-turn, Flip Turn and Parting Shot to it left the user in)."""
+        side = w.sides[role]
+        return (
+            to is not None
+            and 0 <= to < len(side)
+            and not side[to]["fainted"]
+            and not side[to]["active"]
+        )
+
     def _self_switch(
         self,
         w: _World,
@@ -3643,8 +3655,9 @@ class Resolver:
         Baton Pass (`how` "copyvolatile") hands over stat changes, the Perish
         count and a substitute; Shed Tail hands over a new substitute (`sub`)."""
         st = w.sides[role][idx]
+        chosen = self._can_come(w, role, to)
         bench = self._bench(w, role)
-        if st["fainted"] or not st["active"] or not bench:
+        if st["fainted"] or not st["active"] or not (bench or chosen):
             return [w]
         if st.get("commanded") is not None:
             return [w]  # Week 20: Dondozo with Tatsugiri inside stays
@@ -3658,7 +3671,7 @@ class Resolver:
             }
         elif how == "shedtail":
             passed = {"sub": sub}
-        if to in bench:
+        if to is not None and chosen:
             picks = [(to, 1.0)]
         elif self.switch_in is not None:
             chances = self.switch_in(w.sides, w.fld, role, bench)
@@ -5074,7 +5087,8 @@ class Resolver:
         quarter = max_hp // 4
         if a.move == "shedtail":
             cost = math.ceil(max_hp / 2)
-            if st.get("sub") or hp <= cost or not self._bench(w, role):
+            comes = self._can_come(w, role, a.switch_to) or self._bench(w, role)
+            if st.get("sub") or hp <= cost or not comes:
                 return [w]
             st["hp_fraction"] = (hp - cost) / max_hp
             return self._self_switch(w, role, a.user, a.switch_to, "shedtail", quarter)
