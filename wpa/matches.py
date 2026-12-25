@@ -538,13 +538,24 @@ def with_ranker(tools, fmt: str, root: Path = Path(".")):
     return dataclasses.replace(tools, ranker=model)
 
 
+def with_duels(tools):
+    """`tools` counting to the end with one Pokemon left on each side (issue 82)."""
+    import dataclasses
+
+    from wpa.duel import MOST
+
+    print("One against one is counted to the end")
+    return dataclasses.replace(tools, duels=MOST)
+
+
 def run_name(a) -> str:
     """A run's folder: the opponent, "-untimed" for the measuring run,
     "-team<N>" for a candidate's run (Week 18), "-ahead<N>" for the bot
     looking further in the endgame, "-mega" and "-mix" for team preview's
     switches, "-cores<N>" for the bot on N cores (Week 19), "-ranker" for
     its search in the ranker's order (Week 20), "-wholesets" for the
-    opponent's sets guessed whole (issue 81)."""
+    opponent's sets guessed whole (issue 81), "-duels" for one against one
+    counted to the end (issue 82)."""
     name = a.vs + ("-untimed" if getattr(a, "untimed", False) else "")
     if getattr(a, "team", None):
         name += f"-team{a.team}"
@@ -570,6 +581,8 @@ def run_name(a) -> str:
         name += "-ranker"
     if getattr(a, "whole_sets", None):
         name += "-wholesets"
+    if getattr(a, "duels", False):
+        name += "-duels"
     if getattr(a, "opponent_is", ""):  # Week 21
         from wpa.team_sheets import to_id
 
@@ -680,6 +693,8 @@ async def _play_bot(
         from wpa.whole_sets import with_whole_sets
 
         tools = with_whole_sets(tools, a.whole_sets)
+    if getattr(a, "duels", False):  # the last two counted (issue 82)
+        tools = with_duels(tools)
     if getattr(a, "book", None):  # Week 21: the book, the sparring taken for a player
         from dataclasses import replace
 
@@ -881,6 +896,12 @@ def parser() -> argparse.ArgumentParser:
         help="the opponent's hidden sets guessed whole, every play counted by the "
         "chance that they can make it (issue 81; built with "
         "`python -m wpa.set_inference build`)",
+    )
+    p.add_argument(
+        "--duels",
+        action="store_true",
+        help="with one Pokemon left on each side, the win chance counted turn by "
+        "turn to the end (issue 82)",
     )
     p.add_argument(
         "--value-last",

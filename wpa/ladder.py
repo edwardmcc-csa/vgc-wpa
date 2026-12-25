@@ -428,6 +428,12 @@ def parser() -> argparse.ArgumentParser:
         "`python -m wpa.set_inference build`)",
     )
     p.add_argument(
+        "--duels",
+        action="store_true",
+        help="with one Pokemon left on each side, the win chance counted turn by "
+        "turn to the end (issue 82)",
+    )
+    p.add_argument(
         "--freeze",
         type=Path,
         default=None,
@@ -572,6 +578,8 @@ async def _run(a) -> None:  # pragma: no cover - plays on a server
         from wpa.whole_sets import with_whole_sets
 
         tools = with_whole_sets(tools, a.whole_sets)
+    if a.duels:  # the last two counted (issue 82)
+        tools = M.with_duels(tools)
 
     def new_bot():
         """The bot, logged in afresh (at the start, and after a dropped

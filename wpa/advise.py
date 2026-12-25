@@ -1216,6 +1216,12 @@ def advise(
         LAST_RULES if value_last else DEFAULT_LAST,
     )
     strength = getattr(tools, "main_strength", tools.strength)
+    duel = _duel(pt, tools, fmt, role, own_four, full, stop)
+    if duel is not None:  # one Pokemon left on each side: counted (issue 82)
+        from wpa.duel import turn_values
+
+        tv, ahead, second = turn_values(pt, duel), 0, 0.0
+        stop = after_count(stop)
     look = None
     if ahead:
         look = _look_ahead(tv, pt, tools, fmt, role, own_four, strength, ahead, stop)
@@ -1305,6 +1311,35 @@ def advise(
         return replace(adv, ahead=look is not None)
     choices, _ = A.trim(full[role], 1.0, tools.alternatives)  # the old way
     return _advice(tag, turn, role, pt, tv, choices, mine, replies, kept)
+
+
+def after_count(stop: Callable[[], bool] | None) -> Callable[[], bool] | None:
+    """The search's stop once the turn was counted (`wpa.duel`): every pair of
+    plays has its value, so nothing is left that takes time."""
+    return None if stop is None else _never
+
+
+def _duel(pt, tools, fmt, role, own_four, full, stop):
+    """Issue 82: with `Tools.duels` and one Pokemon left on each side, the boards
+    after this turn counted to the end (`wpa.duel.Duel`); None otherwise."""
+    most = getattr(tools, "duels", 0)
+    if not most:
+        return None
+    from wpa import attribution as A
+    from wpa import choices as C
+    from wpa.duel import counted
+
+    four = A.brought_four({r: pt.brought.get(r, set()) for r in ("p1", "p2")})
+    if own_four:
+        four[role] = set(own_four)
+    dex = tools.dexes[fmt]
+
+    def plays(sides, q):
+        o = "p2" if q == "p1" else "p1"
+        opts = C.options(sides[q], sides[o], pt.view[q], dex, four[q], pt.view[o])
+        return C.joint(opts)
+
+    return counted(pt, plays, four, full, most, stop)
 
 
 def _look_ahead(tv, pt, tools, fmt, role, own_four, strength, depth, stop):

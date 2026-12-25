@@ -1416,6 +1416,9 @@ class Tools:
     # issue 81: the opponent's hidden sets guessed whole, each play counted by the
     # chance that they can make it (`wpa.whole_sets.WholeSets`); None: one guess
     whole_sets: Any = None
+    # issue 82: with one Pokemon left on each side, the boards after a turn
+    # counted to the end (`wpa.duel`), at most so many opened; 0: the win model
+    duels: int = 0
 
     def for_format(self, fmt: str) -> Tools:
         """These tools with `fmt`'s own models where it has them (DEFINITIONS
