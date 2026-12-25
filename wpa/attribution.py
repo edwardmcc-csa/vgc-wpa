@@ -1413,6 +1413,9 @@ class Tools:
     # Week 20, Task 5: the bot's search goes the plays in this ranker's order
     # (`wpa.ranker`); None: the search's own order
     ranker: Any = None
+    # issue 81: the opponent's hidden sets guessed whole, each play counted by the
+    # chance that they can make it (`wpa.whole_sets.WholeSets`); None: one guess
+    whole_sets: Any = None
 
     def for_format(self, fmt: str) -> Tools:
         """These tools with `fmt`'s own models where it has them (DEFINITIONS

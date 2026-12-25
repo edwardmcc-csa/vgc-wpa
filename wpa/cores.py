@@ -49,6 +49,7 @@ class Turn:
     role: str
     sets: Mapping | None = None
     at: str = "turn"
+    beliefs: Sequence | None = None  # their whole sets (issue 81)
 
 
 class _Fixed:
@@ -84,6 +85,10 @@ def build_turn(tools, turn: Turn) -> Built:
 
     own = AD._own(tools, turn.fmt, turn.log)
     own = replace(own, hidden=None if turn.sets is None else _Fixed(turn.sets))
+    if turn.beliefs is not None:
+        from wpa.whole_sets import FixedSets
+
+        own = replace(own, whole_sets=FixedSets(turn.beliefs))
     pt = AD._point(turn.tag, turn.log, turn.fmt, own, turn.role, turn.at)
     return Built(TurnValues(pt.rv, pt.sides, pt.fld, pt.bw), pt, own)
 

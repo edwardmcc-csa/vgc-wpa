@@ -35,6 +35,8 @@ from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from wpa.set_inference import DEFAULT as SETS_BOOK
+
 FORMAT = "gen9championsvgc2026regmc"
 FMT = "regmc"
 OPPONENTS = {
@@ -541,7 +543,8 @@ def run_name(a) -> str:
     "-team<N>" for a candidate's run (Week 18), "-ahead<N>" for the bot
     looking further in the endgame, "-mega" and "-mix" for team preview's
     switches, "-cores<N>" for the bot on N cores (Week 19), "-ranker" for
-    its search in the ranker's order (Week 20)."""
+    its search in the ranker's order (Week 20), "-wholesets" for the
+    opponent's sets guessed whole (issue 81)."""
     name = a.vs + ("-untimed" if getattr(a, "untimed", False) else "")
     if getattr(a, "team", None):
         name += f"-team{a.team}"
@@ -565,6 +568,8 @@ def run_name(a) -> str:
         name += f"-cores{a.cores}"
     if getattr(a, "ranker", False):
         name += "-ranker"
+    if getattr(a, "whole_sets", None):
+        name += "-wholesets"
     if getattr(a, "opponent_is", ""):  # Week 21
         from wpa.team_sheets import to_id
 
@@ -671,6 +676,10 @@ async def _play_bot(
         tools = with_cores(tools, a.cores)
     if getattr(a, "ranker", False):  # the ranker's order (Week 20, Task 5)
         tools = with_ranker(tools, a.format)
+    if getattr(a, "whole_sets", None):  # the opponent's sets, whole (issue 81)
+        from wpa.whole_sets import with_whole_sets
+
+        tools = with_whole_sets(tools, a.whole_sets)
     if getattr(a, "book", None):  # Week 21: the book, the sparring taken for a player
         from dataclasses import replace
 
@@ -861,6 +870,17 @@ def parser() -> argparse.ArgumentParser:
         action="store_true",
         help="the bot's search goes the plays in the ranker's order (Week 20, "
         "Task 5; fitted with `python -m wpa.ranker fit`)",
+    )
+    p.add_argument(
+        "--whole-sets",
+        nargs="?",
+        type=Path,
+        const=SETS_BOOK,
+        default=None,
+        metavar="FILE",
+        help="the opponent's hidden sets guessed whole, every play counted by the "
+        "chance that they can make it (issue 81; built with "
+        "`python -m wpa.set_inference build`)",
     )
     p.add_argument(
         "--value-last",

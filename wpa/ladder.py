@@ -31,7 +31,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 
 from wpa.capture_context import require_showdown
-from wpa.matches import LIMITS, summary
+from wpa.matches import LIMITS, SETS_BOOK, summary
 
 REPO = Path(__file__).resolve().parents[1]
 VS = "the ladder"
@@ -417,6 +417,17 @@ def parser() -> argparse.ArgumentParser:
         "Task 5; fitted with `python -m wpa.ranker fit`)",
     )
     p.add_argument(
+        "--whole-sets",
+        nargs="?",
+        type=Path,
+        const=SETS_BOOK,
+        default=None,
+        metavar="FILE",
+        help="the opponent's hidden sets guessed whole, every play counted by the "
+        "chance that they can make it (issue 81; built with "
+        "`python -m wpa.set_inference build`)",
+    )
+    p.add_argument(
         "--freeze",
         type=Path,
         default=None,
@@ -557,6 +568,10 @@ async def _run(a) -> None:  # pragma: no cover - plays on a server
         tools = M.with_cores(tools, a.cores)
     if a.ranker:  # the ranker's order (Week 20, Task 5)
         tools = M.with_ranker(tools, a.format)
+    if a.whole_sets:  # the opponent's sets, whole (issue 81)
+        from wpa.whole_sets import with_whole_sets
+
+        tools = with_whole_sets(tools, a.whole_sets)
 
     def new_bot():
         """The bot, logged in afresh (at the start, and after a dropped
