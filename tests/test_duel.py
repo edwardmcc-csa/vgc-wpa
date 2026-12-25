@@ -295,3 +295,16 @@ def test_a_closed_boards_guess_leans_the_way_the_model_does():
         shut = [n.worth for n in d.nodes if n.cells is None and not n.over]
         assert shut and all((w > 0.5) == (model is likes_a) for w in shut)
     assert got[0] > got[1]
+
+
+def test_both_new_switches_can_be_used_together():
+    from pathlib import Path
+
+    from wpa import ladder as L
+    from wpa import matches as M
+
+    a = M.parser().parse_args(["--vs", "engine", "--whole-sets", "s.json", "--duels"])
+    assert a.duels and a.whole_sets == Path("s.json")
+    assert M.run_name(a) == "engine-wholesets-duels"
+    b = L.parser().parse_args(["--whole-sets", "--duels"])
+    assert b.duels and b.whole_sets is not None
