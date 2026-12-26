@@ -29,6 +29,7 @@ def setup_models(root):
 def test_promotion_and_rollback(tmp_path, monkeypatch):
     setup_models(tmp_path)
     monkeypatch.setattr(P, "ensure_idle", lambda: None)
+    monkeypatch.setattr(P, "validate_models", lambda candidate: None)
     monkeypatch.setattr(P, "manifest", lambda old: {"new": True})
     P.change(tmp_path, "promote")
     assert (tmp_path / "models_v4/regmd/policy.json").exists()
@@ -45,6 +46,7 @@ def test_promotion_and_rollback(tmp_path, monkeypatch):
 def test_incomplete_candidate_leaves_current_models_untouched(tmp_path, monkeypatch):
     setup_models(tmp_path)
     monkeypatch.setattr(P, "ensure_idle", lambda: None)
+    monkeypatch.setattr(P, "validate_models", lambda candidate: None)
     (tmp_path / "models_md2/regmd/policy.json").unlink()
     with pytest.raises(ValueError):
         P.change(tmp_path, "promote")

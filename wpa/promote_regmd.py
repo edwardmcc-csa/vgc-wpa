@@ -8,6 +8,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+import time
 from pathlib import Path
 
 TARGETS = ("models_v4", "models_v4_avg", "models_v4_preview")
@@ -27,8 +28,8 @@ def ensure_idle() -> None:
         raise ValueError("Use the click files on the Windows model PC.")
     command = (
         "Get-CimInstance Win32_Process -ErrorAction Stop | "
-        f"Where-Object {{ $_.ProcessId -ne {os.getpid()} -and "
-        "$_.Name -match '^(python|pythonw|node).*\\.exe$' }} | "
+        f"Where-Object {{ $_.ProcessId -notin @({os.getpid()}, {os.getppid()}) -and "
+        "$_.Name -match '^(python|pythonw|node).*\\.exe$' } | "
         "Select-Object -ExpandProperty ProcessId"
     )
     running = subprocess.check_output(
@@ -36,6 +37,37 @@ def ensure_idle() -> None:
     )
     if running.strip():
         raise ValueError("Other Python/Node jobs are running; stop them first.")
+
+
+def validate_models(candidate: Path) -> None:
+    """Exercise the same loaders as the engine before replacing live models."""
+    import numpy as np
+
+    from wpa.attribution import wp_model
+    from wpa.bring import BringModel
+    from wpa.features import columns
+    from wpa.lead_model import LeadModel
+    from wpa.policy import PolicyModel
+    from wpa.replace_model import ReplaceModel
+
+    groups = "ABCDEFGHIJ"
+    ensemble = candidate / "win/regmd" / f"{groups}.ensemble.json"
+    if not ensemble.is_file():
+        raise ValueError("Candidate win ensemble has not been finished.")
+    for folder in ("win", "hidden"):
+        predict = wp_model(candidate / folder, "regmd", groups)
+        value = predict(np.zeros((1, len(columns(groups))), dtype=np.float32))
+        if not np.all(np.isfinite(value)):
+            raise ValueError(f"Invalid {folder} prediction.")
+    for name, loader in (
+        ("bring", BringModel),
+        ("policy", PolicyModel),
+        ("leads", LeadModel),
+        ("replace", ReplaceModel),
+    ):
+        loader.load(candidate / "regmd" / f"{name}.json")
+    for name in ("strength.json", "strength_by_rating.json"):
+        json.loads((candidate / "regmd" / name).read_text(encoding="utf-8"))
 
 
 def manifest(old: dict) -> dict:
@@ -64,6 +96,7 @@ def change(root: Path, action: str) -> None:
             raise ValueError("Incomplete candidate win/hidden models.")
         if not all((candidate / "regmd" / n).is_file() for n in POLICY_FILES):
             raise ValueError("Incomplete candidate policy models.")
+        validate_models(candidate)
     else:
         source = [backup / name for name in TARGETS]
     # A staging directory on the same volume makes the individual swaps atomic.
@@ -103,7 +136,7 @@ def change(root: Path, action: str) -> None:
                 shutil.rmtree(backup)
             raise
     if action == "rollback":
-        shutil.rmtree(backup)
+        backup.rename(backup.with_name(f"{backup.name}-{time.time_ns()}"))
 
 
 def main() -> None:
