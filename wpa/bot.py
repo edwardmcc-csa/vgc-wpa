@@ -361,6 +361,35 @@ def _completions(chosen: list, valid: Sequence[Sequence]) -> int:
     return n
 
 
+def pivot_candidates(battle, idents: Sequence[str]) -> dict:
+    """Map legal request orders to engine switches, without sampling."""
+    from poke_env.battle import Pokemon
+
+    from wpa.choices import Action
+
+    request = battle.last_request.get("side", {}).get("pokemon", [])
+    names = {_name(ident): i for i, ident in enumerate(idents)}
+    out = {}
+    for order in legal_orders(battle):
+        joint = []
+        for place, part in enumerate((order.first_order, order.second_order)):
+            if not battle.force_switch[place]:
+                continue
+            if part is None or not isinstance(part.order, Pokemon):
+                continue
+            if place >= len(request):
+                break
+            who = names.get(_name(request[place]["ident"]))
+            to = names.get(part.order.name)
+            if who is None or to is None:
+                break
+            joint.append(Action(who, "switch", switch_to=to))
+        else:
+            if joint:
+                out[tuple(joint)] = order
+    return out
+
+
 def pivot_order(battle, plan: Mapping[int, int], idents: Sequence[str]):
     """A switch asked for during a turn: each place asked brings in the one its
     switching move planned (`plan`: place to sheet position) when Showdown
@@ -919,7 +948,14 @@ class EngineBot(_player_base()):  # type: ignore[misc]  # pragma: no cover
         return order
 
     def _decide(self, battle, token=None, left_in_turn: float | None = None):
-        from wpa.advise import advise, advise_replacement, up_to_switch, up_to_turn
+        from wpa.advise import (
+            advise,
+            advise_pivot,
+            advise_replacement,
+            unexpected_pivot,
+            up_to_switch,
+            up_to_turn,
+        )
         from wpa.replay import with_sheets
 
         tag, role = battle.battle_tag, battle.player_role
@@ -940,10 +976,10 @@ class EngineBot(_player_base()):  # type: ignore[misc]  # pragma: no cover
                 lambda: self._live(tag, token, battle),
             )
 
+        etag = engine_tag(tag)
         try:
             log = with_sheets(live_log(lines, role), role, self.paste)
             kind = decision_kind(log, battle.force_switch)
-            etag = engine_tag(tag)
             if kind == "turn":
                 adv = advise(
                     etag,
@@ -972,7 +1008,27 @@ class EngineBot(_player_base()):  # type: ignore[misc]  # pragma: no cover
         except Exception as e:
             why = f"the advice failed: {e!r}"
         if kind == "pivot":
-            order, w = pivot_order(battle, self.plan.get(tag, {}), idents)
+            plan = self.plan.get(tag, {})
+            order, w = pivot_order(battle, plan, idents)
+            if w or unexpected_pivot(log, role):
+                try:
+                    candidates = pivot_candidates(battle, idents)
+                    if candidates:
+                        ranked = advise_pivot(
+                            etag,
+                            log,
+                            self.fmt,
+                            self.tools,
+                            role,
+                            list(candidates),
+                            stop,
+                        )
+                        if ranked:
+                            order, w = candidates[ranked[0][0]], ""
+                        elif not w:
+                            w = "unexpected pivot not valued before time limit"
+                except Exception as e:
+                    why = f"the advice failed: {e!r}"
         elif joint is not None:
             foes = (
                 foe_targets(log, role, self.tools.tables[self.fmt])
@@ -998,6 +1054,10 @@ class EngineBot(_player_base()):  # type: ignore[misc]  # pragma: no cover
                 battle, "stale", start, "", "the request passed while it thought"
             )
             return Requests.NOTHING
+        if kind == "pivot":
+            for place, forced in enumerate(battle.force_switch):
+                if forced:
+                    self.plan.get(tag, {}).pop(place, None)
         self._record(
             battle,
             kind,
