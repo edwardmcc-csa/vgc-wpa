@@ -1015,6 +1015,9 @@ class EngineBot(_player_base()):  # type: ignore[misc]  # pragma: no cover
             removed=dict(getattr(adv, "removed", {}) or {}),
             last=getattr(adv, "last", 0) if adv else 0,
             second=getattr(adv, "second", 0) if adv else 0,
+            **(
+                {"eligible": adv.eligible} if adv is not None and kind == "turn" else {}
+            ),
         )
         clock.spend(time.monotonic() - start)
         return order

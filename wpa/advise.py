@@ -858,6 +858,7 @@ class Advice:
     last: int = 0
     # within a time: the search itself (its order and first pass, Task 10)
     search: Any = None
+    eligible: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -1218,6 +1219,16 @@ def advise(
         LAST_RULES if value_last else DEFAULT_LAST,
     )
     strength = getattr(tools, "main_strength", tools.strength)
+    from wpa.duel import one_each
+
+    four = A.brought_four({r: pt.brought.get(r, set()) for r in ("p1", "p2")})
+    if own_four:
+        four[role] = set(own_four)
+    eligible = ["models", "skip-rare"]
+    if pt.hidden:
+        eligible.append("whole-sets")
+    if one_each(pt.sides, four):
+        eligible.append("duels")
     duel = _duel(pt, tools, fmt, role, own_four, full, stop)
     if duel is not None:  # one Pokemon left on each side: counted (issue 82)
         from wpa.duel import turn_values
@@ -1292,6 +1303,7 @@ def advise(
             ahead=look is not None,
             second=twice,
             search=s,
+            eligible=eligible,
         )
     strong = A.strong_mixes(tv, plain, strength)
     replies, mine = strong[other], strong[role]
@@ -1310,9 +1322,12 @@ def advise(
 
             every = adv.valued or None  # every play valued against every reply
             adv = replace(adv, choices=delay_last(adv.choices, valued=every))
-        return replace(adv, ahead=look is not None)
+        return replace(adv, ahead=look is not None, eligible=eligible)
     choices, _ = A.trim(full[role], 1.0, tools.alternatives)  # the old way
-    return _advice(tag, turn, role, pt, tv, choices, mine, replies, kept)
+    return replace(
+        _advice(tag, turn, role, pt, tv, choices, mine, replies, kept),
+        eligible=eligible,
+    )
 
 
 def after_count(stop: Callable[[], bool] | None) -> Callable[[], bool] | None:
