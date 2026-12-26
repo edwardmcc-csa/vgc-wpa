@@ -910,7 +910,11 @@ def _point(tag: str, log: str, fmt: str, tools, role: str, at: str) -> _Point:
     sheets, spreads, odds = game_tools(tag, log, fmt, tools.store, tools.bring, dex)
     if set(sheets) != {"p1", "p2"}:
         raise ReplayError("the log shows no team sheets")
-    game = D.build_game(log, table)
+    game = (
+        D.build_game(log, table, live_pivot=True)
+        if at == "pivot"
+        else D.build_game(log, table)
+    )
     states, joined = game.states[role], game.joined[role]
 
     def last(moment: str) -> int:
@@ -922,7 +926,12 @@ def _point(tag: str, log: str, fmt: str, tools, role: str, at: str) -> _Point:
             raise ReplayError(f"the log has no {what} to advise on")
         return got[-1]
 
-    moment = {"turn": "turn_start", "preview": "preview", "replacement": "after_turn"}
+    moment = {
+        "turn": "turn_start",
+        "preview": "preview",
+        "replacement": "after_turn",
+        "pivot": "live_pivot",
+    }
     kb = last(moment[at])
     kv = last("turn_start") if at == "preview" else kb  # the boards valued
     mine = states[kb]
@@ -985,7 +994,7 @@ def _point(tag: str, log: str, fmt: str, tools, role: str, at: str) -> _Point:
         table,
         tools.groups,
         ctx_v,
-        same_point=at == "preview",
+        same_point=at in ("preview", "pivot"),
         budget=tools.budget,
         role=role,
         public=hidden,
@@ -1883,9 +1892,48 @@ def up_to_switch(log: str, turn: int | None) -> str:
         raise ReplayError(f"this game never reached turn {turn}")
     end = next((k for k in starts if k > i), len(lines))
     up = next((k for k in range(i, end) if lines[k] == "|upkeep"), -1)
-    if up < 0 or not any(x.startswith("|faint|") for x in lines[i:up]):
+    # A Perish Song faint can arrive after upkeep but before the next switch.
+    cut = up + 1
+    if up >= 0:
+        for k in range(up + 1, end):
+            if lines[k].startswith(("|switch|", "|drag|", "|move|", "|win|", "|tie|")):
+                break
+            if lines[k].startswith("|faint|"):
+                cut = k + 1
+    if up < 0 or not any(x.startswith("|faint|") for x in lines[i:cut]):
         raise ReplayError(f"nothing fell at the end of turn {turn}: no forced switch")
-    return "\n".join(lines[: up + 1]) + "\n|\n"
+    return "\n".join(lines[:cut]) + "\n|\n"
+
+
+def advise_pivot(
+    tag: str,
+    log: str,
+    fmt: str,
+    tools,
+    role: str,
+    choices: Sequence[Joint],
+    stop: Callable[[], bool] | None = None,
+) -> list[tuple[Joint, float]]:
+    """Rate legal forced entries on the current board, including entry effects.
+
+    Remaining actions are not simulated: this is a board-value comparison
+    under the same time limit as the original turn.
+    """
+    from wpa import attribution as A
+
+    tools = _own(tools, fmt, log)
+    pt = _point(tag, log, fmt, tools, role, "pivot")
+    tv = A.TurnValues(A.SwitchIns(pt.rv), pt.sides, pt.fld, pt.bw)
+    ranked = []
+    value = tv.for_role(role)
+    for joint in choices:
+        if stop is not None and stop():
+            break
+        pair = (joint, ()) if role == "p1" else ((), joint)
+        if tv.prepare([pair], stop) is False:
+            break
+        ranked.append((joint, value(joint, ())))
+    return sorted(ranked, key=lambda x: -x[1])
 
 
 def advise_replacement(

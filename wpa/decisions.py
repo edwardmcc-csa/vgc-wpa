@@ -1121,7 +1121,7 @@ def _context(walker: _Walker) -> dict:
     }
 
 
-def build_game(log: str, table: Durations) -> Game:
+def build_game(log: str, table: Durations, *, live_pivot: bool = False) -> Game:
     walker = _Walker(table)
     board = _Board()
     players = {}
@@ -1217,6 +1217,9 @@ def build_game(log: str, table: Durations) -> Game:
                     over = True
                 board.handle(p)
             walker.feed(line)
+    if live_pivot and not over:
+        for r in ROLES:
+            snap(r, i + 1, "live_pivot")
     walker.flush()
     board.close_intimidate()
 
