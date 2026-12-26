@@ -952,6 +952,7 @@ class EngineBot(_player_base()):  # type: ignore[misc]  # pragma: no cover
             advise,
             advise_pivot,
             advise_replacement,
+            unexpected_pivot,
             up_to_switch,
             up_to_turn,
         )
@@ -1009,7 +1010,7 @@ class EngineBot(_player_base()):  # type: ignore[misc]  # pragma: no cover
         if kind == "pivot":
             plan = self.plan.get(tag, {})
             order, w = pivot_order(battle, plan, idents)
-            if w:
+            if w or unexpected_pivot(log, role):
                 try:
                     candidates = pivot_candidates(battle, idents)
                     if candidates:
@@ -1024,6 +1025,8 @@ class EngineBot(_player_base()):  # type: ignore[misc]  # pragma: no cover
                         )
                         if ranked:
                             order, w = candidates[ranked[0][0]], ""
+                        elif not w:
+                            w = "unexpected pivot not valued before time limit"
                 except Exception as e:
                     why = f"the advice failed: {e!r}"
         elif joint is not None:
@@ -1051,6 +1054,10 @@ class EngineBot(_player_base()):  # type: ignore[misc]  # pragma: no cover
                 battle, "stale", start, "", "the request passed while it thought"
             )
             return Requests.NOTHING
+        if kind == "pivot":
+            for place, forced in enumerate(battle.force_switch):
+                if forced:
+                    self.plan.get(tag, {}).pop(place, None)
         self._record(
             battle,
             kind,

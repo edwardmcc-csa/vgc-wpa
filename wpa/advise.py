@@ -1905,6 +1905,28 @@ def up_to_switch(log: str, turn: int | None) -> str:
     return "\n".join(lines[:cut]) + "\n|\n"
 
 
+def unexpected_pivot(log: str, role: str) -> bool:
+    """A forced exit trigger on this side that has not been followed by entry."""
+    pending: set[str] = set()
+    for line in log.splitlines():
+        parts = line.split("|")
+        if len(parts) < 3:
+            continue
+        event, ident = parts[1:3]
+        if event == "turn":
+            pending.clear()
+        elif ident.startswith(role):
+            slot = ident[:3]
+            if event in ("switch", "drag"):
+                pending.discard(slot)
+            elif event in ("-activate", "-ability", "-enditem") and any(
+                marker in line.lower()
+                for marker in ("emergency exit", "wimp out", "eject button")
+            ):
+                pending.add(slot)
+    return bool(pending)
+
+
 def advise_pivot(
     tag: str,
     log: str,

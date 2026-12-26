@@ -79,3 +79,13 @@ def test_timed_pivot_uses_real_turn_values(monkeypatch):
         AD.advise_pivot("tag", "", "regmd", object(), "p1", [low, high], Stop())[0][0]
         == high
     )
+
+
+def test_unexpected_trigger_ignores_an_existing_stale_plan():
+    from wpa.advise import unexpected_pivot
+
+    log = "|turn|4\n|-activate|p1a: Golisopod|ability: Emergency Exit"
+    assert unexpected_pivot(log, "p1")
+    assert not unexpected_pivot(log, "p2")
+    assert not unexpected_pivot(log + "\n|switch|p1a: A|A|100/100", "p1")
+    assert not unexpected_pivot(log + "\n|turn|5", "p1")
