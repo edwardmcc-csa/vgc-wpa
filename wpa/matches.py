@@ -291,6 +291,20 @@ def opponent_note(folder: Path) -> str:
     )
 
 
+def advice_failures(rows: Sequence[Mapping], team_key: str = "bot_team") -> str:
+    """Count genuine advice exceptions by team (one-based pool number)."""
+    teams: Counter[str] = Counter()
+    for row in rows:
+        team = row.get(team_key)
+        label = f"team {team + 1}" if isinstance(team, int) else "unknown team"
+        teams[label] += sum(
+            str(d.get("why", "")).startswith("the advice failed:")
+            for d in row.get("decisions", [])
+        )
+    failures = ", ".join(f"{team}: {n}" for team, n in sorted(teams.items()) if n)
+    return f"Advice failures: {sum(teams.values())} ({failures})" if failures else ""
+
+
 def summary(rows: Sequence[Mapping]) -> str:
     """The gate's numbers: the win rate with its 95% interval, and the counts
     of crashes, illegal choices and timeouts; how often the clock stopped the
@@ -353,6 +367,8 @@ def summary(rows: Sequence[Mapping]) -> str:
             f"{swapped} of {len(decisions)}; searches stopped by the clock: "
             f"{stopped} of {len(turns)}"
         )
+        if failures := advice_failures(rs):
+            out.append(f"  {failures}")
         cuts: Counter = Counter()
         for d in turns:
             cuts.update(d.get("removed") or {})
