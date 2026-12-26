@@ -867,6 +867,7 @@ class Advice:
     last: int = 0
     # within a time: the search itself (its order and first pass, Task 10)
     search: Any = None
+    eligible: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -1236,6 +1237,18 @@ def advise(
         LAST_RULES if value_last else DEFAULT_LAST,
     )
     strength = getattr(tools, "main_strength", tools.strength)
+    from wpa.duel import one_each
+
+    four = A.brought_four({r: pt.brought.get(r, set()) for r in ("p1", "p2")})
+    if own_four:
+        four[role] = set(own_four)
+    eligible = ["models"]  # the switches that could act on this turn (issue 107)
+    if several_spread(pt.rv, full):
+        eligible.append("skip-rare")
+    if pt.hidden:
+        eligible.append("whole-sets")
+    if one_each(pt.sides, four):
+        eligible.append("duels")
     duel = _duel(pt, tools, fmt, role, own_four, full, stop)
     if duel is not None:  # one Pokemon left on each side: counted (issue 82)
         from wpa.duel import turn_values
@@ -1310,6 +1323,7 @@ def advise(
             ahead=look is not None,
             second=twice,
             search=s,
+            eligible=eligible,
         )
     strong = A.strong_mixes(tv, plain, strength)
     replies, mine = strong[other], strong[role]
@@ -1328,9 +1342,38 @@ def advise(
 
             every = adv.valued or None  # every play valued against every reply
             adv = replace(adv, choices=delay_last(adv.choices, valued=every))
-        return replace(adv, ahead=look is not None)
+        return replace(adv, ahead=look is not None, eligible=eligible)
     choices, _ = A.trim(full[role], 1.0, tools.alternatives)  # the old way
-    return _advice(tag, turn, role, pt, tv, choices, mine, replies, kept)
+    return replace(
+        _advice(tag, turn, role, pt, tv, choices, mine, replies, kept),
+        eligible=eligible,
+    )
+
+
+def several_spread(rv, full: Mapping[str, Sequence]) -> bool:
+    """Can both foes be hit by two or more moves of one turn? Then there are many
+    boards after it, and leaving out the rare ones saves time (issue 90)."""
+    if rv is None or not hasattr(rv, "move"):
+        return False
+    from wpa.policy import SPREAD
+
+    def most(joints) -> int:
+        return max(
+            (
+                sum(
+                    1
+                    for a in j
+                    if a.kind == "move"
+                    and a.move
+                    and rv.move(a.move).get("target") in SPREAD
+                    and rv.move(a.move).get("category") != "Status"
+                )
+                for j, _p in joints
+            ),
+            default=0,
+        )
+
+    return sum(most(full[r]) for r in ("p1", "p2")) >= 2
 
 
 def after_count(stop: Callable[[], bool] | None) -> Callable[[], bool] | None:

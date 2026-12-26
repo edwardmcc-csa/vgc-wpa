@@ -15,12 +15,15 @@ and any two are together as often as apart. The next round holds the other eight
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
+import random
 import statistics
 import subprocess
 import sys
 import time
-from collections.abc import Sequence
+from collections import Counter
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from itertools import product
 from pathlib import Path
@@ -35,6 +38,7 @@ MODELS = "models_md2"
 OUT, LOGS = Path("reports/twins"), Path("battle_logs_bot/twins")
 POOL = Path("reports/bot/pool_regmd.json")
 CORES = 2  # for each side: two games at a time fill eight cores
+SEAT_GAMES = 600  # from then on an uneven share of the seats needs a reason
 SEED = 100  # each run draws other pairs of teams
 
 
@@ -47,24 +51,28 @@ class Run:
     theirs: tuple[str, ...]
 
 
-def runs() -> list[Run]:
+def runs(switches: Sequence[str] = tuple(SWITCHES)) -> list[Run]:
     """All sixteen ways to share the four things out, the first eight a fair round
     of their own (an even number of things on), and the last eight another."""
     ways = [
-        tuple(s for s, on in zip(SWITCHES, way) if on)
-        for way in product((True, False), repeat=len(SWITCHES))
+        tuple(s for s, on in zip(switches, way) if on)
+        for way in product((True, False), repeat=len(switches))
     ]
     ways.sort(key=lambda ours: len(ours) % 2)
-    every = tuple(SWITCHES)
+    every = tuple(switches)
     return [
         Run(i, ours, tuple(s for s in every if s not in ours))
         for i, ours in enumerate(ways)
     ]
 
 
-def plan(rounds: int, games: int) -> list[tuple[Run, int]]:
+def plan(
+    rounds: int, games: int, switches: Sequence[str] = tuple(SWITCHES)
+) -> list[tuple[Run, int]]:
     """The runs of the first `rounds` rounds and how many games each has to reach."""
-    every = runs()
+    every = runs(switches)
+    if len(switches) < 3:
+        return [(run, games * (r + 1)) for r in range(rounds) for run in every]
     half = len(every) // 2
     return [
         (run, games * (r // 2 + 1))
@@ -109,23 +117,33 @@ class Count:
     games: int = 0
 
 
-def _folders(out: Path, cores: int = CORES) -> list[tuple[Run, Path]]:
+def _folders(
+    out: Path,
+    cores: int = CORES,
+    switches: Sequence[str] = tuple(SWITCHES),
+    models: str = MODELS,
+) -> list[tuple[Run, Path]]:
     from wpa.matches import parser, run_name
 
     got = []
-    for run in runs():
-        a = parser().parse_args(argv(run, 0, out, LOGS, cores=cores))
+    for run in runs(switches):
+        a = parser().parse_args(argv(run, 0, out, LOGS, cores=cores, models=models))
         got.append((run, Path(out) / run_name(a)))
     return got
 
 
-def count(out: Path, cores: int = CORES) -> dict[str, Count]:
+def count(
+    out: Path,
+    cores: int = CORES,
+    switches: Sequence[str] = tuple(SWITCHES),
+    models: str = MODELS,
+) -> dict[str, Count]:
     """For each thing, the games won by the side that had it on. A side that runs
     out of time has lost; a game without a result isn't counted."""
     from wpa.matches import rows_of
 
-    got = {s: Count() for s in SWITCHES}
-    for run, folder in _folders(out, cores):
+    got = {s: Count() for s in switches}
+    for run, folder in _folders(out, cores, switches, models):
         for row in rows_of(folder):
             if row.get("crashed") or row.get("won") is None:
                 continue
@@ -161,6 +179,76 @@ def _sides(folder: Path, run: Run) -> list[Side]:
     return out
 
 
+def ladder_pool(
+    games: Iterable[tuple[str, str]],
+    splits: Mapping[str, str],
+    limit: int = 200,
+    seed: int = SEED,
+) -> list[dict]:
+    """Teams as one meets them on the ladder, unusual ones included: `limit`
+    different team sheets drawn from the games that no model and no book of sets
+    learned from, each as likely as it came up there."""
+    from wpa.team_pool import sides
+
+    seen = [
+        side
+        for tag, log in games
+        if splits.get(tag) == "validation"
+        for side in sides(log)
+        if len(side["species"]) == 6
+    ]
+    counts = Counter(side["packed"] for side in seen)
+    random.Random(seed).shuffle(seen)
+    drawn: dict[str, dict] = {}
+    for side in seen:
+        drawn.setdefault(side["packed"], side)
+    return [dict(t, count=counts[x]) for x, t in list(drawn.items())[:limit]]
+
+
+def seat_counts(rows: Sequence[dict]) -> dict[str, tuple[int, int]]:
+    """Games won and played by the side that sends the challenge, for each seat."""
+    counts = {"p1": (0, 0), "p2": (0, 0)}
+    for row in rows:
+        role = row.get("role")
+        if role not in counts or row.get("crashed") or row.get("won") is None:
+            continue
+        wins, games = counts[role]
+        counts[role] = wins + int(row["won"]), games + 1
+    return counts
+
+
+def eligible_game(row: dict, opponent: Sequence[dict], switch: str) -> bool | None:
+    """Did a game have a turn on which `switch` could act (`Advice.eligible`)? None
+    when that wasn't written down for both sides."""
+    own = [d for d in row.get("decisions", []) if "eligible" in d]
+    other = [d for d in opponent if "eligible" in d]
+    if any(switch in d["eligible"] for d in [*own, *other]):
+        return True
+    return False if own and other else None
+
+
+def eligible_results(folders, switches) -> dict[str, Count]:
+    """As `count`, of the games in which a thing could act."""
+    from wpa.matches import rows_of
+
+    out = {s: Count() for s in switches}
+    for run, folder in folders:
+        opponent = {}
+        for path in sorted(folder.glob("opp-part-*.jsonl")):
+            for line in path.read_text(encoding="utf-8").splitlines():
+                if line.strip():
+                    row = json.loads(line)
+                    opponent[row["k"]] = row["decisions"]
+        for row in rows_of(folder):
+            if row.get("crashed") or row.get("won") is None:
+                continue
+            for s, result in out.items():
+                if eligible_game(row, opponent.get(row["k"], []), s) is True:
+                    result.games += 1
+                    result.wins += bool(row["won"]) == (s in run.ours)
+    return out
+
+
 def _advice_failures(folders: Sequence[tuple[Run, Path]]) -> str:
     """The choices for which the advice failed, of both sides together, by team."""
     from wpa.matches import advice_failures, rows_of
@@ -182,12 +270,17 @@ def _advice_failures(folders: Sequence[tuple[Run, Path]]) -> str:
     return advice_failures(rows, "team")
 
 
-def report(out: Path, cores: int = CORES) -> str:
+def report(
+    out: Path,
+    cores: int = CORES,
+    switches: Sequence[str] = tuple(SWITCHES),
+    models: str = MODELS,
+) -> str:
     """The table for the PO, and what went wrong on the way."""
     from wpa.matches import rows_of, wilson
 
-    got = count(out, cores)
-    folders = _folders(out, cores)
+    got = count(out, cores, switches, models)
+    folders = _folders(out, cores, switches, models)
     rows = [row for _run, folder in folders for row in rows_of(folder)]
     if not rows:
         return "No games played yet."
@@ -208,7 +301,32 @@ def report(out: Path, cores: int = CORES) -> str:
             f"{SWITCHES[s]:29}{f'{c.wins} of {c.games}':>16}{rate:>7.0%} {span:>12}"
             f"   {_says(lo, hi)}"
         )
-    lines += ["", *_clock(sides), ""]
+    could = {s: c for s, c in eligible_results(folders, switches).items() if c.games}
+    fewer = {s: c for s, c in could.items() if c.games < got[s].games}
+    if fewer:
+        lines += ["", "Only the games in which it could make a difference:"]
+    for s, c in fewer.items():
+        lo, hi = wilson(c.wins, c.games)
+        lines.append(
+            f"  {SWITCHES[s]:27}{f'{c.wins} of {c.games}':>16}{c.wins / c.games:>7.0%} "
+            f"{f'{100 * lo:.0f}% to {100 * hi:.0f}%':>12}   {_says(lo, hi)}"
+        )
+    seats = seat_counts(rows)
+    wins, total = (sum(v[i] for v in seats.values()) for i in (0, 1))
+    if total:
+        lo, hi = wilson(wins, total)
+        lines += [
+            "",
+            f"The side that sends the challenge won {wins} of {total} "
+            f"({wins / total:.0%}, could be {100 * lo:.0f}% to {100 * hi:.0f}%). "
+            "50% is expected.",
+        ]
+        if total >= SEAT_GAMES and (lo > 0.5 or hi < 0.5):
+            lines.append(
+                "That is more than chance: find the reason before trusting small "
+                "differences. Tell Claude."
+            )
+    lines += ["", *_clock(sides, switches), ""]
     lost = sum(1 for row in rows if row.get("crashed"))
     if lost:
         lines.append(f"{lost} games with no result (left out).")
@@ -227,13 +345,16 @@ def report(out: Path, cores: int = CORES) -> str:
     return "\n".join(lines).rstrip()
 
 
-def _clock(sides: Sequence[Side]) -> list[str]:
+def _clock(
+    sides: Sequence[Side], switches: Sequence[str] = tuple(SWITCHES)
+) -> list[str]:
     """What each thing does to the thinking time."""
     out = [
         f"{'Seconds a turn (middle value), and':38}{'with it':>10}{'without':>11}",
         "how many turns the clock cut short:",
     ]
-    for s, name in SWITCHES.items():
+    for s in switches:
+        name = SWITCHES[s]
         cells = []
         for on in (True, False):
             turns = [
@@ -258,7 +379,7 @@ def play(a: argparse.Namespace) -> None:  # pragma: no cover - plays on a server
 
     end = time.monotonic() + 3600 * a.hours
     a.out.mkdir(parents=True, exist_ok=True)
-    for run, games in plan(a.rounds, a.games):
+    for run, games in plan(a.rounds, a.games, a.switches):
         args = argv(run, games, a.out, a.logs, a.models, a.workers, a.cores, a.pool)
         folder = a.out / run_name(parser().parse_args(args))
         if len(done_games(folder)) >= games:
@@ -274,16 +395,47 @@ def play(a: argparse.Namespace) -> None:  # pragma: no cover - plays on a server
             raise SystemExit("This run stopped with an error (see above).")
         if len(done_games(folder)) < games:
             raise SystemExit("This run ended before its games were played (see above).")
-        text = report(a.out, a.cores)
+        text = report(a.out, a.cores, a.switches, a.models)
         (a.out / "summary.txt").write_text(text + "\n", encoding="utf-8")
         print("\n" + text)
     else:
         print("All rounds are played.")
 
 
+def in_use(models: Path, live: Path = Path("models_v4")) -> bool:
+    """Are these models the ones the bot plays with (`wpa.promote_regmd`)?"""
+    new, now = (Path(f) / "regmd" / "policy.json" for f in (models, live))
+    return new.is_file() and now.is_file() and new.read_bytes() == now.read_bytes()
+
+
+def make_ladder_pool(
+    logs: Path, splits: Path, teams: int, pool: Path
+) -> None:  # pragma: no cover - reads the games on the PC
+    """Writes a pool of teams from the ladder, ready to play with."""
+    from wpa import matches as M
+    from wpa.spreads import UsageStore
+    from wpa.team_pool import read_logs
+    from wpa.team_sheets import load_dexes
+
+    known = json.loads(splits.read_text(encoding="utf-8"))["games"]
+    raw = ladder_pool(read_logs(logs), known, teams)
+    if len(raw) < 2:
+        raise SystemExit(f"No team sheets were found in {logs}.")
+    M._use_format("regmd")
+    usage = UsageStore("usage_stats").for_game(
+        f"{M.FORMAT}-0", f"|t:|{int(time.time())}\n"
+    )
+    dex = load_dexes(Path("pokemon-showdown"))["regmd"]
+    pool.parent.mkdir(parents=True, exist_ok=True)
+    pool.write_text(
+        json.dumps(M.make_pool(raw, usage, dex), indent=1), encoding="utf-8"
+    )
+    print(f"{len(raw)} teams from the ladder, in {pool}")
+
+
 def main(argv_: Sequence[str] | None = None) -> None:  # pragma: no cover
     p = argparse.ArgumentParser(description="The bot against its twin.")
-    p.add_argument("what", choices=("play", "report"))
+    p.add_argument("what", choices=("play", "report", "ladder-pool"))
     p.add_argument("--rounds", type=int, default=8, help="8 runs each (default 8)")
     p.add_argument("--games", type=int, default=20, help="games a run, each round")
     p.add_argument("--hours", type=float, default=10, help="no new run after these")
@@ -293,9 +445,48 @@ def main(argv_: Sequence[str] | None = None) -> None:  # pragma: no cover
     p.add_argument("--pool", type=Path, default=POOL)
     p.add_argument("--out", type=Path, default=OUT)
     p.add_argument("--logs", type=Path, default=LOGS)
+    p.add_argument(
+        "--switches", nargs="+", choices=tuple(SWITCHES), default=list(SWITCHES)
+    )
+    p.add_argument("--teams", type=int, default=200, help="for ladder-pool")
+    p.add_argument("--ladder-logs", type=Path, default=Path("data_md2/logs"))
+    p.add_argument("--splits", type=Path, default=Path("data_md2/splits.json"))
     a = p.parse_args(argv_)
+    if a.what == "ladder-pool":
+        if a.pool == POOL:
+            p.error("Name another file with --pool: this one holds the popular teams.")
+        make_ladder_pool(a.ladder_logs, a.splits, a.teams, a.pool)
+        return
+    if len(set(a.switches)) != len(a.switches):
+        p.error("Switches must be unique.")
+    if tuple(a.switches) != tuple(SWITCHES) and a.out == OUT:
+        p.error("Use a new --out folder for a focused run.")
+    if a.what == "play":
+        if "models" in a.switches and in_use(Path(a.models)):
+            p.error(
+                "The bot plays with these models already, so there is nothing to "
+                "compare. Leave them out: --switches whole-sets duels skip-rare "
+                "--out reports/twins2"
+            )
+        if a.out != OUT and a.logs == LOGS:
+            a.logs = a.out / "logs"
+        if a.pool != POOL and a.out == OUT:
+            p.error("Use a new --out directory for a different pool.")
+        if not a.pool.is_file():
+            p.error(f"Pool not found: {a.pool}")
+        config = {
+            "pool_sha256": hashlib.sha256(a.pool.read_bytes()).hexdigest(),
+            "switches": a.switches,
+            "models": a.models,
+            "cores": a.cores,
+        }
+        stamp = a.out / "experiment.json"
+        if stamp.exists() and json.loads(stamp.read_text(encoding="utf-8")) != config:
+            p.error("Experiment settings have changed; use a new --out folder.")
+        a.out.mkdir(parents=True, exist_ok=True)
+        stamp.write_text(json.dumps(config, indent=2), encoding="utf-8")
     if a.what == "report":
-        print(report(a.out, a.cores))
+        print(report(a.out, a.cores, a.switches, a.models))
     else:
         play(a)
 
