@@ -27,3 +27,21 @@ issue 56's: recommended when the win model's Brier score and log loss are both b
 both groups, with the whole interval on the good side, and no measure over all games is
 worse with its whole interval on the bad side. Turns and ratings are printed beside it
 and decide nothing.
+
+## Putting them into use (issue 106)
+
+**Double-click** `training\promote_regmd.cmd` when no bot game or training runs. It takes
+about two minutes:
+
+1. It loads the new models once, as the engine does.
+2. It keeps the old ones in `reports\regmd_before_promotion`.
+3. It puts the new ones in the three folders that the bot, the advice and the reviews
+   read, and writes the baseline manifest again.
+4. It asks the engine about five fixed positions, with their team sheet open and
+   hidden, and says whether the numbers are exactly those of `models_md2`.
+
+`training\rollback_regmd.cmd` brings the old ones back. If a step fails, everything is
+put back as it was. Reg M-A, M-B and M-C are not touched.
+
+Afterwards the bot's twin games (`docs/TWINS.md`) have nothing left to compare under
+"the new models": both sides have them.
