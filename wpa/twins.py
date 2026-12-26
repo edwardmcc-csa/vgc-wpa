@@ -161,6 +161,27 @@ def _sides(folder: Path, run: Run) -> list[Side]:
     return out
 
 
+def _advice_failures(folders: Sequence[tuple[Run, Path]]) -> str:
+    """The choices for which the advice failed, of both sides together, by team."""
+    from wpa.matches import advice_failures, rows_of
+
+    rows = []
+    for _run, folder in folders:
+        games = {row["k"]: row for row in rows_of(folder)}
+        rows += [
+            {"team": row.get("bot_team"), "decisions": row["decisions"]}
+            for row in games.values()
+        ]
+        for path in sorted(Path(folder).glob("opp-part-*.jsonl")):
+            for x in path.read_text(encoding="utf-8").splitlines():
+                if x.strip():
+                    row = json.loads(x)
+                    # games from before the twin's team was kept with its choices
+                    team = row.get("opp_team", games.get(row["k"], {}).get("opp_team"))
+                    rows.append({"team": team, "decisions": row["decisions"]})
+    return advice_failures(rows, "team")
+
+
 def report(out: Path, cores: int = CORES) -> str:
     """The table for the PO, and what went wrong on the way."""
     from wpa.matches import rows_of, wilson
@@ -198,6 +219,11 @@ def report(out: Path, cores: int = CORES) -> str:
     swapped = sum(1 for d in choices if d.get("why"))
     if swapped:
         lines.append(f"{swapped} of {len(choices)} choices weren't the engine's own.")
+    if failures := _advice_failures(folders):
+        lines += [
+            "",
+            f"{failures}. Without advice a side plays at random: tell Claude.",
+        ]
     return "\n".join(lines).rstrip()
 
 

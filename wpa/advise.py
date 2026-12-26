@@ -315,10 +315,12 @@ def _damage_worth(rv):
     """How much of the foes' hit points an action takes on a board (`_world`),
     on average: each attack's rolls at its accuracy, as shares of the foes'
     full hit points, no more than they have left. 0 for anything else."""
+    from wpa.resolver import RETURNS
+
     dealt: dict[tuple, float] = {}
 
     def worth(w, q: str, a) -> float:
-        if a.kind != "move" or not a.move:
+        if a.kind != "move" or not a.move or a.move in RETURNS:
             return 0.0
         m = rv.move(a.move)
         if m.get("category") in (None, "Status"):
@@ -533,6 +535,7 @@ def knockouts_first(
     if not ours or not theirs or rv is None or not hasattr(rv, "_rolls"):
         return []
     from wpa.decisions import PROTECT_MOVES
+    from wpa.resolver import RETURNS
 
     other = "p2" if role == "p1" else "p1"
     base = _world(tv.sides, tv.fld)
@@ -581,7 +584,7 @@ def knockouts_first(
         key = (id(w), a.user, a.move, a.target, i)
         if key not in rolls:
             rolls[key] = None
-            if attacking(a):
+            if attacking(a) and a.move not in RETURNS:
                 m = rv.move(a.move)
                 tgts = rv._targets_all(w, role, a, m)
                 if (other, i) in tgts:
@@ -677,6 +680,8 @@ def disruptors_first(
     rv = getattr(tv, "resolver", None)
     if not ours or not theirs or rv is None or not hasattr(rv, "_rolls"):
         return []
+    from wpa.resolver import RETURNS
+
     other = "p2" if role == "p1" else "p1"
     base = _world(tv.sides, tv.fld)
     foes = [
@@ -728,7 +733,11 @@ def disruptors_first(
                 continue
             stopped, cut = False, 0.0
             for a in j:
-                if a.kind != "move" or a.target not in (("foe", i), None):
+                if (
+                    a.kind != "move"
+                    or a.move in RETURNS
+                    or a.target not in (("foe", i), None)
+                ):
                     continue
                 if a.move == "fakeout":
                     stopped = stopped or (
