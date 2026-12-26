@@ -71,3 +71,26 @@ def test_ranker_does_not_estimate_return_damage_before_hit(move):
     world = AD._world({"p1": [mon], "p2": [mon]}, SimpleNamespace())
     action = Action(0, "move", move=move, target=("foe", 0))
     assert ranker._dealt(Rolls(), world, "p1", action) == {}
+
+
+def test_the_twin_report_names_the_team_of_either_side(tmp_path):
+    """Both sides' failures in one line, also for games whose twin kept no team."""
+    import json
+
+    from wpa import twins as T
+
+    run = T.runs()[0]
+    folder = tmp_path / M.run_name(
+        M.parser().parse_args(T.argv(run, 1, tmp_path, tmp_path))
+    )
+    folder.mkdir()
+    bad = {"kind": "turn", "seconds": 1, "why": "the advice failed: KeyError"}
+    fine = {"kind": "turn", "seconds": 1, "why": ""}
+    row = {"k": 0, "vs": folder.name, "won": True, "crashed": "", "bot_team": 3}
+    row |= {"opp_team": 27, "decisions": [fine]}
+    (folder / "part-0.jsonl").write_text(json.dumps(row))
+    text = T.report(tmp_path)
+    assert "Advice failures" not in text and "tell Claude" not in text
+    twin = {"k": 0, "decisions": [bad, bad, fine]}
+    (folder / "opp-part-0.jsonl").write_text(json.dumps(twin))
+    assert "Advice failures: 2 (team 28: 2)" in T.report(tmp_path)
