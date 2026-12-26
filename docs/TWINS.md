@@ -22,6 +22,33 @@ It needs the local Reg M-D server (runbook, section 29) and the book `reports\se
 
 Two games run at the same time, with two processor cores and about 2.5 GB of memory for each side. With less than 10 GB free, use `--workers 1`.
 
+The report also shows:
+
+- **only the games in which a switch could act**, when that isn't all of them. Counting to the end needs one Pokemon left on each side. Leaving out rare boards matters on turns with two or more moves that hit both foes;
+- **how often the side that sends the challenge won.** 50% is expected. If it is clearly uneven after 600 games, the report asks for the reason (#107).
+
+## One thing at a time, and unusual teams (#107)
+
+A thing that is settled can be left out, so that the others get the games. The new models are left out once the bot uses them (`training\promote_regmd.cmd`):
+
+    python -m wpa.twins play --switches whole-sets duels skip-rare --out reports\twins2 --hours 10
+
+Whole hidden sets help when a set is unusual, and the 40 popular teams hardly have any. This makes a pool of 200 teams drawn from the ladder as they come up there, only from games that no model and no book of sets learned from, and plays with them:
+
+    python -m wpa.twins ladder-pool --pool reports\bot\twins_ladder.json
+    python -m wpa.twins play --switches whole-sets duels skip-rare --pool reports\bot\twins_ladder.json --out reports\twins_ladder --hours 10
+
+Each kind of run has its own folder. It refuses to go on in a folder with other settings.
+
+## Only the endings (#107)
+
+Only one whole game in eight gets to one against one. This starts there, from real ladder games that no model learned from:
+
+    python -m wpa.twin_endgames play --positions 300
+    python -m wpa.twin_endgames report
+
+Each ending is played with the count on for either side and the same dice. It needs no server. Several can run side by side with `--part 0 4`, `--part 1 4` and so on. The engine's own turn rules play the turns, both sheets are open, and after the first turn the plays are weighed by their worth alone.
+
 ## How sure the answer is
 
 | Games | Share of wins that counts as "wins more" |
