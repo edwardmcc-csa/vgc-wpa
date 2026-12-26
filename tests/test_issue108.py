@@ -89,3 +89,17 @@ def test_unexpected_trigger_ignores_an_existing_stale_plan():
     assert not unexpected_pivot(log, "p2")
     assert not unexpected_pivot(log + "\n|switch|p1a: A|A|100/100", "p1")
     assert not unexpected_pivot(log + "\n|turn|5", "p1")
+
+
+def test_pivot_candidates_map_real_showdown_request():
+    pytest.importorskip("poke_env")
+    from tests.test_bot import IDENTS, _battle_until
+    from wpa.bot import legal_orders, pivot_candidates
+
+    battle, _ = _battle_until(3)
+    got = pivot_candidates(battle, IDENTS)
+    assert got
+    assert {o.message for o in got.values()} == {
+        o.message for o in legal_orders(battle)
+    }
+    assert all(j[0].user == 4 for j in got)
