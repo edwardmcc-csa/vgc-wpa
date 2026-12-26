@@ -1219,7 +1219,7 @@ def build_game(log: str, table: Durations, *, live_pivot: bool = False) -> Game:
             walker.feed(line)
     if live_pivot and not over:
         for r in ROLES:
-            snap(r, i + 1, "live_pivot")
+            snap(r, i + 1, "mid_turn")
     walker.flush()
     board.close_intimidate()
 

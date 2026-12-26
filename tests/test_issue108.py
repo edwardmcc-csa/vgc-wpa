@@ -49,3 +49,33 @@ def test_unplanned_switch_is_ranked_from_live_board(monkeypatch, trigger):
         lambda: False,
     )
     assert ranked[0][0] == high
+
+
+def test_timed_pivot_uses_real_turn_values(monkeypatch):
+    low = (Action(0, "switch", switch_to=2),)
+    high = (Action(0, "switch", switch_to=3),)
+
+    class RV:
+        def replace(self, sides, fld, actions):
+            return [SimpleNamespace(prob=1.0, winner=None, choice=actions["p1"])]
+
+    class Stop:
+        def __call__(self):
+            return False
+
+        def hard(self):
+            return False
+
+    pt = SimpleNamespace(
+        wp=0.4,
+        hidden=True,
+        sides={},
+        fld=None,
+        rv=RV(),
+        bw=lambda outcomes: [0.8 if o.choice == high else 0.2 for o in outcomes],
+    )
+    monkeypatch.setattr(AD, "_point", lambda *a: pt)
+    assert (
+        AD.advise_pivot("tag", "", "regmd", object(), "p1", [low, high], Stop())[0][0]
+        == high
+    )

@@ -930,7 +930,7 @@ def _point(tag: str, log: str, fmt: str, tools, role: str, at: str) -> _Point:
         "turn": "turn_start",
         "preview": "preview",
         "replacement": "after_turn",
-        "pivot": "live_pivot",
+        "pivot": "mid_turn",
     }
     kb = last(moment[at])
     kv = last("turn_start") if at == "preview" else kb  # the boards valued
@@ -1930,7 +1930,8 @@ def advise_pivot(
         if stop is not None and stop():
             break
         pair = (joint, ()) if role == "p1" else ((), joint)
-        if tv.prepare([pair], stop) is False:
+        # SwitchIns resolves a single entry, without a hard-stop parameter.
+        if tv.prepare([pair], (lambda: stop()) if stop is not None else None) is False:
             break
         ranked.append((joint, value(joint, ())))
     return sorted(ranked, key=lambda x: -x[1])
