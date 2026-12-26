@@ -163,7 +163,7 @@ def _sides(folder: Path, run: Run) -> list[Side]:
 
 def report(out: Path, cores: int = CORES) -> str:
     """The table for the PO, and what went wrong on the way."""
-    from wpa.matches import rows_of, wilson
+    from wpa.matches import advice_failures, opponent_note, rows_of, wilson
 
     got = count(out, cores)
     folders = _folders(out, cores)
@@ -198,6 +198,11 @@ def report(out: Path, cores: int = CORES) -> str:
     swapped = sum(1 for d in choices if d.get("why"))
     if swapped:
         lines.append(f"{swapped} of {len(choices)} choices weren't the engine's own.")
+    if failures := advice_failures(rows):
+        lines.append(failures)
+    for _run, folder in folders:
+        if note := opponent_note(folder):
+            lines.append(f"{folder.name}: {note.strip()}")
     return "\n".join(lines).rstrip()
 
 

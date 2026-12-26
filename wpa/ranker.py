@@ -97,7 +97,9 @@ def _joint(play: list[dict]):
 def _dealt(rv, w, q: str, a) -> dict[tuple, float]:
     """The shares of each target's full hit points an action takes, on
     average, no more than it has left."""
-    if a.kind != "move" or not a.move:
+    from wpa.resolver import RETURNS
+
+    if a.kind != "move" or not a.move or a.move in RETURNS:
         return {}
     m = rv.move(a.move)
     if m.get("category") in (None, "Status"):

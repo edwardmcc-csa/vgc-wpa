@@ -274,21 +274,22 @@ def _pct(x: float) -> str:
 
 
 def opponent_note(folder: Path) -> str:
-    """For the engine opponents: how many of their choices were replaced by a
-    legal one at random (their models failed, or the choice was not allowed)."""
-    ds = [
-        d
+    """How often the engine opponent used a stand-in, including advice errors."""
+    rows = [
+        json.loads(x)
         for path in sorted(Path(folder).glob("opp-part-*.jsonl"))
         for x in path.read_text(encoding="utf-8").splitlines()
         if x.strip()
-        for d in json.loads(x)["decisions"]
     ]
+    ds = [d for row in rows for d in row["decisions"]]
     if not ds:
         return ""
     n = sum(1 for d in ds if d.get("why"))
-    return (
+    note = (
         f"  The opponent's choices replaced by a legal one at random: {n} of {len(ds)}"
     )
+    failures = advice_failures(rows, "opp_team")
+    return note + ("\n  Opponent " + failures if failures else "")
 
 
 def advice_failures(rows: Sequence[Mapping], team_key: str = "bot_team") -> str:
@@ -757,7 +758,10 @@ async def _play_opponent(a, w: int, games, pool, done) -> None:  # pragma: no co
         if got:
             out = Path(a.out) / run_name(a) / f"opp-part-{w}.jsonl"
             with out.open("a", encoding="utf-8") as f:
-                f.write(json.dumps({"k": k, "decisions": list(got)}) + "\n")
+                f.write(
+                    json.dumps({"k": k, "opp_team": theirs, "decisions": list(got)})
+                    + "\n"
+                )
             got.clear()
 
 

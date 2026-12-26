@@ -61,3 +61,13 @@ def test_failed_advice_is_reported_by_team():
         ],
     }
     assert "Advice failures: 1 (team 13: 1)" in M.summary([row])
+
+
+@pytest.mark.parametrize("move", sorted(RETURNS))
+def test_ranker_does_not_estimate_return_damage_before_hit(move):
+    from wpa import ranker
+
+    mon = {"active": True, "fainted": False, "hp_fraction": 1.0}
+    world = AD._world({"p1": [mon], "p2": [mon]}, SimpleNamespace())
+    action = Action(0, "move", move=move, target=("foe", 0))
+    assert ranker._dealt(Rolls(), world, "p1", action) == {}
