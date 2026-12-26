@@ -1154,6 +1154,7 @@ def build_game(log: str, table: Durations, *, live_pivot: bool = False) -> Game:
             )
         )
 
+    i = 0
     for i, block in enumerate(log.split("\n|\n")):
         if i > 0:
             walker.feed("|")

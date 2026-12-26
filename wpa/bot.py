@@ -976,10 +976,10 @@ class EngineBot(_player_base()):  # type: ignore[misc]  # pragma: no cover
                 lambda: self._live(tag, token, battle),
             )
 
+        etag = engine_tag(tag)
         try:
             log = with_sheets(live_log(lines, role), role, self.paste)
             kind = decision_kind(log, battle.force_switch)
-            etag = engine_tag(tag)
             if kind == "turn":
                 adv = advise(
                     etag,
