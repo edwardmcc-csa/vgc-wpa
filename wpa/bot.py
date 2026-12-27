@@ -202,11 +202,54 @@ def foe_targets(log: str, role: str, table) -> dict[int, int]:
     return out
 
 
+LOCKED_RANDOM_TARGET = frozenset({"outrage", "petaldance", "thrash", "ragingfury"})
+
+
+def _valid_orders(battle):
+    """Use a move number when a locked random-target request omits its target.
+
+    poke-env names these moves even though Showdown accepts the numbered choice.
+    Keep the request's move object and flags so joint choice checks still work.
+    """
+    from poke_env.battle import Move
+    from poke_env.player.battle_order import SingleBattleOrder
+
+    class LockedOrder(SingleBattleOrder):
+        @property
+        def message(self):
+            return "/choose move 1"
+
+    active = battle.last_request.get("active", [])
+    valid = battle.valid_orders
+    result = []
+    for place, options in enumerate(valid):
+        request = active[place] if place < len(active) else None
+        moves = (request or {}).get("moves", [])
+        locked = (
+            request
+            and request.get("trapped")
+            and len(moves) == 1
+            and moves[0].get("id") in LOCKED_RANDOM_TARGET
+            and "target" not in moves[0]
+        )
+        result.append(
+            [
+                LockedOrder(
+                    o.order, o.mega, o.z_move, o.dynamax, o.terastallize, o.move_target
+                )
+                if locked and isinstance(o.order, Move) and o.order.id == moves[0]["id"]
+                else o
+                for o in options
+            ]
+        )
+    return result
+
+
 def legal_orders(battle) -> list:
     """Every choice Showdown's request allows now, as poke_env reads it."""
     from poke_env.player.battle_order import DoubleBattleOrder
 
-    return DoubleBattleOrder.join_orders(*battle.valid_orders)
+    return DoubleBattleOrder.join_orders(*_valid_orders(battle))
 
 
 def _describe(a, idents: Sequence[str]) -> str:
@@ -311,7 +354,7 @@ def order_for(joint, battle, idents: Sequence[str], foes: Mapping[int, int]):
     choices gets a legal one at random; the other place keeps the engine's."""
     from poke_env.player.battle_order import DoubleBattleOrder
 
-    valid = battle.valid_orders
+    valid = _valid_orders(battle)
     places = own_places(battle.last_request, idents)
     chosen: list = [None, None]
     why = []
@@ -321,7 +364,18 @@ def order_for(joint, battle, idents: Sequence[str], foes: Mapping[int, int]):
         if place is not None:
             o = _single(a, place, valid[place], foes, places, idents)
         if o is None or place is None:
-            why.append(f"{_describe(a, idents)} is not among Showdown's choices")
+            # Commander occupies a slot but Showdown asks it to pass.
+            # The engine may still describe Tatsugiri's action on its board.
+            commanding = (
+                isinstance(a.user, int)
+                and 0 <= a.user < len(idents)
+                and _name(idents[a.user]).lower().startswith("tatsugiri")
+                and place is not None
+                and valid[place]
+                and all(x.message == "/choose pass" for x in valid[place])
+            )
+            if not commanding:
+                why.append(f"{_describe(a, idents)} is not among Showdown's choices")
         else:
             chosen[place] = o
     for place in (0, 1):  # a place the engine gave nothing: pass, if allowed
@@ -439,7 +493,7 @@ def safe_order(battle, rng: random.Random | None = None):
     from poke_env.player.battle_order import DoubleBattleOrder
 
     rng = rng or random.Random()
-    valid = battle.valid_orders
+    valid = _valid_orders(battle)
     stuck = [bool(battle.maybe_trapped[i] or battle.trapped[i]) for i in (0, 1)]
 
     def ok(o, place: int) -> bool:
