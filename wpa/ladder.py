@@ -441,6 +441,11 @@ def parser() -> argparse.ArgumentParser:
         "(issue 90)",
     )
     p.add_argument(
+        "--no-skip-rare",
+        action="store_true",
+        help="keep all boards while a turn is worked out",
+    )
+    p.add_argument(
         "--freeze",
         type=Path,
         default=None,
@@ -462,6 +467,7 @@ def settings(a: argparse.Namespace) -> argparse.Namespace:
         a.out = Path(f"reports/{kind}_{a.format}")
     # the PO, 28 Nov: "I do want the turn 1 lead valuing on"
     a.lead_turns = (a.lead_turns or live) and not a.no_lead_turns
+    a.skip_rare = not a.no_skip_rare
     if a.no_book or (a.book is None and not live):
         a.book = None
     elif a.book is None:

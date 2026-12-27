@@ -1,6 +1,6 @@
 # Boards that almost never happen (#90)
 
-Two Blizzards into a Heat Wave: every mix of freezes, burns, misses and critical hits is a board of its own, and the engine followed each to the end. With `--skip-rare` (on `python -m wpa.matches` and `python -m wpa.ladder`) boards less likely than 1 in 100,000 are left out while a turn is worked out. What is left is scaled back to 100%. Off unless asked. Only live advice uses it, not the report after a finished game.
+Two Blizzards into a Heat Wave: every mix of freezes, burns, misses and critical hits is a board of its own, and the engine followed each to the end. With `--skip-rare` (on `python -m wpa.matches` and `python -m wpa.ladder`) boards less likely than 1 in 100,000 are left out while a turn is worked out. What is left is scaled back to 100%. On by default for `python -m wpa.ladder` on both servers; use `--no-skip-rare` to keep all boards. `--skip-rare` remains accepted. Off unless asked for `python -m wpa.matches`. Only live advice uses it, not the report after a finished game.
 
 ## Where the time goes
 

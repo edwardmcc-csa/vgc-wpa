@@ -407,3 +407,21 @@ def test_a_lead_pairing_that_runs_long_is_stopped_inside_when_the_time_is_up():
     pair = ((Action(0, "move", move="a"),), (Action(0, "move", move="x"),))
     assert tv.prepare([pair], stop) is False
     assert now[0] == 11  # stopped a step after the time was up, not 40
+
+
+def test_ladder_rare_boards_default_and_opt_out_on_both_servers(monkeypatch):
+    from wpa import baseline_manifest as BM
+    from wpa import matches as M
+
+    monkeypatch.setattr(BM, "_clock", lambda: {})
+    assert not M.parser().parse_args([]).skip_rare
+    for server in ("local", "showdown"):
+        base = ["--server", server, "--cores", "6"]
+        for flags, enabled in (
+            ([], True),
+            (["--skip-rare"], True),
+            (["--no-skip-rare"], False),
+        ):
+            a = L.settings(L.parser().parse_args(base + flags))
+            assert a.skip_rare is enabled
+            assert BM.settings_of("wpa.ladder", a)["skip_rare"] is enabled
