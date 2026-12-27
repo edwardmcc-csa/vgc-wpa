@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import logging
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -321,7 +322,7 @@ def test_locked_random_target_move_uses_number_and_keeps_partner_mega(move, plac
     locked = SingleBattleOrder(Move(move, 9))
     partner = SingleBattleOrder(Move("hypervoice", 9), mega=True)
     valid = [[locked], [partner]] if place == 0 else [[partner], [locked]]
-    request = {
+    request: dict[str, Any] = {
         "active": [
             {"moves": [{"id": "hypervoice", "target": "allAdjacentFoes"}]},
             {"moves": [{"id": "hypervoice", "target": "allAdjacentFoes"}]},
@@ -382,7 +383,7 @@ def test_locked_move_with_partner_gone_still_uses_number(place):
 
     valid = [[], []]
     valid[place] = [SingleBattleOrder(Move("outrage", 9))]
-    active = [None, None]
+    active: list[Any] = [None, None]
     active[place] = {"moves": [{"id": "outrage"}], "trapped": True}
     request = {
         "active": active,

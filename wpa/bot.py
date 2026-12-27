@@ -367,8 +367,8 @@ def order_for(joint, battle, idents: Sequence[str], foes: Mapping[int, int]):
             # Commander occupies a slot but Showdown asks it to pass.
             # The engine may still describe Tatsugiri's action on its board.
             commanding = (
-                a.user is not None
-                and a.user < len(idents)
+                isinstance(a.user, int)
+                and 0 <= a.user < len(idents)
                 and _name(idents[a.user]).lower().startswith("tatsugiri")
                 and place is not None
                 and valid[place]
