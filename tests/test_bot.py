@@ -308,3 +308,41 @@ def test_what_kind_of_choice_a_request_asks_for():
     )
     mid = B.live_log(STREAM[:52], "p1")  # turn 1, before its end
     assert B.decision_kind(mid, [True, False]) == "pivot"
+
+@pytest.mark.parametrize("move", ["outrage", "petaldance", "thrash", "ragingfury"])
+@pytest.mark.parametrize("place", [0, 1])
+def test_locked_random_target_move_uses_number_and_keeps_partner_mega(move, place):
+    from types import SimpleNamespace
+    from poke_env.battle import Move
+    from poke_env.player.battle_order import SingleBattleOrder
+
+    locked = SingleBattleOrder(Move(move, 9))
+    partner = SingleBattleOrder(Move("hypervoice", 9), mega=True)
+    valid = [[locked], [partner]] if place == 0 else [[partner], [locked]]
+    request = {"active": [{"moves": [{"id": "hypervoice", "target": "allAdjacentFoes"}]},
+                          {"moves": [{"id": "hypervoice", "target": "allAdjacentFoes"}]}]}
+    request["active"][place] = {"moves": [{"move": move, "id": move}], "trapped": True}
+    request["side"] = {"pokemon": [{"ident": "p1: Dragonite", "active": True},
+                                    {"ident": "p1: Salamence", "active": True}]}
+    battle = SimpleNamespace(valid_orders=valid, last_request=request,
+                             maybe_trapped=[False, False], trapped=[False, False])
+    idents = ["p1: Dragonite", "p1: Salamence"]
+    joint = (Action(place, "move", move=move),
+             Action(1 - place, "move", move="hypervoice", mega=True))
+    order, why = B.order_for(joint, battle, idents, {})
+    assert why == ""
+    assert order.message == ("/choose move 1, move hypervoice mega" if place == 0
+                             else "/choose move hypervoice mega, move 1")
+    assert B.safe_order(battle).message == order.message
+
+
+def test_first_random_target_move_keeps_its_name():
+    from types import SimpleNamespace
+    from poke_env.battle import Move
+    from poke_env.player.battle_order import SingleBattleOrder
+
+    order = SingleBattleOrder(Move("outrage", 9))
+    battle = SimpleNamespace(valid_orders=[[order], []],
+                             last_request={"active": [{"moves": [{"id": "outrage", "target": "randomNormal"}]}]},
+                             maybe_trapped=[False, False], trapped=[False, False])
+    assert B.safe_order(battle).message == "/choose move outrage, pass"
