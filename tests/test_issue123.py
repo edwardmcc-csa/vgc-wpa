@@ -151,6 +151,28 @@ def test_the_budget_holds_with_cells_under_way():
     assert got.asked == len(log.asked) == 100 and got.stopped
 
 
+@pytest.mark.parametrize("workers", [1, 6])
+def test_it_ends_when_it_has_seen_enough(workers):
+    """As sure as today's search when that finishes: every play against its heaviest
+    replies; the best ones, and those the replies are weighed against, against all."""
+    rows = grid(best=41)
+    w = world(rows, strength=3.0)
+    log = feeding(w, workers)
+    got = S.search([(1.0, w)], NEVER, settles=True)
+    assert got.pick == "j41" and not got.stopped
+    seen = {j: n for j, _v, n in got.ranked}
+    assert len(seen) == 60 and min(seen.values()) >= S.ENOUGH
+    assert all(n == 8 for _j, _v, n in got.ranked[: S.BEST])
+    assert all(seen[j] == 8 for j, _p in w.usual)
+    assert len(log.asked) <= 60 * S.ENOUGH + (S.BEST + 3 + 8) * 8 < 60 * 8
+
+
+def test_cut_by_the_clock_before_that_it_says_so():
+    w = world(grid())
+    feeding(w, 6, most=200)
+    assert S.search([(1.0, w)], NEVER, settles=True).stopped
+
+
 def test_plays_to_try_last_are_opened_last():
     w = world(grid(), chance=[0.9**i for i in range(60)], last=["j1", "j2"])
     got = S.search([(1.0, w)], budget=60)

@@ -48,6 +48,11 @@ time costs only the pairs under way. The record of a turn keeps the plays seen a
 every reply (`valued`), those seen against some (`screened`) and whether the clock cut it
 short.
 
+**It ends when it has seen enough,** as today's search does: every play against its three
+heaviest replies, and against all of them the twelve best plays and those that the replies
+are weighed against. Without that it used up every turn's 45 seconds, also where the pick
+had long been clear, and the bot has only seven minutes for a whole game.
+
 **A fault corrected on the way.** Their unlikely replies are drawn, and the same one can
 be drawn twice. The prototype counted it once, so up to a tenth of the replies' chance was
 missing. The numbers under "What was measured" are from before that.
@@ -62,7 +67,36 @@ Two more parts of the ticket:
 
 ## What was measured
 
-@@BOT@@
+### In the bot (issue 123)
+
+**Live, two cores a search, 45 seconds, rare boards left out.** 48 turns from the bot's own
+games against itself with teams from the ladder. Where the picks differ, both are valued
+with the other side's true sheet:
+
+| | Today | New |
+|---|---|---|
+| Same pick | | 42 of 48 |
+| Better pick / worse pick | | 5 / 1 |
+| Win chance gained a turn | | +0.2 points (-0.1 to +0.5) |
+| ... on the 13 turns where the clock cut today's search short | | **+0.9 points** (+0.1 to +1.9) |
+| Slowest of 99 turns | | 45.5 s |
+
+**Replayed on whole tables.** For 22 other turns every play was worked out against every
+reply, with the time each pair takes. Both searches then run over the same table with a
+clock of their own, on any number of cores. What the pick gives up against the best play in
+the table, in points of win chance:
+
+| Cores, seconds | Today | New | Saved (95% interval) | Seconds used, today and new |
+|---|---|---|---|---|
+| 2 cores, 45 s | 2.0 | 0.3 | 1.8 (0.0 to 3.8) | 26 and 27 |
+| 2 cores, 10 s | 5.1 | 1.4 | **3.8** (1.5 to 6.4) | 9 and 9 |
+| 6 cores, 45 s | 1.1 | 0.0 | 1.0 (0.0 to 2.5) | 20 and **13** |
+| 6 cores, 15 s | 3.2 | 1.0 | **2.2** (0.2 to 5.1) | 10 and 9 |
+
+So the gain is largest when time is short. With six cores and 45 seconds today's search
+already sees nearly everything it looks for, and the new one mostly gets there sooner. The
+averages come from a few turns with large differences.
+
 ### The prototype (issue 12)
 
 All positions are from public validation games, one position a game, turn and side drawn

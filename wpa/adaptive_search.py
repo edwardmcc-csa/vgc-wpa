@@ -49,6 +49,9 @@ APART = 0.1  # how far apart plays are, before anything was seen (win chance)
 LIKELY = 0.33  # of that, for each time a play is 2.7 times as likely as another
 CLOSE = 0.02  # plays this near the best are worth a second turn (win chance)
 NO_LIMIT = 10**9  # cells: the clock alone ends the bot's search
+# When the bot's search has seen enough (issue 123), as today's search does: every play
+# against its heaviest replies, and the best ones against all
+ENOUGH, BEST = 3, 12
 
 
 @dataclass
@@ -152,6 +155,9 @@ class _Search:
         self.cells: list[tuple[int, Any, float]] = []
         self.first: dict[tuple[int, Any], float] = {}
         self.busy: set[Cell] = set()  # asked for and not back yet
+        self.shifts: dict[Any, tuple[float, float, float]] = {}  # `shift`, kept
+        self.settles = False  # ends when it has seen enough (`needed`)
+        self.settled = False
         self.weigh()
 
     def weigh(self) -> None:
@@ -165,6 +171,7 @@ class _Search:
             for y, q in self.replies[i].items()
         ]
         self.cells.sort(key=lambda c: -c[2])
+        self.shifts = {}
 
     def seen(self, j: Any) -> int:
         return sum(len(rows.get(j, ())) for rows in self.rows)
@@ -190,6 +197,7 @@ class _Search:
         if not any(j in rows for rows in self.rows):
             self.opened.append(j)
         self.rows[i].setdefault(j, {})[y] = float(v)
+        self.shifts.pop(j, None)
         self.asked += 1
 
     def singly(self, w: World, pairs: Sequence[tuple[Any, Any]]) -> list[float | None]:
@@ -248,15 +256,15 @@ class _Search:
                 if rows:
                     self.first[i, y] = math.fsum(r[y] for r in rows) / len(rows)
                     break
+        self.shifts = {}
         return bool(whole)
 
     def promising(self, n: int) -> list[Cell]:
         """The next cells, at most `n`, each of another play: the plays with the
         highest hopes, those that nobody is working on before the others."""
         now = self.judge()
-        hope = {
-            j: now[j][0] + self.greed * now[j][1] for j in self.opened if self.free(j)
-        }
+        need = self.needed(now) if self.settles else set(self.opened)
+        hope = {j: now[j][0] + self.greed * now[j][1] for j in need if self.free(j)}
         # the next in line to be opened, in their order: each no more hoped for than
         # the one before it
         working = {j for j, _i, _y in self.busy}
@@ -266,6 +274,16 @@ class _Search:
             least = hope[j] = min(least, self.new(j))
         chosen = sorted(hope, key=lambda j: (j in working, -hope[j]))[:n]
         return [self.free(j)[0] for j in chosen]
+
+    def needed(self, now: Mapping[Any, tuple[float, float]]) -> set[Any]:
+        """The open plays that aren't seen well enough yet: those the replies are
+        weighed against and the `BEST` best ones need every reply, the others the
+        `ENOUGH` heaviest."""
+        best = sorted(now, key=lambda j: -now[j][0])[:BEST]
+        whole = {*best, *(j for w in self.worlds for j, _p in w[1].usual)}
+        return {
+            j for j in now if self.seen(j) < (len(self.cells) if j in whole else ENOUGH)
+        }
 
     def run_on(self, feed: Callable[..., bool]) -> None:
         """The same with cores that come free one by one (`World.feed`; one world):
@@ -300,13 +318,16 @@ class _Search:
             self.busy.discard((j, 0, y))
             self.keep(0, j, y, v)
 
-        feed(more, took)
+        self.settled = feed(more, took) and self.settles
         if not ready:
             self.start()
 
     def judge(self) -> dict[Any, tuple[float, float]]:
         """Each open play's worth and its margin."""
-        got = {j: self.shift(j) for j in self.opened}
+        for j in self.opened:
+            if j not in self.shifts:
+                self.shifts[j] = self.shift(j)
+        got = {j: self.shifts[j] for j in self.opened}
         level = math.fsum(
             w * self.first[i, y] for i, y, w in self.cells if (i, y) in self.first
         )
@@ -344,10 +365,13 @@ def search(
     budget: int,
     stop: Callable[[], bool] | None = None,
     greed: float = GREED,
+    settles: bool = False,
 ) -> Found:
     """The best play for the mean of the worlds, each with its share, after at most
-    `budget` cells or until `stop()` says so (looked at before every cell)."""
+    `budget` cells or until `stop()` says so (looked at before every cell). `settles`
+    (with a feed): it also ends when it has seen enough (`_Search.needed`)."""
     s = _Search(worlds, budget, stop, greed)
+    s.settles = settles
     feed = worlds[0][1].feed if len(worlds) == 1 else None
     if feed is None:
         s.run()
@@ -364,7 +388,7 @@ def search(
     rest = [j for j in s.order if j not in now]
     ranked = [(j, now[j][0], s.seen(j)) for j in best]
     ranked += [(j, math.nan, 0) for j in rest]
-    left = any(s.unseen(j) for j in s.chance)
+    left = any(s.unseen(j) for j in s.chance) and not s.settled
     margin = {j: m for j, (_v, m) in now.items()}
     return Found(best[0], ranked, s.asked, len(s.opened), left, margin, s.replies)
 
@@ -452,7 +476,7 @@ def for_the_bot(
         return tv.stream(pairs, told, stop)
 
     w.feed = feed
-    found = search([(1.0, w)], NO_LIMIT)
+    found = search([(1.0, w)], NO_LIMIT, settles=True)
     chance, cells = dict(full[role]), len(found.replies[0])
     whole = {j for j, _v, n in found.ranked if n == cells}
     got = Search(
