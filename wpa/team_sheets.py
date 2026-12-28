@@ -35,6 +35,7 @@ from wpa.durations import FORMAT_MODS, showdown_for
 from wpa.sheets import parse_showteam_message
 
 
+@lru_cache(maxsize=8192)
 def to_id(text: str) -> str:
     return re.sub(r"[^a-z0-9]", "", text.lower())
 
