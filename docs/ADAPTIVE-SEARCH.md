@@ -1,7 +1,14 @@
 # A search that spends its time where it matters (issue 12)
 
-A prototype. The bot doesn't use it. This is what it does, what it was measured against,
-and what would have to happen before it plays.
+The bot can play with it: `--adaptive`, a switch that is **off** (issue 123). This is what
+it does, how it was measured, and how to find out whether it wins more.
+
+    python -m wpa.matches --vs twin --format regmd --cores 2 --adaptive
+    python -m wpa.ladder --server local --format regmd --team 5 --cores 6 --adaptive
+
+It doesn't go with `--ranker`, which names the order of today's search. When an endgame is
+counted (`--duels`) or played out (`--ahead`), that turn keeps today's search. Reviews
+have no clock and look at everything, so nothing changes for them.
 
 ## What happens in a turn today
 
@@ -34,6 +41,17 @@ chooses between three plays, and what it saw of the others doesn't count.
    more than the ones that are open.
 4. The pick is the play with the best value after taking off its margin of doubt.
 
+**On several cores (issue 123).** With batches, all cores wait for the slowest pair of
+each batch. Here a core gets its next pair as soon as it is done with the last one, chosen
+by all that is known by then. The clock is looked at inside the pairs, so the end of the
+time costs only the pairs under way. The record of a turn keeps the plays seen against
+every reply (`valued`), those seen against some (`screened`) and whether the clock cut it
+short.
+
+**A fault corrected on the way.** Their unlikely replies are drawn, and the same one can
+be drawn twice. The prototype counted it once, so up to a tenth of the replies' chance was
+missing. The numbers under "What was measured" are from before that.
+
 Two more parts of the ticket:
 
 - **Several ideas of their hidden sets at once.** The search takes any number of them,
@@ -44,12 +62,15 @@ Two more parts of the ticket:
 
 ## What was measured
 
+@@BOT@@
+### The prototype (issue 12)
+
 All positions are from public validation games, one position a game, turn and side drawn
 at random. A pick is judged with the opponent's true sheet: its value against every
 likely reply, set against the other pick's. The test split was not read. The search's
 settings were chosen on other games than the ones reported here.
 
-### The same seconds in the real engine
+#### The same seconds in the real engine
 
 71 positions, 40 seconds for each search, on one core (`scripts/clock_search.py`):
 
@@ -67,7 +88,7 @@ settings were chosen on other games than the ones reported here.
 The gain comes from a few turns with large differences, in both directions: from 14
 points worse to 51 points better. Without that one best turn it is 2.0 points.
 
-### The same number of pairs
+#### The same number of pairs
 
 19 positions with every pair written down first (`scripts/search_tables.py`), and both
 searches played over them (`scripts/compare_search.py`). What the pick gives up against
@@ -82,7 +103,7 @@ the best play there is, in points of win chance:
 
 These tables keep only 8 boards after each pair and use average damage, to be quicker.
 
-### Several ideas of their sets: no gain seen
+#### Several ideas of their sets: no gain seen
 
 On 26 positions with everything played out, so that only the idea of their sets differs:
 
@@ -96,13 +117,13 @@ Not knowing their sheet costs about two points a turn. The better guess of issue
 doesn't show up in the choices here, and several ideas at once cost time without a gain.
 26 positions can't rule out a small one.
 
-### A second turn
+#### A second turn
 
 In 19 of the 71 positions one play was clear, so the third of the time that
 `--two-turns` keeps back could have gone to the search. In 15 only two plays were left.
 Whether the second turn then makes the pick better was not measured.
 
-### Tried and left out
+#### Tried and left out
 
 - **Ending the search when nothing seems able to catch up:** it saved half of the pairs
   or more and cost about half a point.
@@ -112,11 +133,9 @@ Whether the second turn then makes the pick better was not measured.
 ## What is open
 
 - **Win rates.** The gain is in the engine's own win chance, against the replies it finds
-  likely. Only games show whether it wins more. That needs the PC: the bot with and
-  without it against the sparring panel.
-- **The slowest turns.** Six pairs at once can end in thousands of boards that are valued
-  after the time is up. 48 seconds is within the bot's hard limit of 50, but too close.
-- **Several cores.** The bot uses three on the PC, the prototype one.
+  likely. Only games show whether it wins more: the bot against its twin on the PC
+  (`docs/TWINS.md`, "The new search"). It goes on for the ladder bot if it clearly wins
+  more, and if the PO says so.
 - **The judge is the engine.** If it misjudges a position, both searches are judged
   wrongly.
 

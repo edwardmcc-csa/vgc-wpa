@@ -602,8 +602,24 @@ def without_rare(tools):
     return dataclasses.replace(tools, rare=RARE)
 
 
+def search_of(a) -> bool:
+    """Does the run ask for the new search (issue 123)? It has an order of its own, so
+    it doesn't go with the ranker's."""
+    if getattr(a, "adaptive", False) and getattr(a, "ranker", False):
+        raise SystemExit("--adaptive has its own order: leave out --ranker")
+    return bool(getattr(a, "adaptive", False))
+
+
+def with_adaptive(tools):
+    """`tools` searching a turn with `wpa.adaptive_search` (issue 123)."""
+    import dataclasses
+
+    print("The new search is on: a short look at many plays (issue 123)")
+    return dataclasses.replace(tools, adaptive=True)
+
+
 # what the bot and its twin can differ in (issue 56)
-TWIN = ("models", "whole_sets", "duels", "skip_rare")
+TWIN = ("models", "whole_sets", "duels", "skip_rare", "adaptive")
 
 
 def twin_of(a) -> argparse.Namespace:
@@ -628,6 +644,8 @@ def _under_test(a) -> str:
         name += "-duels"
     if getattr(a, "skip_rare", False):
         name += "-skiprare"
+    if getattr(a, "adaptive", False):
+        name += "-adaptive"
     return name
 
 
@@ -639,8 +657,9 @@ def run_name(a) -> str:
     its search in the ranker's order (Week 20), "-wholesets" for the
     opponent's sets guessed whole (issue 81), "-duels" for one against one
     counted to the end (issue 82), "-skiprare" for boards that almost never
-    happen left out (issue 90), "-<folder>" for its models (issue 56). Against
-    its twin: "-against" and what the twin has on, "-plain" for nothing."""
+    happen left out (issue 90), "-adaptive" for the new search (issue 123),
+    "-<folder>" for its models (issue 56). Against its twin: "-against" and what
+    the twin has on, "-plain" for nothing."""
     name = a.vs + ("-untimed" if getattr(a, "untimed", False) else "")
     if getattr(a, "team", None):
         name += f"-team{a.team}"
@@ -781,6 +800,8 @@ def side_tools(a):  # pragma: no cover - loads the models
         tools = with_duels(tools)
     if getattr(a, "skip_rare", False):  # next to impossible boards (issue 90)
         tools = without_rare(tools)
+    if search_of(a):  # the search of issue 12 (issue 123)
+        tools = with_adaptive(tools)
     return tools
 
 
@@ -1016,6 +1037,12 @@ def parser() -> argparse.ArgumentParser:
         "(issue 90)",
     )
     p.add_argument(
+        "--adaptive",
+        action="store_true",
+        help="the bot's turn searched by `wpa.adaptive_search`: a short look at many "
+        "plays, and the time to those that may be the best (issue 123)",
+    )
+    p.add_argument(
         "--models",
         default=None,
         metavar="FOLDER",
@@ -1028,7 +1055,7 @@ def parser() -> argparse.ArgumentParser:
         metavar="SWITCHES",
         help="with --vs twin: what the bot's twin has on, written with an equals "
         'sign: --theirs="--whole-sets --duels"; also --models FOLDER and '
-        "--skip-rare (all else is as the bot has it)",
+        "--skip-rare and --adaptive (all else is as the bot has it)",
     )
     p.add_argument(
         "--value-last",

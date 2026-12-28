@@ -907,6 +907,25 @@ class TurnValues:
                 return False
         return whole
 
+    def stream(
+        self,
+        more: Callable[[int], Sequence[tuple[Joint, Joint]]],
+        took: Callable[[Joint, Joint, float], None],
+        stop: Callable[[], bool] | None = None,
+    ) -> bool:
+        """Pairs valued one after another (issue 123): `more(n)` names up to `n`
+        further ones, and `took` is told each pair's value. On until `more` has none
+        (True), or `stop` says that the time is up, looked at before each pair and
+        inside it as `prepare` does (False)."""
+        while asks := more(1):
+            for p1, p2 in asks:
+                if (p1, p2) not in self._value:
+                    late = stop is not None and stop()
+                    if late or not self.prepare([(p1, p2)], stop):
+                        return False
+                took(p1, p2, self._value[p1, p2])
+        return True
+
     def _value_part(self, keys: Sequence[tuple[Joint, Joint]], got: Mapping) -> None:
         flat = [o for k in keys for o in got[k]]
         # a board where the game ended is worth its result; the rest, the model
@@ -1422,6 +1441,9 @@ class Tools:
     # issue 90: boards less likely than this left out while a pair of plays is
     # worked out (live advice only); 0: none (the DEFINITIONS)
     rare: float = 0.0
+    # issue 123: a turn within a time is searched by `wpa.adaptive_search`
+    # (live advice only); False: `wpa.advise.strong_within` and `rank_within`
+    adaptive: bool = False
 
     def for_format(self, fmt: str) -> Tools:
         """These tools with `fmt`'s own models where it has them (DEFINITIONS

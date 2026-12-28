@@ -1216,7 +1216,9 @@ def advise(
     playing its strongest attack until one is out; 2 and more, that many
     turns less one of every play first; 0: off (the win model at once).
     `second` (the PO, 29 Nov): seconds kept, after the search within `stop`,
-    to value the best plays over two turns (`second_turn`); 0: off."""
+    to value the best plays over two turns (`second_turn`); 0: off.
+    `Tools.adaptive` (issue 123): within a time, the turn is searched by
+    `wpa.adaptive_search`, except when the endgame is counted or played out."""
     tools = _own(tools, fmt, log)  # own models (Week 15); by rating (rev 15)
     from wpa import attribution as A
 
@@ -1243,6 +1245,8 @@ def advise(
     if own_four:
         four[role] = set(own_four)
     eligible = ["models"]  # the switches that could act on this turn (issue 107)
+    if stop is not None and len(full[role]) > 1:
+        eligible.append("adaptive")
     if several_spread(pt.rv, full):
         eligible.append("skip-rare")
     if pt.hidden:
@@ -1270,31 +1274,41 @@ def advise(
             for j in disruptors_first(tv, role, full[role], full[other], stop)
             if j not in firsts
         ]
-        replies, used = strong_within(
-            tv, plain, strength, role, stop, firsts=firsts, chance=dict(full[role])
-        )
-        weighed = len(plain[role]) if used is None else len(used)
+        looked = 0  # the plays that `prefer_over_last` compares
+        if getattr(tools, "adaptive", False) and duel is None and look is None:
+            from wpa.adaptive_search import for_the_bot  # issue 123
 
-        def prepare(pairs) -> bool:  # the resolver takes (p1's, p2's)
-            return tv.prepare(
-                [(j, y) if role == "p1" else (y, j) for j, y in pairs], stop
+            s, replies, weighed = for_the_bot(
+                tv, full, plain, role, strength, stop, firsts, lasts or ()
             )
+            looked = s.full + s.screened
+        else:
+            replies, used = strong_within(
+                tv, plain, strength, role, stop, firsts=firsts, chance=dict(full[role])
+            )
+            weighed = len(plain[role]) if used is None else len(used)
 
-        s = rank_within(
-            tv.for_role(role),
-            full[role],
-            replies,
-            prepare,
-            stop,
-            known=used or (),
-            last=lasts or (),
-            firsts=firsts,
-            pairs=batch_pairs(tools),
-            reorder=_ranker_order(tools, pt, tv, full, role, ko, turn),
-        )
+            def prepare(pairs) -> bool:  # the resolver takes (p1's, p2's)
+                return tv.prepare(
+                    [(j, y) if role == "p1" else (y, j) for j, y in pairs], stop
+                )
+
+            s = rank_within(
+                tv.for_role(role),
+                full[role],
+                replies,
+                prepare,
+                stop,
+                known=used or (),
+                last=lasts or (),
+                firsts=firsts,
+                pairs=batch_pairs(tools),
+                reorder=_ranker_order(tools, pt, tv, full, role, ko, turn),
+            )
+            looked = s.full
         from wpa.shortcuts import prefer_over_last
 
-        ranked = prefer_over_last(s.ranked, lasts or (), valued=s.full)
+        ranked = prefer_over_last(s.ranked, lasts or (), valued=looked)
         if look is not None and endgame_now(pt, look):
             from wpa.ahead import delay_last
 

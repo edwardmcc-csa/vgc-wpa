@@ -1,5 +1,6 @@
 """Issue 12: a turn's search that spends its time where it matters, over several ideas
-of the opponent's hidden sheet at once. A prototype: nothing uses it yet.
+of the opponent's hidden sheet at once. The bot uses it with `--adaptive` (issue 123,
+`for_the_bot`); without it, today's search.
 
 A turn is a table: each of the player's plays (often 100 to 250) against each likely
 reply (about 12), in each idea of the other side's sheet (a "world"). One cell takes the
@@ -19,6 +20,8 @@ Here:
   seen yet what the first play had there, shifted by how it did so far. The less was
   seen, the more it is drawn to what such a play is usually worth, and the wider its
   margin. The plays with the highest hopes get the next cells, `BATCH` at once.
+- **Several cores.** Whenever one comes free it gets the next cell, chosen by all that
+  is known by then (`World.feed`), so none waits for the slowest of a batch.
 - **A second turn where it can matter.** `second_turn_plays`: only for plays that may
   still be the best.
 
@@ -30,9 +33,12 @@ from __future__ import annotations
 
 import math
 import random
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
+
+Cell = tuple[Any, int, Any]  # a play, the world, a reply
+Pair = tuple[Any, Any]  # a play and a reply
 
 LOOK = 1  # plays valued against everything first: how each reply shifts them all
 BATCH = 6  # cells valued at once, each of another play
@@ -42,6 +48,7 @@ SPREAD = 0.08  # a cell's own surprise, before anything was seen (win chance)
 APART = 0.1  # how far apart plays are, before anything was seen (win chance)
 LIKELY = 0.33  # of that, for each time a play is 2.7 times as likely as another
 CLOSE = 0.02  # plays this near the best are worth a second turn (win chance)
+NO_LIMIT = 10**9  # cells: the clock alone ends the bot's search
 
 
 @dataclass
@@ -57,6 +64,14 @@ class World:
     firsts: Sequence[Any] = ()  # plays to try first (`wpa.advise.knockouts_first`)
     # several at once: much quicker in the engine
     many: Callable[[Sequence[tuple[Any, Any]]], Sequence[float | None]] | None = None
+    # one after another as the engine's cores come free (`TurnValues.stream`): it asks
+    # `more(n)` for up to n further pairs and tells `took(play, reply, value)` each
+    # answer; False when the clock cut it short
+    feed: (
+        Callable[[Callable[[int], list[Pair]], Callable[[Any, Any, float], None]], bool]
+        | None
+    ) = None
+    last: Collection[Any] = ()  # plays to try last (`wpa.shortcuts`)
 
 
 @dataclass
@@ -67,12 +82,16 @@ class Found:
     opened: int  # plays with at least one
     stopped: bool  # before everything was seen
     margin: Mapping[Any, float] = field(default_factory=dict)  # of the opened plays
+    # each world's replies, weighed by their worth as far as that is known
+    replies: list[dict[Any, float]] = field(default_factory=list)
 
 
 def weighed(world: World, rows: Mapping[Any, Mapping[Any, float]]) -> dict[Any, float]:
     """Their replies' chances, the better ones for them weighed more, as the engine
     does (`wpa.attribution.strengthened`), from the usual plays whose row is whole."""
-    plain = dict(world.replies)
+    plain: dict[Any, float] = {}
+    for y, q in world.replies:  # drawn ones can be in it twice
+        plain[y] = plain.get(y, 0.0) + q
     known = [(j, p) for j, p in world.usual if len(rows.get(j, ())) == len(plain)]
     if not world.strength or not known:
         total = math.fsum(plain.values())
@@ -89,22 +108,27 @@ def weighed(world: World, rows: Mapping[Any, Mapping[Any, float]]) -> dict[Any, 
 
 def _order(worlds: Sequence[tuple[float, World]]) -> tuple[list[Any], dict[Any, float]]:
     """Every play that all worlds have, in the order to open them: the likeliest, then
-    those to try first in turns with the next likeliest."""
+    those to try first in turns with the next likeliest, and those to try last."""
     every = set.intersection(*({j for j, _p in w.plays} for _s, w in worlds))
     chance: dict[Any, float] = {}
     firsts: dict[Any, None] = {}
+    last = {j for _s, w in worlds for j in w.last if j in every}
     for share, w in worlds:
         for j, p in w.plays:
             if j in every:
                 chance[j] = chance.get(j, 0.0) + share * p
         firsts.update(dict.fromkeys(w.firsts))
-    ahead = [j for j in firsts if j in chance]
-    rest = sorted((j for j in chance if j not in firsts), key=lambda j: -chance[j])
-    top = max(chance, key=lambda j: chance[j])
+    ahead = [j for j in firsts if j in chance and j not in last]
+    rest = sorted(
+        (j for j in chance if j not in firsts and j not in last),
+        key=lambda j: -chance[j],
+    )
+    top = max(chance, key=lambda j: (j not in last, chance[j]))
     ahead, rest = [j for j in ahead if j != top], [j for j in rest if j != top]
     out: list[Any] = [top]
     for k in range(max(len(ahead), len(rest))):
         out += [*ahead[k : k + 1], *rest[k : k + 1]]
+    out += sorted((j for j in last if j != top), key=lambda j: -chance[j])
     return out, chance
 
 
@@ -127,14 +151,18 @@ class _Search:
         self.opened: list[Any] = []
         self.cells: list[tuple[int, Any, float]] = []
         self.first: dict[tuple[int, Any], float] = {}
+        self.busy: set[Cell] = set()  # asked for and not back yet
         self.weigh()
 
     def weigh(self) -> None:
         """The cells of a play and their weights, the heaviest first."""
+        self.replies = [
+            weighed(w, self.rows[i]) for i, (_s, w) in enumerate(self.worlds)
+        ]
         self.cells = [
             (i, y, share * q)
-            for i, (share, w) in enumerate(self.worlds)
-            for y, q in weighed(w, self.rows[i]).items()
+            for i, (share, _w) in enumerate(self.worlds)
+            for y, q in self.replies[i].items()
         ]
         self.cells.sort(key=lambda c: -c[2])
 
@@ -156,10 +184,13 @@ class _Search:
                 if v is None:
                     self.over = True
                     continue
-                if not any(j in rows for rows in self.rows):
-                    self.opened.append(j)
-                self.rows[i].setdefault(j, {})[y] = float(v)
-                self.asked += 1
+                self.keep(i, j, y, v)
+
+    def keep(self, i: int, j: Any, y: Any, v: float) -> None:
+        if not any(j in rows for rows in self.rows):
+            self.opened.append(j)
+        self.rows[i].setdefault(j, {})[y] = float(v)
+        self.asked += 1
 
     def singly(self, w: World, pairs: Sequence[tuple[Any, Any]]) -> list[float | None]:
         out: list[float | None] = []
@@ -168,11 +199,15 @@ class _Search:
             out.append(None if late or (out and out[-1] is None) else w.value(j, y))
         return out
 
-    def unseen(self, j: Any) -> list[tuple[Any, int, Any]]:
+    def unseen(self, j: Any) -> list[Cell]:
         """The cells of a play that aren't valued yet, the heaviest first."""
         return [
             (j, i, y) for i, y, _w in self.cells if y not in self.rows[i].get(j, ())
         ]
+
+    def free(self, j: Any) -> list[Cell]:
+        """Those of them that nobody is working on."""
+        return [c for c in self.unseen(j) if c not in self.busy]
 
     def shift(self, j: Any) -> tuple[float, float, float]:
         """How a play did against the first ones, cell by cell: the mean, how much of
@@ -192,33 +227,82 @@ class _Search:
         for j in self.order[:LOOK]:
             while not self.over and self.unseen(j):
                 self.ask(self.unseen(j)[:BATCH])
-        whole = [j for j in self.opened if self.seen(j) == len(self.cells)]
-        base = whole or self.opened[:1]
-        for i, y, _w in self.cells:
-            had = [self.rows[i][j][y] for j in base if y in self.rows[i].get(j, ())]
-            if had:
-                self.first[i, y] = math.fsum(had) / len(had)
+        whole = self.start()
         if self.over or not whole:
             return
         self.weigh()
-        waiting = self.order[LOOK:]
         while not self.over:
-            now = self.judge()
-            hope = {
-                j: now[j][0] + self.greed * now[j][1]
-                for j in self.opened
-                if self.unseen(j)
-            }
-            # the next in line to be opened, in their order: each no more hoped for
-            # than the one before it
-            least = math.inf
-            for j in waiting[:BATCH]:
-                least = hope[j] = min(least, self.new(j))
-            if not hope:
+            cells = self.promising(BATCH)
+            if not cells:
                 break
-            chosen = sorted(hope, key=lambda j: -hope[j])[:BATCH]
-            self.ask([c for j in chosen for c in self.unseen(j)[:1]])
-            waiting = [j for j in waiting if j not in self.opened]
+            self.ask(cells)
+
+    def start(self) -> bool:
+        """What each reply is worth to begin with: from the plays that were seen
+        against all of them, or else what there is. Was any?"""
+        whole = [j for j in self.opened if self.seen(j) == len(self.cells)]
+        base = whole or [j for j in self.order[:LOOK] if j in self.opened]
+        for i, y, _w in self.cells:
+            for among in (base, self.opened):
+                rows = [self.rows[i][j] for j in among if y in self.rows[i].get(j, ())]
+                if rows:
+                    self.first[i, y] = math.fsum(r[y] for r in rows) / len(rows)
+                    break
+        return bool(whole)
+
+    def promising(self, n: int) -> list[Cell]:
+        """The next cells, at most `n`, each of another play: the plays with the
+        highest hopes, those that nobody is working on before the others."""
+        now = self.judge()
+        hope = {
+            j: now[j][0] + self.greed * now[j][1] for j in self.opened if self.free(j)
+        }
+        # the next in line to be opened, in their order: each no more hoped for than
+        # the one before it
+        working = {j for j, _i, _y in self.busy}
+        waiting = [j for j in self.order if j not in now and j not in working]
+        least = math.inf
+        for j in waiting[:n]:
+            least = hope[j] = min(least, self.new(j))
+        chosen = sorted(hope, key=lambda j: (j in working, -hope[j]))[:n]
+        return [self.free(j)[0] for j in chosen]
+
+    def run_on(self, feed: Callable[..., bool]) -> None:
+        """The same with cores that come free one by one (`World.feed`; one world):
+        each gets the next cell by all that is known by then."""
+        ready = False  # the first play was seen against every reply
+
+        def more(n: int) -> list[Pair]:
+            nonlocal ready
+            n = min(n, self.budget - self.asked - len(self.busy))
+            if n <= 0:
+                return []
+            if not ready:
+                ready = not any(self.unseen(j) for j in self.order[:LOOK])
+                if ready:
+                    self.start()
+                    self.weigh()
+            if ready:
+                cells = self.promising(n)
+            else:
+                cells = [c for j in self.order[:LOOK] for c in self.free(j)][:n]
+                # with cores to spare meanwhile, the next plays in line
+                working = {j for j, _i, _y in self.busy}
+                for j in self.order[LOOK:]:
+                    if len(cells) >= n:
+                        break
+                    if j not in working and not self.seen(j):
+                        cells += self.free(j)[:1]
+            self.busy.update(cells)
+            return [(j, y) for j, _i, y in cells]
+
+        def took(j: Any, y: Any, v: float) -> None:
+            self.busy.discard((j, 0, y))
+            self.keep(0, j, y, v)
+
+        feed(more, took)
+        if not ready:
+            self.start()
 
     def judge(self) -> dict[Any, tuple[float, float]]:
         """Each open play's worth and its margin."""
@@ -264,10 +348,15 @@ def search(
     """The best play for the mean of the worlds, each with its share, after at most
     `budget` cells or until `stop()` says so (looked at before every cell)."""
     s = _Search(worlds, budget, stop, greed)
-    s.run()
+    feed = worlds[0][1].feed if len(worlds) == 1 else None
+    if feed is None:
+        s.run()
+    else:
+        s.run_on(feed)
     if not s.asked:
-        order = sorted(s.chance, key=lambda j: -s.chance[j])
-        return Found(order[0], [(j, math.nan, 0) for j in order], 0, 0, True)
+        order = sorted(s.chance, key=lambda j: (j != s.order[0], -s.chance[j]))
+        nothing = [(j, math.nan, 0) for j in order]
+        return Found(order[0], nothing, 0, 0, True, replies=s.replies)
     s.weigh()  # with every whole row that is there by now
     now = s.judge()
     # what is safe to say: a part of the margin off, so little seen is not rewarded
@@ -277,7 +366,7 @@ def search(
     ranked += [(j, math.nan, 0) for j in rest]
     left = any(s.unseen(j) for j in s.chance)
     margin = {j: m for j, (_v, m) in now.items()}
-    return Found(best[0], ranked, s.asked, len(s.opened), left, margin)
+    return Found(best[0], ranked, s.asked, len(s.opened), left, margin, s.replies)
 
 
 def second_turn_plays(found: Found, most: int = 3, close: float = CLOSE) -> list[Any]:
@@ -328,6 +417,53 @@ def from_engine(
         firsts=firsts,
         many=many,
     )
+
+
+def for_the_bot(
+    tv: Any,
+    full: Mapping[str, Sequence],
+    plain: Mapping[str, Sequence],
+    role: str,
+    strength: Any,
+    stop: Callable[[], bool],
+    firsts: Sequence[Any] = (),
+    lasts: Collection[Any] = (),
+) -> tuple[Any, list[tuple[Any, float]], int]:
+    """A turn searched for `wpa.advise.advise` within a time, on the cores the engine
+    has: what `rank_within` gives for today's search (`wpa.advise.Search`; `full` counts
+    the plays seen against every reply, `screened` those seen against some), the other
+    side's replies as they were weighed, and against how many of the player's likely
+    plays. With time for everything, it is today's answer when that sees everything."""
+    from wpa.advise import Search
+
+    w = from_engine(tv, full, plain, role, strength, firsts, stop)
+    w.last = lasts
+
+    def feed(more: Callable[[int], list[Pair]], took: Callable[..., None]) -> bool:
+        def pairs(n: int) -> list[Pair]:  # the engine takes (p1's, p2's)
+            return [(j, y) if role == "p1" else (y, j) for j, y in more(n)]
+
+        def told(p1: Any, p2: Any, v: float) -> None:
+            if role == "p1":
+                took(p1, p2, v)
+            else:
+                took(p2, p1, 1.0 - v)
+
+        return tv.stream(pairs, told, stop)
+
+    w.feed = feed
+    found = search([(1.0, w)], NO_LIMIT)
+    chance, cells = dict(full[role]), len(found.replies[0])
+    whole = {j for j, _v, n in found.ranked if n == cells}
+    got = Search(
+        [(j, v, chance[j]) for j, v, _n in found.ranked],
+        compared=len(chance),
+        full=len(whole),
+        screened=found.opened - len(whole),
+        stopped=found.stopped,
+    )
+    weighed_by = sum(1 for j, _p in w.usual if j in whole)
+    return got, list(found.replies[0].items()), weighed_by
 
 
 # --------------------------------------------------------------------------

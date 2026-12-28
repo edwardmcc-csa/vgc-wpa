@@ -40,6 +40,14 @@ Whole hidden sets help when a set is unusual, and the 40 popular teams hardly ha
 
 Each kind of run has its own folder. It refuses to go on in a folder with other settings.
 
+## The new search (#123)
+
+`--adaptive` can be tested the same way, when it is named. `--both` is for what both sides have on, as the ladder bot does with rare boards left out:
+
+    python -m wpa.twins play --switches adaptive --both skip-rare --pool reports\bot\twins_ladder.json --out reports\twins_adaptive --hours 10
+
+What the search does is in `docs/ADAPTIVE-SEARCH.md`.
+
 ## Only the endings (#107)
 
 Only one whole game in eight gets to one against one. This starts there, from real ladder games that no model learned from:
