@@ -77,8 +77,8 @@ with the other side's true sheet:
 |---|---|---|
 | Same pick | | 42 of 48 |
 | Better pick / worse pick | | 5 / 1 |
-| Win chance gained a turn | | +0.2 points (-0.1 to +0.5) |
-| ... on the 13 turns where the clock cut today's search short | | **+0.9 points** (+0.1 to +1.9) |
+| Win chance gained a turn | | +0.3 points (-0.1 to +0.8) |
+| ... on the 13 turns where the clock cut today's search short | | +0.9 points (-0.6 to +2.4) |
 | Slowest of 99 turns | | 45.5 s |
 
 **Replayed on whole tables.** For 22 other turns every play was worked out against every
@@ -93,7 +93,7 @@ the table, in points of win chance:
 | 6 cores, 45 s | 1.1 | 0.0 | 1.0 (0.0 to 2.5) | 20 and **13** |
 | 6 cores, 15 s | 3.2 | 1.0 | **2.2** (0.2 to 5.1) | 10 and 9 |
 
-So the gain is largest when time is short. With six cores and 45 seconds today's search
+So the gain is largest when time is short; live, with 45 seconds, it isn't shown yet. With six cores and 45 seconds today's search
 already sees nearly everything it looks for, and the new one mostly gets there sooner. The
 averages come from a few turns with large differences.
 
