@@ -34,6 +34,8 @@ POLL = 0.02  # seconds between looks at the clock while the workers work
 # seconds the search waits for them before it goes on without them (a step
 # that does not look at the stop ran on for 6 s on a busy computer)
 GRACE = 0.5
+# issue 123: pairs kept in line for the next free worker, one for so many workers
+IN_LINE = 3
 
 
 @dataclass(frozen=True)
@@ -164,6 +166,17 @@ def _work(task) -> dict:
     tv = _built(key, path).tv
     tv.prepare(pairs, stop)
     return {k: (tv.outcomes[k], tv(*k)) for k in pairs if k in tv.outcomes}
+
+
+def _value_alone(task) -> dict:
+    """As `_work`, without the boards: only the value goes back, which is quick."""
+    key, path, pairs, batch = task
+    stop = _Called(batch)
+    if stop():
+        return {}
+    tv = _built(key, path).tv
+    tv.prepare(pairs, stop)
+    return {k: tv(*k) for k in pairs if k in tv.outcomes}
 
 
 def _second(task) -> dict:
@@ -303,6 +316,64 @@ class PoolTurnValues(TurnValues):
                 self.outcomes[k], self._value[k] = got[k]
         self.stats["pairs"] += len(got)
         return whole
+
+    def stream(
+        self,
+        more: Callable[[int], Sequence[tuple[Joint, Joint]]],
+        took: Callable[[Joint, Joint, float], None],
+        stop: Callable[[], bool] | None = None,
+    ) -> bool:
+        """`TurnValues.stream` on the workers (issue 123): each gets one pair at a
+        time, and as soon as one is back `more` is asked for the next, so no worker
+        waits for the slowest pair of a batch. A few pairs are kept in line. The
+        clock is looked at inside the pairs alone (`stop.hard`): it costs only those
+        under way. The boards stay with the workers."""
+        c = self.cores
+        batch = c._next()
+        news = threading.Event()
+        hard = getattr(stop, "hard", stop)
+        room = c.n + max(1, c.n // IN_LINE)
+        waiting: list = []
+        whole, halted_at = True, 0.0
+
+        def told(_r) -> None:
+            news.set()
+
+        try:
+            while True:
+                done = [r for r in waiting if r.ready()]
+                for r in done:
+                    waiting.remove(r)
+                    for pair, v in r.get().items():  # a worker's error is raised here
+                        self._value[pair] = v
+                        self.stats["pairs"] += 1
+                        took(pair[0], pair[1], v)
+                if whole and hard is not None and hard():
+                    c.halt.value = c.skip.value = batch
+                    whole, halted_at = False, time.monotonic()
+                while whole and len(waiting) < room:
+                    asks = more(room - len(waiting))
+                    if not asks:
+                        break
+                    for pair in asks:
+                        if pair in self._value:
+                            took(pair[0], pair[1], self._value[pair])
+                            continue
+                        task = (self.key, self.path, [pair], batch)
+                        got = c.pool.apply_async(
+                            _value_alone, (task,), callback=told, error_callback=told
+                        )
+                        waiting.append(got)
+                if not waiting:
+                    return whole
+                if not whole and time.monotonic() - halted_at > GRACE:
+                    return False  # on without the pairs still running
+                if not done:
+                    news.wait(POLL)
+                    news.clear()
+        except BaseException:
+            c.halt.value = c.skip.value = batch
+            raise
 
     def second(
         self,

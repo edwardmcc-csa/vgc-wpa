@@ -446,6 +446,12 @@ def parser() -> argparse.ArgumentParser:
         help="keep all boards while a turn is worked out",
     )
     p.add_argument(
+        "--adaptive",
+        action="store_true",
+        help="the bot's turn searched by `wpa.adaptive_search`: a short look at many "
+        "plays, and the time to those that may be the best (issue 123)",
+    )
+    p.add_argument(
         "--freeze",
         type=Path,
         default=None,
@@ -595,6 +601,8 @@ async def _run(a) -> None:  # pragma: no cover - plays on a server
         tools = M.with_duels(tools)
     if a.skip_rare:  # next to impossible boards (issue 90)
         tools = M.without_rare(tools)
+    if M.search_of(a):  # the search of issue 12 (issue 123)
+        tools = M.with_adaptive(tools)
 
     def new_bot():
         """The bot, logged in afresh (at the start, and after a dropped
