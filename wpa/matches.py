@@ -619,7 +619,14 @@ def with_adaptive(tools):
 
 
 # what the bot and its twin can differ in (issue 56)
-TWIN = ("models", "whole_sets", "duels", "skip_rare", "adaptive")
+TWIN = (
+    "models",
+    "whole_sets",
+    "duels",
+    "skip_rare",
+    "adaptive",
+    "training_hidden_usage",
+)
 
 
 def twin_of(a) -> argparse.Namespace:
@@ -640,6 +647,8 @@ def _under_test(a) -> str:
     name = f"-{Path(a.models).name}" if getattr(a, "models", None) else ""
     if getattr(a, "whole_sets", None):
         name += "-wholesets"
+    if getattr(a, "training_hidden_usage", None):
+        name += "-trainingusage"
     if getattr(a, "duels", False):
         name += "-duels"
     if getattr(a, "skip_rare", False):
@@ -788,6 +797,10 @@ def side_tools(a):  # pragma: no cover - loads the models
     """The engine of the bot's side of a run, with what the run asks for."""
     models = getattr(a, "models", None)
     tools = _tools(models)
+    if getattr(a, "training_hidden_usage", None):
+        from wpa.hidden_usage import with_training_usage
+
+        tools = with_training_usage(tools, a.training_hidden_usage)
     if getattr(a, "cores", 0):  # the pairs on several cores (Week 19, Task 9)
         tools = with_cores(tools, a.cores, models)
     if getattr(a, "ranker", False):  # the ranker's order (Week 20, Task 5)
@@ -1012,6 +1025,9 @@ def parser() -> argparse.ArgumentParser:
         help="the bot's search goes the plays in the ranker's order (Week 20, "
         "Task 5; fitted with `python -m wpa.ranker fit`)",
     )
+    from wpa.hidden_usage import add_switch
+
+    add_switch(p)
     p.add_argument(
         "--whole-sets",
         nargs="?",
