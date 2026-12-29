@@ -119,3 +119,36 @@ def test_every_bot_takes_its_request_s_token():
 
     for cls in (O.EngineBot, O.TypicalBot):
         assert "token" in inspect.signature(cls._decide).parameters, cls
+
+
+@pytest.mark.parametrize("place", [0, 1])
+def test_locked_partner_keeps_strongest_move(place, monkeypatch):
+    from types import SimpleNamespace
+
+    from poke_env.battle import Move
+    from poke_env.player.battle_order import SingleBattleOrder
+
+    locked = SingleBattleOrder(Move("outrage", 9))
+    strongest = SingleBattleOrder(Move("hypervoice", 9), mega=True)
+    protect = SingleBattleOrder(Move("protect", 9))
+    valid = [[locked], [protect, strongest]]
+    active = [
+        {"moves": [{"move": "Outrage", "id": "outrage"}], "trapped": True},
+        {"moves": [{"id": "hypervoice", "target": "allAdjacentFoes"}]},
+    ]
+    if place:
+        valid.reverse()
+        active.reverse()
+    battle = SimpleNamespace(
+        valid_orders=valid, last_request={"active": active}, force_switch=[False, False]
+    )
+    monkeypatch.setattr(
+        O, "_score", lambda _b, _p, o: 0 if o.order.id == "protect" else 100
+    )
+    expected = (
+        "/choose move hypervoice mega, move 1"
+        if place
+        else "/choose move 1, move hypervoice mega"
+    )
+    for seed in range(20):
+        assert O.strongest_order(battle, random.Random(seed)).message == expected

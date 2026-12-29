@@ -24,7 +24,7 @@ from typing import Any
 
 import numpy as np
 
-from wpa.bot import EngineBot, legal_orders
+from wpa.bot import EngineBot, _valid_orders, legal_orders
 
 # --------------------------------------------------------------------------
 # The strongest move
@@ -97,7 +97,7 @@ def strongest_order(battle, rng: random.Random):
     if any(battle.force_switch) or not legal:
         return rng.choice(legal) if legal else DoubleBattleOrder()
     allowed = {o.message for o in legal}
-    valid = battle.valid_orders
+    valid = _valid_orders(battle)
     best: list[list] = [[], []]
     for place in (0, 1):
         scored = [(_score(battle, place, o), o) for o in valid[place]]

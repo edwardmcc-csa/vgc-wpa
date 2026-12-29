@@ -76,11 +76,6 @@ def test_629_turn_15_no_encore_on_a_move_with_no_pp(tools):
     assert all(a.move != "encore" for a in adv.choices[0][0])
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="the engine now expects the Fake Out (Week 18) but still values "
-    "attacking higher: what Sneasler surviving is worth shows only later",
-)
 def test_626_turn_1_sneasler_protects_against_the_fake_out(tools):
     """The 9:34 pm game, turn 1: the PO's Raichu Fake Outs Sneasler, which
     needed to survive to Close Combat his Archaludon. Protect is the answer.
