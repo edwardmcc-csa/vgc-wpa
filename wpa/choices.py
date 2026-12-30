@@ -316,6 +316,8 @@ class Turn:
     # Pokemon the log shows Mega Evolving this turn (Week 13: a Mega Evolution
     # shows even when the move does not)
     megas: set[int] = field(default_factory=set)
+    # why a Pokemon "cant", as the log says it: flinch, par, slp ... (issue 94)
+    why: dict[int, str] = field(default_factory=dict)
 
 
 def _target(
@@ -477,6 +479,8 @@ def turns(log: str, dex: Dex | None = None) -> list[Turn]:
                 idx = board._index(role, p[2])
                 if idx is not None and taken.get(idx) == "none":
                     taken[idx] = "cant" if t == "cant" else "fainted"
+                    if t == "cant" and len(p) > 3:
+                        now[role].why[idx] = to_id(p[3])
         board.handle(p)
     if now is not None:
         out += [now[r] for r in ROLES if r in now]

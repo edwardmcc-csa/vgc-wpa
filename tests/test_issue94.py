@@ -257,14 +257,38 @@ def test_the_tools_carry_it_and_are_not_changed(tmp_path):
     assert tools.guards is None
 
 
-def test_foreseen_changes_only_pokemon_that_can_guard(monkeypatch):
+def test_only_pokemon_that_can_guard_are_asked_about(monkeypatch):
     model = SimpleNamespace(chance=lambda x: 0.5)
     monkeypatch.setattr(G, "measured", lambda *a: (HITS, SPEED))
     t = turn()
-    each = {
-        0: (OPTIONS, [0.1, 0.4, 0.2, 0.3]),
-        1: ([Action(1, "move", move="tailwind")], [1.0]),
+    listed = {0: OPTIONS, 1: [Action(1, "move", move="tailwind")]}
+    assert G.foreseen(model, [t], t, None, SHEETS, {}, None, {}, None, listed) == {
+        0: 0.5
     }
-    got = G.foreseen(model, [t], t, None, SHEETS, {}, None, {}, None, each)
-    assert got[0][1][0] == pytest.approx(0.5) and sum(got[0][1]) == pytest.approx(1.0)
-    assert got[1] == each[1]
+
+
+def test_with_whole_sets_each_set_that_can_guard_does_so_as_often_as_foreseen():
+    """The options list every move some set has. Cut down to one set, the guard's share
+    would grow with every move that falls away."""
+    from wpa import whole_sets as WS
+    from wpa.set_inference import Belief, FullSet
+
+    has = FullSet(("moonblast", "protect"), "", "x")
+    has_not = FullSet(("moonblast", "psychic"), "", "x")
+    listed = [
+        Action(0, "move", move="protect"),
+        Action(0, "move", move="moonblast"),
+        Action(0, "move", move="psychic"),
+    ]
+    foe = WS.Foe(Belief("x", {has: 0.5, has_not: 0.5}, 0.0, {}, {}))
+    options, chances = WS.shared_out(listed, [0.2, 0.4, 0.4], foe, {}, {}, guard=0.6)
+    got = dict(zip([a.move for a in options], chances))
+    assert got["protect"] == pytest.approx(0.5 * 0.6)
+    assert got["moonblast"] == pytest.approx(0.5 * 0.4 + 0.5 * 0.5)
+    assert got["psychic"] == pytest.approx(0.5 * 0.5)
+    # and where the set isn't known, as often as it may have the move
+    foe = WS.Foe(Belief("x", {}, 1.0, {"protect": 0.5, "moonblast": 1.0}, {}))
+    options, chances = WS.shared_out(listed, [0.2, 0.4, 0.4], foe, {}, {}, guard=0.6)
+    assert dict(zip([a.move for a in options], chances))["protect"] == pytest.approx(
+        0.3
+    )

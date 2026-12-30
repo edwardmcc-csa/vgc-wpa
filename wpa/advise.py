@@ -1082,7 +1082,8 @@ def _turn_mixes(
     pt = _point(tag, log, fmt, tools, role, "turn")
     game = pt.game
     turn = game.states[role][pt.idx]["turn"]
-    tt = {t.role: t for t in C.turns(log, dex) if t.turn == turn}
+    turns = C.turns(log, dex)
+    tt = {t.role: t for t in turns if t.turn == turn}
     if set(tt) != {"p1", "p2"}:
         raise ReplayError(f"turn {turn}: no choices to make")
     four = A.brought_four({r: pt.brought.get(r, set()) for r in ("p1", "p2")})
@@ -1131,10 +1132,23 @@ def _turn_mixes(
         each = {
             i: (list(o), list(tools.policy.chances(X))) for i, (o, X) in feats.items()
         }
-        for i, foe in enumerate(foes or ()):
+        sets = dict(enumerate(foes or ()))
+        guards: dict[int, float] = {}
+        if q == other and getattr(tools, "guards", None) is not None:  # issue 94
+            from wpa.guards import adjusted, foreseen
+
+            asked = (pt.view, pt.pol_spreads, dex, tools.moves[fmt], tools.calc)
+            can_do = {i: o for i, (o, _p) in each.items()}
+            now = timers[q].get(turn)
+            guards = foreseen(tools.guards, turns, t, now, *asked, can_do)
+            for i, chance in guards.items():
+                if sets.get(i) is None:
+                    each[i] = (each[i][0], adjusted(*each[i], chance))
+        for i, foe in sets.items():
             if foe is not None and i in each:
                 stones = WS.stones_of(t.ours[i]["species"], dex)
-                each[i] = WS.shared_out(*each[i], foe, t.ours[i], dex.moves, stones)
+                known = (foe, t.ours[i], dex.moves, stones, guards.get(i))
+                each[i] = WS.shared_out(*each[i], *known)
         opts, chances = A.only_brought(
             *A.expand_pivots(
                 {i: o for i, (o, _p) in each.items()},

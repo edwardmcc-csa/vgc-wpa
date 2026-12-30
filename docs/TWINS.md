@@ -50,6 +50,10 @@ Each kind of run has its own folder. It refuses to go on in a folder with other 
 
     python -m wpa.twins play --switches damage-clues --both whole-sets skip-rare --pool reports\bot\twins_ladder.json --out reports\twins_clues --hours 10
 
+`--guards` (#94) foresees when a foe uses Protect. Learn it first with `scripts\learn_guards.cmd` (docs/GUARDS.md):
+
+    python -m wpa.twins play --switches guards --both skip-rare --pool reports\bot\twins_ladder.json --out reports\twins_guards --hours 10
+
 What the search does is in `docs/ADAPTIVE-SEARCH.md`.
 
 ## Only the endings (#107)

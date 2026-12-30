@@ -40,6 +40,7 @@ NAMES = {
     "adaptive": "The new search",
     "damage-clues": "Sets read from the damage",
     "training-hidden-usage": "Training-only hidden usage",
+    "guards": "Guards foreseen from the board",
 }
 MODELS = "models_md2"
 OUT, LOGS = Path("reports/twins"), Path("battle_logs_bot/twins")
@@ -512,6 +513,12 @@ def main(argv_: Sequence[str] | None = None) -> None:  # pragma: no cover
             config["training_hidden_usage_sha256"] = hashlib.sha256(
                 DEFAULT.read_bytes()
             ).hexdigest()
+        if "guards" in (*a.switches, *a.both):
+            from wpa.guards import DEFAULT as WEIGHTS
+
+            if not WEIGHTS.is_file():
+                p.error(f"Learn when foes guard first (wpa.guards build): {WEIGHTS}")
+            config["guards_sha256"] = hashlib.sha256(WEIGHTS.read_bytes()).hexdigest()
         stamp = a.out / "experiment.json"
         if stamp.exists() and json.loads(stamp.read_text(encoding="utf-8")) != config:
             p.error("Experiment settings have changed; use a new --out folder.")

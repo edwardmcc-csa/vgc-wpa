@@ -416,9 +416,10 @@ def parser() -> argparse.ArgumentParser:
         help="the bot's search goes the plays in the ranker's order (Week 20, "
         "Task 5; fitted with `python -m wpa.ranker fit`)",
     )
-    from wpa.hidden_usage import add_switch
+    from wpa import guards, hidden_usage
 
-    add_switch(p)
+    hidden_usage.add_switch(p)
+    guards.add_switch(p)
     p.add_argument(
         "--whole-sets",
         nargs="?",
@@ -614,6 +615,10 @@ async def _run(a) -> None:  # pragma: no cover - plays on a server
         from wpa.whole_sets import with_clues
 
         tools = with_clues(tools, a.format)
+    if a.guards:  # when a foe will guard (issue 94)
+        from wpa.guards import with_guards
+
+        tools = with_guards(tools, a.guards)
     if a.duels:  # the last two counted (issue 82)
         tools = M.with_duels(tools)
     if a.skip_rare:  # next to impossible boards (issue 90)
