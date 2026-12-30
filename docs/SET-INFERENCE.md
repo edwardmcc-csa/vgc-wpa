@@ -44,6 +44,8 @@ Error is the summed squared error for one Pokemon at one turn; lower is better. 
 
 **What each sign adds.** Nearly all of it comes from keeping sets whole. The moves chosen add a little (item error -0.006). Damage and turn order, on 500 games, add a little for items (-0.012, interval -0.023 to -0.001) and nothing for moves.
 
+(That last sentence was measured with two faults, corrected in #131 below: items that the calculator doesn't know counted as a perfect fit, and a few lines of the turn itself were read.)
+
 To measure again: `python -m wpa.set_inference check --logs FOLDER`, with games that weren't learned from.
 
 ## What it doesn't show
@@ -83,3 +85,50 @@ To measure again:
     python -m wpa.reply_check --logs data_md2\battle_logs --splits data_md2\splits.json --games 400 --against reports\replies_today.jsonl --whole-sets
 
 **What it doesn't fix.** The real play is still off the list on nearly half of the turns, and mostly not for want of the right set: with the sheet known it is off on 41%. That is #84. On turns where one guess already allowed the real play, spreading the chance costs a little (-0.077 a turn); 611 of the 766 turns it had ruled out are now allowed for.
+
+# The item, read from the damage (#131, a switch, off)
+
+An Assault Vest takes a third off every special hit, and a Choice Band or Specs adds half. That stands out from what is unknown. On 10,000 hits of real games, against what the calculator expects without a vest:
+
+| Special hits on a Pokemon | Middle | 9 of 10 between |
+|---|---|---|
+| without Assault Vest | 100% | 78% and 132% |
+| with Assault Vest | 65% | 49% and 86% |
+
+With `--damage-clues` (it needs `--whole-sets`) the bot's guess at a hidden set counts every hit and turn order before the turn.
+
+    python -m wpa.matches --vs engine --whole-sets --damage-clues
+
+## What had to be corrected first
+
+- **An item that the calculator doesn't know counted as a perfect fit.** Its chance was 1.0 next to real chances of a few percent, so after one hit a Berserk Gene or an Incinium Z beat the Assault Vest. Now nobody can say anything about such a set, and it stays as likely as it was.
+- **With a hidden sheet no guessed item was ever held.** The board has no item for a hidden sheet, and that was read as "its item is gone". Now an item is gone only when the game showed it go.
+- **Mega Evolution forgot its stone** when the sheet was hidden.
+- **A few lines of the turn itself were read** when a whole game was given.
+
+## How doubt about stat points is counted
+
+Nobody sees the other side's stat points. All hits that the same stats decide may therefore be stronger or weaker than the calculator's by one same factor, 15% as one standard deviation. A bulky Pokemon takes less from every hit, and three such hits are hardly more of a sign than one. Where the bot's own stat points are known it is 10.6%, because half of the doubt is gone. Read as if the points were known exactly, the guess gets worse than without any damage (67.8% against 68.9%).
+
+The 15% was chosen on the same validation games as the results below, out of 3, 7, 10, 13, 15 and 20%. From 10 to 20% the results hardly differ.
+
+## How good it is
+
+6,993 guesses at an item that the game hadn't shown, on Reg M-D validation games that nothing learned from (at most six games of any player), the sheet hidden, two turns of each side:
+
+| Right first guess | Whole sets | With damage | Difference (95% interval) |
+|---|---|---|---|
+| all | 68.8% | 70.2% | +1.4 (+0.7 to +2.1) |
+| Assault Vest | 83.3% | 85.0% | +1.7 (+0.3 to +3.2) |
+| Choice items | 55.4% | 62.2% | +6.8 (+3.2 to +10.4) |
+| other items | 67.2% | 67.8% | +0.6 (-0.1 to +1.2) |
+| all, after three hits or more | 71.0% | 74.4% | +3.4 (+1.3 to +5.7) |
+
+The chance given to the real item rises by 2.3 points (2.0 to 2.7). After one special hit on it, 89% of the Assault Vests are found instead of 83%, and 1.2% of the others are taken for one instead of 4.4%.
+
+In these games neither side's stat points are known. The bot knows its own, so it should do somewhat better. It takes 0.15 seconds a turn, 2 at most.
+
+## What it doesn't show
+
+- **Whether the bot wins more with it.** Told every real item, it chose better by 0.38 points of win chance a turn (#10). That is the most that a better first guess at the item can bring.
+- **What to do when it stays unclear.** In 4 of 10 cases no item reaches 60%. Weighing several items is the second half of #131.

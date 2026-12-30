@@ -622,6 +622,7 @@ def with_adaptive(tools):
 TWIN = (
     "models",
     "whole_sets",
+    "damage_clues",
     "duels",
     "skip_rare",
     "adaptive",
@@ -647,6 +648,8 @@ def _under_test(a) -> str:
     name = f"-{Path(a.models).name}" if getattr(a, "models", None) else ""
     if getattr(a, "whole_sets", None):
         name += "-wholesets"
+    if getattr(a, "damage_clues", False):
+        name += "-clues"
     if getattr(a, "training_hidden_usage", None):
         name += "-trainingusage"
     if getattr(a, "duels", False):
@@ -809,6 +812,10 @@ def side_tools(a):  # pragma: no cover - loads the models
         from wpa.whole_sets import with_whole_sets
 
         tools = with_whole_sets(tools, a.whole_sets)
+    if getattr(a, "damage_clues", False):  # read from the damage too (issue 131)
+        from wpa.whole_sets import with_clues
+
+        tools = with_clues(tools, a.format)
     if getattr(a, "duels", False):  # the last two counted (issue 82)
         tools = with_duels(tools)
     if getattr(a, "skip_rare", False):  # next to impossible boards (issue 90)
@@ -1038,6 +1045,12 @@ def parser() -> argparse.ArgumentParser:
         help="the opponent's hidden sets guessed whole, every play counted by the "
         "chance that they can make it (issue 81; built with "
         "`python -m wpa.set_inference build`)",
+    )
+    p.add_argument(
+        "--damage-clues",
+        action="store_true",
+        help="with --whole-sets: damage and turn order count in the guess at a "
+        "hidden set too, such as an Assault Vest or a Choice item (issue 131)",
     )
     p.add_argument(
         "--duels",

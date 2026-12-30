@@ -38,6 +38,7 @@ SWITCHES = {
 NAMES = {
     **SWITCHES,
     "adaptive": "The new search",
+    "damage-clues": "Sets read from the damage",
     "training-hidden-usage": "Training-only hidden usage",
 }
 MODELS = "models_md2"

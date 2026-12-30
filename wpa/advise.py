@@ -969,7 +969,7 @@ def _point(tag: str, log: str, fmt: str, tools, role: str, at: str) -> _Point:
         view, theirs = A.player_view(sheets, role, mine["opp_pokemon"], sets, dex)
         beliefs = None
         if at == "turn":
-            beliefs = WS.beliefs_for(tools, log, role, mine["turn"], dex)
+            beliefs = WS.beliefs_for(tools, log, role, mine["turn"], dex, tag)
         if beliefs is not None:
             from wpa.hidden import hidden_side
 
@@ -1097,7 +1097,7 @@ def _turn_mixes(
         from wpa.cores import Turn
 
         sets = tools.hidden.for_game(tag, log) if tools.hidden is not None else None
-        beliefs = WS.beliefs_for(tools, log, role, turn, dex)
+        beliefs = WS.beliefs_for(tools, log, role, turn, dex, tag)
         rare = getattr(tools, "rare", 0.0)
         turn_ = Turn(tag, log, fmt, role, sets, beliefs=beliefs, rare=rare)
         tv = cores.turn_values(pt.rv, pt.sides, pt.fld, pt.bw, turn_)
