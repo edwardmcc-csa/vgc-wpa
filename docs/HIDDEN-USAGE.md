@@ -24,13 +24,25 @@ distinct species/forms. A held item, each of four moves, and the ability
 shown on the sheet count once per complete slot, including an unused bench
 Pokemon. A stone holder counts under its Mega form, separate from its
 non-Mega counterpart. No raw logs, player identities, ratings, or stat
-points are written. No validation or test sheet contributes to the counts;
+points are written.
+
+**Each player's team counts once**: the same player with the same six Pokemon
+counts the first time only, even if a set was changed later. A few players have
+hundreds of games with one team, and counted by the game their sets passed for
+what everybody plays. Names are compared in memory and never written. A side
+without a name always counts. The build says how many teams it counted and how
+many repeats it left out.
+
+In the check a player's team is likewise guessed at in its first validation game
+only. A manifest given with `--turns` names the turns itself, so all of them
+count.
+ No validation or test sheet contributes to the counts;
 the split file's SHA-256 must match when checking.
 
 A trained species' numbers replace its stale ones; trained Mega families
 replace all old variants to avoid mixing incompatible sample sizes. A family
-not present in training falls back to the previous store; older-season
-fallbacks are explicitly warned about. The book still overlays the selected
+not present in training falls back to the previous store; the notice about an
+older season then says that it is about those Pokemon only. The book still overlays the selected
 hidden store, and multicore workers receive the parent turn's exact snapshot.
 Known-sheet engines are unchanged.
 
@@ -71,6 +83,26 @@ python -m wpa.twins play --switches training-hidden-usage --out reports/twins_hi
 Matches and ladder accept `--training-hidden-usage FILE` to pin a different
 artifact. The ladder's frozen-engine manifest includes the file hash when
 enabled. An opponent-book run combines the base with the book as before.
+
+Result of 30 December 2026 on the validation games. "Before" is the counting of
+pull request 130, where every game counted.
+
+| | Older season's numbers | Before | Each team once |
+|---|---|---|---|
+| **Check with each team once** (1,671 teams, 11,709 positions) | | | |
+| Unlikely items guessed (at most 5%) | 36.4% | 3.0% | **2.3%** |
+| Items right (at least 65%) | 43.5% | 62.9% | **65.03%** |
+| Assault Vests missed (at most 20%) | 100% | 23.9% | **17.2%** |
+| Moves right | 67.5% | 78.8% | **80.5%** |
+| Abilities right | 90.7% | 93.8% | **93.7%** |
+| **Check with every game** (2,690 games, 39,852 positions) | | | |
+| Unlikely items guessed | 29.4% | 3.7% | 5.8% |
+| Items right | 48.7% | 66.7% | 66.1% |
+| Assault Vests missed | 100% | 22.5% | 16.1% |
+
+With every game in the check, the unlikely items are over the limit because one
+player has 213 of the validation games with one unusual team. Items pass by a hair:
+this is a pass, not a comfortable one.
 
 Acceptance gate: at least 530 validation positions, rare-item share ≤5%,
 item accuracy ≥65%, AV miss rate ≤20%, and move/ability accuracy not worse

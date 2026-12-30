@@ -85,9 +85,12 @@ class SetStore:
         self.folder = Path(folder)
         self.cutoff = cutoff
         self._cache: dict[str, dict[str, SetUsage]] = {}
-        self._warned: set[tuple[str, str]] = set()
+        self._warned: set[tuple[str, str, bool]] = set()
 
-    def for_game(self, tag: str, log: str) -> dict[str, SetUsage]:
+    def for_game(
+        self, tag: str, log: str, gaps_only: bool = False
+    ) -> dict[str, SetUsage]:
+        """`gaps_only`: newer numbers come first, these fill in for the rest."""
         from wpa.spreads import usage_key
 
         key = usage_key(self.folder, tag, log, self.cutoff)
@@ -98,16 +101,18 @@ class SetStore:
         # The November M-D file is a patched October M-C file, not
         # current-season usage (RUNBOOK section 43). Warn even if the M-C
         # fallback is already cached from a previous M-C game.
-        if (fmt, key) not in self._warned and (
+        if (fmt, key, gaps_only) not in self._warned and (
             source_format != fmt or ("regmd" in fmt and source_month < "2026-12")
         ):
-            warnings.warn(
-                f"Hidden-set usage for {fmt} comes from an older season "
-                f"({key}); items, moves and abilities may be stale.",
-                RuntimeWarning,
-                stacklevel=2,
+            told = (
+                "Only Pokemon that this season's games don't have are guessed from "
+                f"an older season ({key})."
+                if gaps_only
+                else f"Hidden-set usage for {fmt} comes from an older season "
+                f"({key}); items, moves and abilities may be stale."
             )
-            self._warned.add((fmt, key))
+            warnings.warn(told, RuntimeWarning, stacklevel=2)
+            self._warned.add((fmt, key, gaps_only))
         if key not in self._cache:
             src = self.folder / f"{key}-{self.cutoff}.json"
             data = json.loads(src.read_text(encoding="utf-8"))["data"]

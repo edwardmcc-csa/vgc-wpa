@@ -3,6 +3,10 @@
 The artifact is separate from usage_stats: no stat points, model inputs,
 player identities or replay logs. The old store supplies only families the
 training sheet sample did not cover.
+
+Each player's team counts once, in the numbers and in the check: a few players
+have hundreds of games with the same six Pokemon, and counted by the game their
+sets passed for what everybody plays.
 """
 
 from __future__ import annotations
@@ -22,7 +26,7 @@ from wpa.team_sheets import Dex, SheetMon, sheets_from_log
 
 DEFAULT = Path("reports/hidden_usage_regmd.json")
 FORMAT = "regmd"
-SCHEMA = 1
+SCHEMA = 2  # 2: each player's team counted once
 
 
 def add_switch(parser: argparse.ArgumentParser) -> None:
@@ -78,16 +82,52 @@ def form(mon: SheetMon, dex: Dex) -> str:
     )
 
 
+def players_of(log: str) -> dict[str, str]:
+    """Side -> player, as the log names them. Only compared, never written."""
+    out: dict[str, str] = {}
+    for line in log.splitlines():
+        p = line.split("|")
+        if len(p) > 3 and p[1] == "player" and p[3].strip():
+            out.setdefault(p[2], p[3].strip().lower())
+    return out
+
+
+class Once:
+    """Which sides of a game show a team that wasn't counted yet: a player with the
+    same six Pokemon counts the first time only."""
+
+    def __init__(self) -> None:
+        self.seen: set[tuple[str, frozenset[str]]] = set()
+        self.teams = self.repeats = 0
+
+    def new(self, log: str, sheets: Mapping[str, Sequence[SheetMon]]) -> set[str]:
+        names, out = players_of(log), set()
+        for side, mons in sheets.items():
+            who = names.get(side)
+            key = (who or "", frozenset(m.species for m in mons))
+            if who and key in self.seen:
+                self.repeats += 1
+                continue
+            self.seen.add(key)
+            self.teams += 1
+            out.add(side)
+        return out
+
+
 def build(logs: Path, splits: Path, dex: Dex) -> dict:
     data: dict[str, dict] = {}
     read = games = slots = incomplete = 0
+    once = Once()
     for _tag, log in split_games(logs, splits, "train"):
         read += 1
         sheets = sheets_from_log(log)
         if set(sheets) != {"p1", "p2"} or not all(sheets.values()):
             continue
         games += 1
-        for mons in sheets.values():
+        fresh = once.new(log, sheets)
+        for side, mons in sheets.items():
+            if side not in fresh:
+                continue
             for mon in mons:
                 if not mon.species or not mon.ability or len(set(mon.moves)) != 4:
                     incomplete += 1
@@ -118,6 +158,8 @@ def build(logs: Path, splits: Path, dex: Dex) -> dict:
         "split_sha256": hashlib.sha256(splits.read_bytes()).hexdigest(),
         "games_read": read,
         "games": games,
+        "teams": once.teams,
+        "repeats": once.repeats,
         "slots": slots,
         "incomplete_slots": incomplete,
         "data": data,
@@ -137,6 +179,11 @@ def write(data: Mapping, path: Path) -> None:
 
 def load(path: Path) -> dict:
     data = json.loads(Path(path).read_text(encoding="utf-8"))
+    if data.get("schema") == 1:
+        raise ValueError(
+            f"{path} counts every game, not each player's team once: build it again "
+            "with python -m wpa.hidden_usage build"
+        )
     if (
         data.get("schema") != SCHEMA
         or data.get("format") != FORMAT
@@ -180,9 +227,12 @@ class TrainingSetStore:
         self._cache: dict[int, tuple[Mapping, dict]] = {}
 
     def for_game(self, tag: str, log: str):
-        base = self.base.for_game(tag, log)
         if format_of(tag) != FORMAT:
-            return base
+            return self.base.for_game(tag, log)
+        if isinstance(self.base, H.SetStore):  # its notice is about the gaps only
+            base = self.base.for_game(tag, log, gaps_only=True)
+        else:
+            base = self.base.for_game(tag, log)
         key = id(base)
         if key not in self._cache:
             if len(self._cache) >= 8:
@@ -222,6 +272,7 @@ def evaluate(
     possible surviving sheet slots and report how often that occurs. The
     full log selects the scoring population only; the guess gets public facts
     at the decision. Report probabilities before item-clause assignment.
+    Each player's team is guessed at in its first game only, unless `turns` are named.
     """
     from wpa.advise import up_to_turn
     from wpa.bring import brought_from_log
@@ -232,6 +283,7 @@ def evaluate(
     counts: dict[str, dict[str, float]] = {name: defaultdict(float) for name in stores}
     seen = set()
     games_read = positions = uncertain = 0
+    once = Once()
     requested = None if turns is None else set(turns)
     by_tag: dict[str, set[int]] = defaultdict(set)
     for tag, turn, _role in requested or ():
@@ -242,12 +294,15 @@ def evaluate(
         sheets = sheets_from_log(log)
         if set(sheets) != {"p1", "p2"}:
             continue
+        fresh = once.new(log, sheets) if requested is None else set(sheets)
+        if not fresh:
+            continue
         brought = brought_from_log(log)
         sources = {name: store.for_game(tag, log) for name, store in stores.items()}
         games_read += 1
         # At team preview only: raw item share among non-Mega sheet slots.
-        for mons in sheets.values():
-            for mon in mons:
+        for side in fresh:
+            for mon in sheets[side]:
                 if form(mon, dex) != mon.species:
                     continue
                 for name, sets in sources.items():
@@ -274,6 +329,8 @@ def evaluate(
             game = build_game(prefix, table)
             for role, states in game.states.items():
                 other = "p2" if role == "p1" else "p1"
+                if other not in fresh:
+                    continue
                 known = brought.get(other, set())
                 key = (tag, turn, role)
                 if requested is not None and key not in requested:
@@ -335,6 +392,8 @@ def evaluate(
         }
     return {
         "games": games_read,
+        "teams": once.teams,
+        "repeats": once.repeats,
         "positions": positions,
         "positions_with_incomplete_brought": uncertain,
         "scores": result,
@@ -365,6 +424,7 @@ def main(argv: Sequence[str] | None = None) -> None:
         write(data, a.file)
         print(
             f"{data['games_read']} training games read; {data['games']} with sheets; "
+            f"{data['teams']} teams counted once each ({data['repeats']} repeats); "
             f"{data['slots']} complete sheet slots; {len(data['data'])} Pokemon/forms; "
             f"{data['incomplete_slots']} incomplete slots skipped. Saved {a.file}"
         )

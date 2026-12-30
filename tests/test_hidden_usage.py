@@ -352,3 +352,117 @@ def test_stale_fallback_notice_after_other_formats_usage_is_cached(tmp_path):
         warnings.simplefilter("always")
         store.for_game(f"{MD}-2", WHEN)
     assert not caught
+
+
+# --------------------------------------------------------------------------
+# Each player's team counts once (review of pull request 130)
+# --------------------------------------------------------------------------
+
+
+def named(text, p1="Ann", p2="Bob"):
+    return f"|player|p1|{p1}|1|\n|player|p2|{p2}|2|\n" + text
+
+
+@pytest.fixture
+def repeated(tmp_path):
+    """Ann plays the same six in three games, once with another item; Cyd has the same
+    six Pokemon. Bob is always the other side."""
+    folder = tmp_path / "logs"
+    folder.mkdir()
+    texts = [
+        named(log("Leftovers")),
+        named(log("Leftovers")),
+        named(log("LifeOrb"), "ANN "),
+        named(log("AssaultVest"), "Cyd"),
+    ]
+    with gzip.open(folder / "part-000.jsonl.gz", "wt") as f:
+        for n, text in enumerate(texts):
+            f.write(json.dumps({"tag": f"{MD}-{n}", "log": text}) + "\n")
+    split = tmp_path / "splits.json"
+    split.write_text(json.dumps({"games": {f"{MD}-{n}": "train" for n in range(4)}}))
+    return folder, split
+
+
+def test_a_players_team_counts_once_however_often_it_was_played(repeated):
+    from wpa import hidden_usage as U
+
+    built = U.build(*repeated, DEX)
+    assert built["data"]["rillaboom"]["Items"] == {"leftovers": 1, "assaultvest": 1}
+    assert built["data"]["floettemega"]["Raw count"] == 1  # Bob's, four times the same
+    assert (built["games"], built["teams"], built["repeats"]) == (4, 3, 5)
+    assert built["slots"] == 3
+
+
+def test_no_name_is_written(repeated, tmp_path):
+    from wpa import hidden_usage as U
+
+    path = tmp_path / "fresh.json"
+    U.write(U.build(*repeated, DEX), path)
+    text = path.read_text(encoding="utf-8").lower()
+    assert not any(name in text for name in ("ann", "bob", "cyd"))
+
+
+def test_a_game_without_names_always_counts(corpus):
+    from wpa import hidden_usage as U
+
+    built = U.build(*corpus, DEX)
+    assert (built["teams"], built["repeats"]) == (6, 0)
+
+
+def test_the_check_counts_a_players_team_once_too(tmp_path):
+    from wpa import hidden_usage as U
+
+    sample = LOG.replace("Reg M-A", "Reg M-D").replace("\n|start", "\n|\n|start")
+    stores = {"old": H.SetStore(legacy(tmp_path))}
+    table = Durations("t", {}, {})
+
+    def score(games, turns=None):
+        got = U.evaluate(games, stores, DEX, table, turns)
+        return got["positions"], got["scores"]["old"]["rare_total"], got["repeats"]
+
+    once = score([(f"{MD}-1", sample)])
+    assert once[2] == 0 < once[0]
+    assert score([(f"{MD}-1", sample), (f"{MD}-2", sample)]) == (*once[:2], 2)
+    # named turns are what was asked for: all of them count
+    asked = [(f"{MD}-1", 1, "p2"), (f"{MD}-2", 1, "p2")]
+    assert score([(f"{MD}-1", sample), (f"{MD}-2", sample)], asked)[0] == 2
+
+
+def test_with_the_new_numbers_the_notice_is_only_about_the_gaps(corpus, tmp_path):
+    import warnings
+
+    from wpa import hidden_usage as U
+
+    artifact = tmp_path / "fresh.json"
+    U.write(U.build(*corpus, DEX), artifact)
+    old = H.SetStore(legacy(tmp_path))
+    fresh = U.TrainingSetStore(old, artifact, DEX)
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        fresh.for_game(f"{MD}-1", WHEN)
+        fresh.for_game(f"{MD}-2", WHEN)
+    (told,) = [str(w.message) for w in caught]
+    assert told.startswith("Only Pokemon that this season's games don't have")
+    # and the old numbers by themselves still say what they are
+    with pytest.warns(RuntimeWarning, match="may be stale"):
+        old.for_game(f"{MD}-1", WHEN)
+
+
+def test_the_click_file_has_windows_line_endings():
+    from pathlib import Path
+
+    raw = Path(__file__).parents[1] / "scripts" / "verify_hidden_usage.cmd"
+    lines = raw.read_bytes().split(b"\n")[:-1]
+    assert lines and all(x.endswith(b"\r") for x in lines)
+
+
+def test_a_file_counted_the_old_way_asks_to_be_built_again(corpus, tmp_path):
+    from wpa import hidden_usage as U
+
+    path = tmp_path / "old.json"
+    data = U.build(*corpus, DEX)
+    U.write({**data, "schema": 1}, path)
+    with pytest.raises(ValueError, match="build it again"):
+        U.load(path)
+    U.write(data, path)
+    assert U.load(path) == data
