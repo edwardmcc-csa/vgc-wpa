@@ -454,3 +454,15 @@ def test_the_click_file_has_windows_line_endings():
     raw = Path(__file__).parents[1] / "scripts" / "verify_hidden_usage.cmd"
     lines = raw.read_bytes().split(b"\n")[:-1]
     assert lines and all(x.endswith(b"\r") for x in lines)
+
+
+def test_a_file_counted_the_old_way_asks_to_be_built_again(corpus, tmp_path):
+    from wpa import hidden_usage as U
+
+    path = tmp_path / "old.json"
+    data = U.build(*corpus, DEX)
+    U.write({**data, "schema": 1}, path)
+    with pytest.raises(ValueError, match="build it again"):
+        U.load(path)
+    U.write(data, path)
+    assert U.load(path) == data
