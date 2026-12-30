@@ -147,6 +147,9 @@ def snapshot(
     """Everything the manifest records, as it is now."""
     submodules = [x.split()[:2] for x in _git("submodule", "status").splitlines()]
     pins = {d.metadata["Name"]: d.version for d in distributions()}
+    # The opt-in artifact is an engine input, not a book learnt during play.
+    if settings.get("training_hidden_usage"):
+        inputs = tuple(dict.fromkeys((*inputs, settings["training_hidden_usage"])))
     return {
         "schema": 1,
         "commit": _git("rev-parse", "HEAD").strip(),

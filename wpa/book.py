@@ -754,7 +754,11 @@ def _lifted(
             **{k: v for k, v in abilities.items() if k != ability},
         }
     return SetUsage(
-        base.count if count is None else count, {**first, **rest}, items, abilities
+        base.count if count is None else count,
+        {**first, **rest},
+        items,
+        abilities,
+        base.pre_mega_abilities,
     )
 
 
@@ -794,7 +798,10 @@ def player_sets(
         )
         for mega in stones.values():
             out[mega] = _lifted(
-                sets[mega], sh.moves, count=lift if chosen == mega else None
+                sets[mega],
+                sh.moves,
+                count=lift if chosen == mega else None,
+                ability=ability if sets[mega].pre_mega_abilities else "",
             )
     return out
 
@@ -1108,7 +1115,9 @@ def topped_up(sets: Mapping[str, SetUsage], book: Book) -> Mapping[str, SetUsage
         items = {i: w * u.count / total for i, w in u.items.items()}
         for i, k in extra.items():
             items[i] = items.get(i, 0.0) + k / total
-        out[sp] = SetUsage(u.count, dict(u.moves), items, dict(u.abilities))
+        out[sp] = SetUsage(
+            u.count, dict(u.moves), items, dict(u.abilities), u.pre_mega_abilities
+        )
     return {**sets, **out} if out else sets
 
 

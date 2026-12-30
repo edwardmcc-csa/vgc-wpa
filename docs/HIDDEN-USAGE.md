@@ -1,0 +1,79 @@
+# VGC-98: Current-season hidden-set usage (opt-in)
+
+**Do not put the new numbers in `usage_stats/`.** That folder provides the
+spread priors used when the win model was trained. The new artifact contains
+only item, move and pre-Mega ability counts, and is loaded only into
+`tools.hidden`.
+
+## On the PO's PC (no games played)
+
+With the existing Reg M-D Showdown copy built, the `data_md2/logs` split log
+shards and `data_md2/splits.json` present, double click
+`scripts/verify_hidden_usage.cmd` from Windows, or run:
+
+```cmd
+python -m wpa.hidden_usage build-check
+```
+
+This builds `reports/hidden_usage_regmd.json` from the **train** split, then
+writes an aggregate old-versus-new report to
+`reports/hidden_usage_check.json` from the **validation** split. Both files
+are local, ignored by git. The build reports how many training games were
+read, how many had both sheets, complete/incomplete Pokemon slots and
+distinct species/forms. A held item, each of four moves, and the ability
+shown on the sheet count once per complete slot, including an unused bench
+Pokemon. A stone holder counts under its Mega form, separate from its
+non-Mega counterpart. No raw logs, player identities, ratings, or stat
+points are written. No validation or test sheet contributes to the counts;
+the split file's SHA-256 must match when checking.
+
+A trained species' numbers replace its stale ones; trained Mega families
+replace all old variants to avoid mixing incompatible sample sizes. A family
+not present in training falls back to the previous store; older-season
+fallbacks are explicitly warned about. The book still overlays the selected
+hidden store, and multicore workers receive the parent turn's exact snapshot.
+Known-sheet engines are unchanged.
+
+For the specific 530-turn benchmark, provide a JSON manifest of objects with
+`tag`, `turn`, and `role` (p1/p2). Each must belong to the validation split.
+This command refuses a requested position that is not in validation:
+
+```cmd
+python -m wpa.hidden_usage check --turns reports\validation_530.json
+```
+
+Without a manifest all eligible validation turns are counted. Scores:
+- non-Mega sheet items with raw species item share <0.5%;
+- item accuracy and AV miss rate for unshown items, and mean probability
+  assigned to the actual item by the selected variant before the item clause;
+- fraction of still-unshown true moves guessed, and unseen ability accuracy.
+
+Each guess sees only the protocol through that turn's start. Actual brought
+Pokemon are used only to select scored slots when all four are known; when
+the whole four is unknown, all surviving possible sheet slots are counted
+and this is disclosed in the position count. The whole validation corpus
+or a different 530-turn population is not necessarily the ticket's original
+530 turns; use the very same held-out manifest for a direct comparison.
+The command writes counts, denominators and threshold checks and exits
+nonzero on failure. If AV is absent, AV accuracy is not considered verified.
+
+## Experiment only (switch off by default)
+
+The flag is available for local matches, the ladder CLI, and focused twin
+experiments. Do not use it on public Showdown without PO approval. Examples
+for future PC evaluation (not executed in this ticket):
+
+```cmd
+python -m wpa.matches --vs twin --training-hidden-usage --cores 2
+python -m wpa.twins play --switches training-hidden-usage --out reports/twins_hidden_usage
+```
+
+Matches and ladder accept `--training-hidden-usage FILE` to pin a different
+artifact. The ladder's frozen-engine manifest includes the file hash when
+enabled. An opponent-book run combines the base with the book as before.
+
+Acceptance gate: at least 530 validation positions, rare-item share ≤5%,
+item accuracy ≥65%, AV miss rate ≤20%, and move/ability accuracy not worse
+than baseline. Real validation and twin evidence must be reviewed separately.
+Passing these metrics neither activates the flag nor grants permission to
+play ladder games.

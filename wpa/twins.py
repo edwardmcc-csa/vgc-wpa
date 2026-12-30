@@ -35,7 +35,11 @@ SWITCHES = {
     "skip-rare": "Rare boards left out",
 }
 # what else a run can test, when it is named (`--switches`)
-NAMES = {**SWITCHES, "adaptive": "The new search"}
+NAMES = {
+    **SWITCHES,
+    "adaptive": "The new search",
+    "training-hidden-usage": "Training-only hidden usage",
+}
 MODELS = "models_md2"
 OUT, LOGS = Path("reports/twins"), Path("battle_logs_bot/twins")
 POOL = Path("reports/bot/pool_regmd.json")
@@ -499,6 +503,14 @@ def main(argv_: Sequence[str] | None = None) -> None:  # pragma: no cover
             "cores": a.cores,
             **({"both": a.both} if a.both else {}),
         }
+        if "training-hidden-usage" in (*a.switches, *a.both):
+            from wpa.hidden_usage import DEFAULT
+
+            if not DEFAULT.is_file():
+                p.error(f"Build training hidden usage first: {DEFAULT}")
+            config["training_hidden_usage_sha256"] = hashlib.sha256(
+                DEFAULT.read_bytes()
+            ).hexdigest()
         stamp = a.out / "experiment.json"
         if stamp.exists() and json.loads(stamp.read_text(encoding="utf-8")) != config:
             p.error("Experiment settings have changed; use a new --out folder.")

@@ -116,3 +116,15 @@ def test_every_folder_the_bot_loads_is_an_input():
     assert {"models_v4_avg", "models_v4", "models_v4_preview", "usage_stats"} <= set(
         INPUTS
     )
+
+
+def test_opt_in_hidden_usage_artifact_is_frozen(repo):
+    path = repo / "hidden_usage.json"
+    path.write_text('{"games": 2}')
+    settings = {"training_hidden_usage": path.as_posix()}
+    first = snapshot(settings, ["models"])
+    assert first["inputs"][path.as_posix()]
+    path.write_text('{"games": 3}')
+    assert differences(first, snapshot(settings, ["models"])) == [
+        f"inputs.{path.as_posix()}: changed"
+    ]
