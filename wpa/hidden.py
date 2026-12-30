@@ -18,6 +18,7 @@ blank-sheet model (`features._blank_contexts`)."""
 from __future__ import annotations
 
 import json
+import warnings
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -39,6 +40,9 @@ class SetUsage:
     moves: dict[str, float]
     items: dict[str, float]
     abilities: dict[str, float]
+    # Training team sheets show the ability before Mega Evolution; official
+    # usage for a Mega form shows the evolved ability.
+    pre_mega_abilities: bool = False
 
 
 def _share(
@@ -64,6 +68,7 @@ def set_usage(entry: Mapping) -> SetUsage:
         _share(entry.get("Moves") or {}, n) if n > 0 else {},
         _share(entry.get("Items") or {}),
         _share(abilities),
+        bool(entry.get("Pre-Mega abilities")),
     )
 
 
@@ -80,6 +85,7 @@ class SetStore:
         self.folder = Path(folder)
         self.cutoff = cutoff
         self._cache: dict[str, dict[str, SetUsage]] = {}
+        self._warned: set[tuple[str, str]] = set()
 
     def for_game(self, tag: str, log: str) -> dict[str, SetUsage]:
         from wpa.spreads import usage_key
@@ -87,6 +93,21 @@ class SetStore:
         key = usage_key(self.folder, tag, log, self.cutoff)
         if key is None:
             return {}
+        fmt = tag.split("-")[0]
+        source_month, source_format = key[:7], key[8:]
+        # The November M-D file is a patched October M-C file, not
+        # current-season usage (RUNBOOK section 43). Warn even if the M-C
+        # fallback is already cached from a previous M-C game.
+        if (fmt, key) not in self._warned and (
+            source_format != fmt or ("regmd" in fmt and source_month < "2026-12")
+        ):
+            warnings.warn(
+                f"Hidden-set usage for {fmt} comes from an older season "
+                f"({key}); items, moves and abilities may be stale.",
+                RuntimeWarning,
+                stacklevel=2,
+            )
+            self._warned.add((fmt, key))
         if key not in self._cache:
             src = self.folder / f"{key}-{self.cutoff}.json"
             data = json.loads(src.read_text(encoding="utf-8"))["data"]
@@ -165,7 +186,11 @@ def _ability(shown: SheetMon, v: _Variant, sets, dex: Dex) -> str:
     # Week 21 (14 Dec): never one the species can't have (M-D's added
     # statistics gave Regidrago Trace); with no list in the dex, any
     can = {to_id(a) for a in abilities.values()}
-    own = v.usage if not v.stone else own_set(shown.species, sets, dex)
+    own = (
+        v.usage
+        if not v.stone or (v.usage and v.usage.pre_mega_abilities)
+        else own_set(shown.species, sets, dex)
+    )
     likely = {
         a: w for a, w in (own.abilities if own else {}).items() if not can or a in can
     }

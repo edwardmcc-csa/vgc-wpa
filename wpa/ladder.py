@@ -416,6 +416,9 @@ def parser() -> argparse.ArgumentParser:
         help="the bot's search goes the plays in the ranker's order (Week 20, "
         "Task 5; fitted with `python -m wpa.ranker fit`)",
     )
+    from wpa.hidden_usage import add_switch
+
+    add_switch(p)
     p.add_argument(
         "--whole-sets",
         nargs="?",
@@ -576,6 +579,10 @@ async def _run(a) -> None:  # pragma: no cover - plays on a server
         server = M._server(a.port)
     print("Loading the engine (about a minute) ...")
     tools = M._tools()
+    if a.training_hidden_usage:
+        from wpa.hidden_usage import with_training_usage
+
+        tools = with_training_usage(tools, a.training_hidden_usage)
     book = None
     logs = a.out / "logs"
     if a.book is not None:  # the opponent book (Week 19, Task 8)
