@@ -203,9 +203,9 @@ def test_a_hit_harder_than_the_other_sets_allow_points_to_the_item():
     likely = hit_likelihood(100, 35, False, lambda s: [(1.0, rolls[s.item], 100)])
     got = believe(book(band=50, vest=50), "cat", evidence=[likely])
     assert got.item("choiceband") > 0.9
-    # a calculator with no answer says nothing
+    # a calculator with no answer says nothing (it was 1.0, a perfect fit: issue 131)
     silent = hit_likelihood(100, 35, False, lambda s: [])
-    assert silent(BAND) == silent(VEST) == 1.0
+    assert silent(BAND) is None and silent(VEST) is None
 
 
 def test_a_knockout_is_as_likely_as_the_sets_that_have_it():

@@ -10,7 +10,14 @@ import pytest
 
 from wpa import set_inference as SI
 from wpa import whole_sets as WS
-from wpa.set_inference import FullSet, SetBook, believe, hit_likelihood
+from wpa.set_inference import (
+    FullSet,
+    SeenHit,
+    SetBook,
+    believe,
+    hit_likelihood,
+    hits_together,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 NAME = "gen9championsvgc2026regmdbo3-2723672443"
@@ -23,35 +30,74 @@ BOTH = SetBook({"cat": {BAND: 50.0, VEST: 50.0}})
 # --------------------------------------------------------------------------
 
 
-def rolls(lo, hi):
-    return [(1.0, list(range(lo, hi)), 100)]
+def seen(before, after, by_item):
+    """One hit: `by_item` has the lowest and highest damage in percent."""
+    return SeenHit(
+        before,
+        after,
+        after == 0,
+        lambda s: (
+            [(1.0, list(range(*by_item[s.item])), 100)] if s.item in by_item else []
+        ),
+    )
 
 
-def test_a_hit_a_little_outside_the_rolls_still_counts_with_slack():
-    """The stat points are a guess: 39 where the rolls say 40 to 55 is no proof."""
-    near = {"choiceband": rolls(60, 76), "assaultvest": rolls(40, 56)}
-    exact = hit_likelihood(100, 61, False, lambda s: near[s.item])
-    assert exact(VEST) == exact(BAND) == 0.0
-    slack = hit_likelihood(100, 61, False, lambda s: near[s.item], slack=0.1)
-    assert slack(VEST) > 5 * slack(BAND) > 0.0
-    assert believe(BOTH, "cat", evidence=[slack]).item("assaultvest") > 0.8
+NORMAL = {"choiceband": (60, 76), "assaultvest": (40, 56)}
 
 
-def test_a_clear_hit_still_tells_the_items_apart_with_slack():
-    far = {"choiceband": rolls(60, 76), "assaultvest": rolls(40, 56)}
-    likely = hit_likelihood(100, 33, False, lambda s: far[s.item], slack=0.1)
-    assert believe(BOTH, "cat", evidence=[likely]).item("choiceband") > 0.9
+def test_a_hit_a_little_outside_the_rolls_still_counts():
+    """Their stat points are a guess: 38 where the rolls say 40 to 55 is no proof."""
+    likely = hits_together([seen(100, 62, NORMAL)])
+    assert likely(VEST) > 5 * likely(BAND) > 0.0
+    assert believe(BOTH, "cat", evidence=[likely]).item("assaultvest") > 0.8
 
 
-def test_a_knock_out_with_slack_is_as_likely_as_the_damage_that_makes_it():
-    far = {"choiceband": rolls(60, 76), "assaultvest": rolls(30, 40)}
-    likely = hit_likelihood(55, 0, True, lambda s: far[s.item], slack=0.1)
-    assert likely(BAND) > 0.95 and likely(VEST) < 0.05
+def test_a_clear_hit_tells_the_items_apart():
+    likely = hits_together([seen(100, 32, NORMAL)])
+    assert believe(BOTH, "cat", evidence=[likely]).item("choiceband") > 0.8
 
 
-def test_a_calculator_without_an_answer_says_nothing_with_slack():
-    silent = hit_likelihood(100, 35, False, lambda s: [], slack=0.1)
-    assert silent(BAND) == silent(VEST) == 1.0
+def test_the_same_doubt_does_not_count_again_with_every_hit():
+    """A Pokemon a little bulkier than usual takes a little less from every hit.
+    Three such hits are hardly more of a sign than one."""
+    plain = FullSet(VEST.moves, "leftovers", "x")
+    cat = SetBook({"cat": {plain: 50.0, VEST: 50.0}})
+    # usual: 30 to 35; with a vest 20 to 23; every hit takes 27
+    hit = seen(100, 73, {"leftovers": (30, 36), "assaultvest": (20, 24)})
+    one, three = (
+        believe(cat, "cat", evidence=[hits_together([hit] * n)]).item("assaultvest")
+        for n in (1, 3)
+    )
+    alone = believe(cat, "cat", evidence=[hits_together([hit])] * 3)
+    assert abs(three - 0.5) < abs(alone.item("assaultvest") - 0.5)
+    assert one < 0.5 and three < 0.5
+
+
+def test_a_knock_out_is_as_likely_as_the_damage_that_makes_it():
+    far = {"choiceband": (60, 76), "assaultvest": (20, 30)}
+    likely = hits_together([seen(45, 0, far)])
+    assert likely(BAND) > 0.9 and likely(VEST) < 0.05
+
+
+def test_an_item_the_calculator_does_not_know_is_no_perfect_fit():
+    """It counted as certain (1.0) next to real chances of a few percent, so any
+    unknown item beat the Assault Vest after one hit."""
+    odd = FullSet(VEST.moves, "berserkgene", "x")
+    cat = SetBook({"cat": {odd: 10.0, VEST: 45.0, BAND: 45.0}})
+    before = believe(cat, "cat")
+    hit = seen(100, 53, NORMAL)  # right in the middle of the vest's rolls
+    for likely in (hits_together([hit]), hit_likelihood(100, 53, False, hit.rolls)):
+        assert likely(odd) is None
+        got = believe(cat, "cat", evidence=[likely])
+        assert got.item("berserkgene") == pytest.approx(before.item("berserkgene"))
+        assert got.item("assaultvest") > 0.8
+
+
+def test_a_hit_the_calculator_cannot_say_anything_about_changes_nothing():
+    silent = hits_together([seen(100, 35, {})])
+    assert silent(BAND) is None
+    got = believe(BOTH, "cat", evidence=[silent])
+    assert got.item("choiceband") == pytest.approx(got.item("assaultvest"))
 
 
 # --------------------------------------------------------------------------
@@ -78,7 +124,7 @@ def test_the_bots_guess_asks_for_the_clues_only_when_told_to(monkeypatch):
     got = WS.beliefs_for(tools, "log", "p1", 3, None, tag="t-1")
     assert got[0].item("assaultvest") > 0.9
     # stat points aren't known, so the bot always allows for that
-    assert asked == [("t-1", "calc", "store", {"slack": SI.SLACK})]
+    assert asked == [("t-1", "calc", "store", {"guessed": True})]
     # asked again for the same turn (the bot does): no second look at the log
     WS.beliefs_for(tools, "log", "p1", 3, None, tag="t-1")
     assert len(asked) == 1
@@ -169,7 +215,7 @@ def test_an_item_counts_in_the_damage_when_the_sheet_is_hidden(md):
             sets[FullSet(s.moves, "choiceband", s.ability, s.nature)] = 1.0
     turn = max(SI._shown_by_turn(text, md.dex)["p2"])
     rows = SI._shown_by_turn(text, md.dex)["p2"][turn]
-    ask = SI.battle_evidence(NAME, text, md.dex, md.calc, md.store, slack=0.1)
+    ask = SI.battle_evidence(NAME, text, md.dex, md.calc, md.store, guessed=True)
     told = 0
     for i, likely in ask("p2", turn, rows).items():
         sets = book.counts[rows[i][0]]
@@ -210,3 +256,51 @@ def test_nothing_from_the_turn_itself_is_read(md):
             for t in (cut, md.log)
         ]
         assert seen[0] == seen[1], turn
+
+
+@real
+def test_a_pokemon_that_mega_evolved_holds_its_stone_with_a_hidden_sheet_too(md):
+    """The board has no item for a hidden sheet, so the stone was forgotten."""
+    from wpa.choices import turns
+
+    seen = 0
+    for role in ("p1", "p2"):
+        text = hidden(md.log, role)
+        shown = SI._shown_by_turn(text, md.dex)[role]
+        for t in turns(text, md.dex):
+            if t.role != role:
+                continue
+            for m, row in zip(t.theirs, shown[t.turn]):
+                if m.get("mega"):
+                    seen += 1
+                    assert row[2].item.endswith(("ite", "itex", "itey", "itez"))
+    assert seen
+
+
+@real
+def test_the_bots_own_stat_points_are_known_so_there_is_less_doubt(md, monkeypatch):
+    used = []
+    plain = SI.hits_together
+    monkeypatch.setattr(
+        SI, "hits_together", lambda h, off: used.append(off) or plain(h, off)
+    )
+
+    def ask(text):
+        used.clear()
+        turn = max(SI._shown_by_turn(text, md.dex)["p2"])
+        rows = SI._shown_by_turn(text, md.dex)["p2"][turn]
+        SI.battle_evidence(NAME, text, md.dex, md.calc, md.store, guessed=True)(
+            "p2", turn, rows
+        )
+        return set(used)
+
+    text = hidden(md.log, "p2")
+    assert ask(text) == {SI.OFF}
+    lines = []
+    for x in text.split("\n"):
+        if x.startswith("|showteam|p2|"):
+            mons = [m.split("|") for m in x.split("|", 3)[3].split("]")]
+            own = "]".join("|".join([*m[:6], "2,32,0,0,0,32", *m[7:]]) for m in mons)
+            x = f"|showteam|p2|{own}"
+        lines.append(x)
+    assert ask("\n".join(lines)) == {SI.OFF_ONE} and SI.OFF_ONE < SI.OFF

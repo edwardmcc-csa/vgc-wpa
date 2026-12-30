@@ -23,6 +23,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
+from wpa import set_inference as SI
 from wpa.set_inference import (
     CHOICE_ITEMS,
     Belief,
@@ -167,13 +168,33 @@ def stones_of(species: str, dex: Any) -> set[str]:
 
 
 class WholeSets:
-    """The book of sets, asked for what a player can believe at a turn's start."""
+    """The book of sets, asked for what a player can believe at a turn's start.
+    With `clues` (the format's calculator and the usage statistics), damage and
+    turn order count too (issue 131)."""
 
-    def __init__(self, book: SetBook) -> None:
+    def __init__(self, book: SetBook, clues: tuple[Any, Any] | None = None) -> None:
         self.book = book
+        self.clues = clues
+        self._last: tuple[tuple, list[Belief]] | None = None
 
-    def beliefs(self, log: str, viewer: str, turn: int, dex: Any) -> list[Belief]:
-        return side_beliefs(log, viewer, turn, self.book, dex)
+    def beliefs(
+        self, log: str, viewer: str, turn: int, dex: Any, tag: str = ""
+    ) -> list[Belief]:
+        if self.clues is None:
+            return side_beliefs(log, viewer, turn, self.book, dex)
+        key = (tag, log, viewer, turn)
+        if self._last is None or self._last[0] != key:  # the bot asks twice a turn
+            self._last = (key, self._with_clues(*key, dex))
+        return self._last[1]
+
+    def _with_clues(
+        self, tag: str, log: str, viewer: str, turn: int, dex: Any
+    ) -> list[Belief]:
+        calc, store = self.clues or (None, None)
+        ask = SI.battle_evidence(tag, log, dex, calc, store, guessed=True)
+        rows = SI._shown_by_turn(log, dex)[viewer].get(turn)
+        found = ask(viewer, turn, rows) if rows else None
+        return side_beliefs(log, viewer, turn, self.book, dex, found)
 
 
 class FixedSets:
@@ -183,12 +204,14 @@ class FixedSets:
     def __init__(self, beliefs: Sequence[Belief]) -> None:
         self._beliefs = list(beliefs)
 
-    def beliefs(self, log: str, viewer: str, turn: int, dex: Any) -> list[Belief]:
+    def beliefs(
+        self, log: str, viewer: str, turn: int, dex: Any, tag: str = ""
+    ) -> list[Belief]:
         return self._beliefs
 
 
 def beliefs_for(
-    tools: Any, log: str, viewer: str, turn: int, dex: Any
+    tools: Any, log: str, viewer: str, turn: int, dex: Any, tag: str = ""
 ) -> list[Belief] | None:
     """What `viewer` can believe about the other side's sets, or None when the
     engine sees their sheets or doesn't guess them whole. A Pokemon that the
@@ -198,7 +221,7 @@ def beliefs_for(
     whole = getattr(tools, "whole_sets", None)
     if whole is None or tools.hidden is None:
         return None
-    beliefs = whole.beliefs(log, viewer, turn, dex)
+    beliefs = whole.beliefs(log, viewer, turn, dex, tag)
     who = getattr(tools.hidden, "opponent", None)
     player = who(log) if who else None
     mons = player.mons if player else {}
@@ -219,3 +242,17 @@ def with_whole_sets(tools: Any, path: Path) -> Any:
     book = load(Path(path))
     print(f"The opponent's sets are guessed whole ({path}, {book.games} games)")
     return dataclasses.replace(tools, whole_sets=WholeSets(book))
+
+
+def with_clues(tools: Any, fmt: str) -> Any:
+    """`tools` whose guess at a hidden set also counts damage and turn order."""
+    import dataclasses
+
+    from wpa.damage import for_format
+
+    whole = tools.whole_sets
+    if not isinstance(whole, WholeSets):
+        raise SystemExit("--damage-clues needs --whole-sets")
+    print("Damage and turn order count in the guess at their sets (issue 131)")
+    clues = (for_format(tools.calc, fmt), tools.store)
+    return dataclasses.replace(tools, whole_sets=WholeSets(whole.book, clues))

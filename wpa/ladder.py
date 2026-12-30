@@ -428,6 +428,12 @@ def parser() -> argparse.ArgumentParser:
         "`python -m wpa.set_inference build`)",
     )
     p.add_argument(
+        "--damage-clues",
+        action="store_true",
+        help="with --whole-sets: damage and turn order count in the guess at a "
+        "hidden set too, such as an Assault Vest or a Choice item (issue 131)",
+    )
+    p.add_argument(
         "--duels",
         action="store_true",
         help="with one Pokemon left on each side, the win chance counted turn by "
@@ -597,6 +603,10 @@ async def _run(a) -> None:  # pragma: no cover - plays on a server
         from wpa.whole_sets import with_whole_sets
 
         tools = with_whole_sets(tools, a.whole_sets)
+    if a.damage_clues:  # and read from damage and turn order (issue 131)
+        from wpa.whole_sets import with_clues
+
+        tools = with_clues(tools, a.format)
     if a.duels:  # the last two counted (issue 82)
         tools = M.with_duels(tools)
     if a.skip_rare:  # next to impossible boards (issue 90)

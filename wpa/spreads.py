@@ -268,7 +268,7 @@ class Hit:
     def_state: dict
     # weather, terrain, screens on the defender's side, helpinghand, friendguard
     field: dict
-    seq: int = 0  # line number in the log
+    seq: int = 0  # line number in the log (`turn_lines` counts the same way)
 
 
 @dataclass
@@ -308,6 +308,18 @@ def _shown(text: str) -> int:
     return int(float(digits)) if digits else 0
 
 
+def turn_lines(log: str) -> dict[int, int]:
+    """Turn -> the number of its |turn| line, counted as `Hit.seq` is."""
+    out: dict[int, int] = {}
+    seq = 0
+    for block in log.split("\n|\n"):
+        for line in block.split("\n"):
+            seq += 1
+            if line.startswith("|turn|"):
+                out[int(line.split("|")[2])] = seq
+    return out
+
+
 def hits_from_log(log: str) -> list[Hit]:
     return events_from_log(log, None)[0]
 
@@ -339,6 +351,9 @@ def events_from_log(log: str, dex) -> tuple[list[Hit], list[Order]]:
     trickroom = False
     turn_moves: list[dict] = []
     turn_text: list[str] = []
+    # who no longer has the item it brought: with a hidden sheet the board has no
+    # item to begin with, so that alone doesn't say it
+    gone: set[tuple[str, int]] = set()
     seq = 0
 
     def bracket(pos: tuple[str, int], move: str) -> int | None:
@@ -411,6 +426,7 @@ def events_from_log(log: str, dex) -> tuple[list[Hit], list[Order]]:
             "boosts": dict(m["boosts"]),
             "status": m["status"],
             "item": m["item"],
+            "gone": pos in gone,
             "mega": m["mega"],
             "hp": m["hp"],
             "form": forms.get(pos, ""),
@@ -607,6 +623,12 @@ def events_from_log(log: str, dex) -> tuple[list[Hit], list[Order]]:
                             )
                         )
             board.handle(p)
+            if t == "-enditem" or (
+                t == "-item" and any(x.startswith("[from] move: ") for x in p[4:])
+            ):
+                pos = where(p[2])
+                if pos:
+                    gone.add(pos)
     finish()
     return out, orders
 

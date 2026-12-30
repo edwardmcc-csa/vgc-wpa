@@ -35,7 +35,11 @@ SWITCHES = {
     "skip-rare": "Rare boards left out",
 }
 # what else a run can test, when it is named (`--switches`)
-NAMES = {**SWITCHES, "adaptive": "The new search"}
+NAMES = {
+    **SWITCHES,
+    "adaptive": "The new search",
+    "damage-clues": "Sets read from the damage",
+}
 MODELS = "models_md2"
 OUT, LOGS = Path("reports/twins"), Path("battle_logs_bot/twins")
 POOL = Path("reports/bot/pool_regmd.json")

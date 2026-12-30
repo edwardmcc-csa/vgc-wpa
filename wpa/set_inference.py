@@ -33,12 +33,25 @@ from collections import defaultdict
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
+
+import numpy as np
 
 from wpa.team_sheets import Dex, SheetMon, sheets_from_log, to_id
 
 ROLES = ("p1", "p2")
 RARE = 1e-3  # the chance of something the species was never seen with
 SLIP = 0.02  # evidence is never taken as quite certain (as in `wpa.spreads`)
+# Stat points are a guess, so all hits of one kind may be off together by `OFF` of the
+# damage (one standard deviation) and each by `SLACK` more. Read as if they were known,
+# a bulkier Pokemon passes for an Assault Vest. `OFF` was chosen on validation games,
+# where neither side's points are known (issue 131, docs/SET-INFERENCE.md). With the
+# viewer's own known, as the bot's are, half of that doubt is gone: `OFF_ONE`. A turn
+# order says less than it seems for the same reason (`SLIP_ORDER`).
+OFF = 0.15
+OFF_ONE = round(OFF / math.sqrt(2), 3)
+SLACK = 0.03
+SLIP_ORDER = 0.15
 CHOICE_ITEMS = {"choiceband", "choicespecs", "choicescarf"}
 FIRST_ONLY = {"fakeout", "firstimpression", "matblock"}  # only on its first turn
 DEFAULT = Path("reports/sets_regmd.json")
@@ -113,7 +126,8 @@ class Belief:
         return self.items().get(item, 0.0)
 
 
-Evidence = Callable[[FullSet], float]
+# how likely something seen is with a set; None: nobody can say for that set
+Evidence = Callable[[FullSet], "float | None"]
 
 
 def _marginals(counts: Mapping[FullSet, float]) -> tuple[dict, dict, dict]:
@@ -231,11 +245,16 @@ def believe(
     # an exact hit is rare with any set, so what counts is each set against the
     # average one; a set nobody was seen with explains it as well as that
     for likelihood in evidence:
-        mass = math.fsum(raw.values())
         got = {s: likelihood(s) for s in raw}
-        mean = math.fsum(w * got[s] for s, w in raw.items()) / mass if mass else 0.0
+        # a set that nobody can say anything about counts as the average one
+        said = {s: x for s, x in got.items() if x is not None}
+        mass = math.fsum(raw[s] for s in said)
+        mean = math.fsum(raw[s] * x for s, x in said.items()) / mass if mass else 0.0
         if mean > 0:
-            raw = {s: w * ((1 - SLIP) * got[s] / mean + SLIP) for s, w in raw.items()}
+            raw = {
+                s: w * ((1 - SLIP) * said.get(s, mean) / mean + SLIP)
+                for s, w in raw.items()
+            }
     total = math.fsum(raw.values()) + rest
     return Belief(
         species,
@@ -281,7 +300,8 @@ def _shown_by_turn(log: str, dex: Dex) -> dict[str, dict[int, list[tuple]]]:
                     # Mega Evolving shows the stone; an item that came by Trick
                     # is not the one it brought
                     if m.get("mega"):
-                        item[key] = m["item"]
+                        # with a hidden sheet the board has only what was shown
+                        item[key] = m["item"] or m.get("rev_item") or ""
                     elif m.get("rev_item") and n <= swapped:
                         item[key] = m["rev_item"]
                 if key not in ability and m.get("rev_ability") and not m.get("mega"):
@@ -490,11 +510,11 @@ def hit_likelihood(
     have; nothing when the calculator can't say."""
     from wpa.spreads import observed_chance
 
-    def of(s: FullSet) -> float:
+    def of(s: FullSet) -> float | None:
         got = rolls(s)
         total = math.fsum(w for w, _r, _h in got)
         if not total:
-            return 1.0
+            return None
         return (
             math.fsum(
                 w * observed_chance(r, hp, before, after, fainted) for w, r, hp in got
@@ -505,14 +525,67 @@ def hit_likelihood(
     return of
 
 
+@dataclass(frozen=True)
+class SeenHit:
+    """What the log showed of one hit, and its rolls with a set (`hit_likelihood`)."""
+
+    before: int
+    after: int
+    fainted: bool
+    rolls: Callable[[FullSet], Sequence[tuple[float, Sequence[int], int]]]
+
+
+def hits_together(hits: Sequence[SeenHit], off: float = OFF) -> Evidence:
+    """How likely these hits are with each set when the stat points are a guess: all
+    of them may be stronger or weaker than the calculator's by one same factor (`off`).
+    Give hits that the same stats decide (one direction, physical or special)."""
+    steps = np.linspace(-2, 2, 9)
+    weights = np.exp(-(steps**2) / 2)
+    weights /= weights.sum()
+    factors = np.exp(off * steps)
+
+    def of(s: FullSet) -> float | None:
+        at, said = weights.copy(), False
+        for hit in hits:
+            got = hit.rolls(s)
+            total = math.fsum(w for w, _r, _h in got)
+            if not total:
+                continue
+            said = True
+            seen = np.zeros(len(factors))
+            for w, rolls, hp in got:
+                took = 100 * np.outer(factors, np.asarray(rolls, dtype=float)) / hp
+                # a bell curve around each roll, at least a whole percent wide
+                wide = np.maximum(SLACK * took, 1.0)
+                if hit.fainted:
+                    far = (hit.before - took) / wide / math.sqrt(2)
+                    p = 0.5 * np.vectorize(math.erfc)(far)
+                else:
+                    far = (hit.before - hit.after - took) / wide
+                    p = np.exp(-(far**2) / 2) / wide / math.sqrt(2 * math.pi)
+                seen += w * p.mean(axis=1)
+            at = at * (seen / total + 1e-6)
+        return float(at.sum()) if said else None
+
+    return of
+
+
 def battle_evidence(
-    tag: str, log: str, dex: Dex, calc, store, spreads: int = 4, ours_known=None
+    tag: str,
+    log: str,
+    dex: Dex,
+    calc,
+    store,
+    spreads: int = 4,
+    ours_known=None,
+    guessed: bool = False,
 ):
     """What every hit and turn order in the log says about each set of the other
     side: a function of (viewer, turn, rows) for `side_beliefs` and
     `score_games`. Only what came before the turn is used. Stat points are never
     shown, so each side's likeliest `spreads` are averaged; `ours_known` may give
-    the viewer's own (sheet position -> `wpa.spreads.Spread`)."""
+    the viewer's own (sheet position -> `wpa.spreads.Spread`). `guessed`: allow for
+    stat points that are not what people usually have (`OFF`)."""
     from functools import lru_cache
 
     from wpa.spreads import (
@@ -522,16 +595,13 @@ def battle_evidence(
         events_from_log,
         prior,
         speed_request,
+        turn_lines,
     )
 
     sheets = sheets_from_log(log)
     usage = store.for_game(tag, log)
     hits, orders = events_from_log(log, dex)
-    starts = {
-        int(x.split("|")[2]): k
-        for k, x in enumerate(log.split("\n"))
-        if x.startswith("|turn|")
-    }
+    starts = turn_lines(log)
 
     @lru_cache(maxsize=None)
     def points(mon: SheetMon, ours: int | None) -> tuple:
@@ -544,9 +614,9 @@ def battle_evidence(
         return SheetMon(i + 1, species, s.item, s.ability, s.moves, s.nature)
 
     def state(st: Mapping, mon: SheetMon) -> dict:
-        # the parser's board knows the sheet's item: put the believed one in its
-        # place while one is held; an item that is gone was seen to go
-        return {**st, "item": mon.item if st.get("item") else ""}
+        # the believed item, unless the one it brought was seen to go: then what
+        # the board has. (A hidden sheet leaves the board without any item.)
+        return st if st.get("gone") else {**st, "item": mon.item}  # type: ignore
 
     def hit_rolls(ev: Hit, them_attack: bool, i: int, species: str):
         role, j = ev.defender if them_attack else ev.attacker
@@ -597,7 +667,7 @@ def battle_evidence(
         them = "p2" if role == "p1" else "p1"
 
         @lru_cache(maxsize=None)
-        def ask(item: str, ability: str, nature: str) -> float:
+        def ask(item: str, ability: str, nature: str) -> float | None:
             mon = as_mon(i, species, FullSet((), item, ability, nature))
             a, b = points(mon, None), points(our, j)
             got = calc.run(
@@ -613,7 +683,7 @@ def battle_evidence(
                 ]
             )
             if any("speed" not in x for x in got):
-                return 1.0
+                return None
             sign = (1 if them_first else -1) * (-1 if ev.trickroom else 1)
             ok = total = 0.0
             for (w, _c), x in zip(a, got[: len(a)]):
@@ -621,15 +691,34 @@ def battle_evidence(
                     gap = sign * (x["speed"] - y["speed"])
                     ok += w * v * (1.0 if gap > 0 else 0.5 if gap == 0 else 0.0)
                     total += w * v
-            return ok / total if total else 1.0
+            return ok / total if total else None
 
         return lambda s: ask(s.item, s.ability, s.nature)
 
-    made: dict[tuple, Evidence] = {}
+    made: dict[tuple, Any] = {}
+    kinds = dex.moves if dex is not None else {}
+
+    def read(ev, them_first: bool, i: int, species: str) -> Any:
+        """One event: an `Evidence`, or a `SeenHit` when hits are read together."""
+        if isinstance(ev, Hit):
+            rolls = hit_rolls(ev, them_first, i, species)
+            if guessed:
+                return SeenHit(ev.before, ev.after, ev.fainted, rolls)
+            return hit_likelihood(ev.before, ev.after, ev.fainted, rolls)
+        likely = order_likelihood(ev, them_first, i, species)
+        if not guessed:
+            return likely
+
+        def softer(s: FullSet) -> float | None:
+            x = likely(s)
+            return None if x is None else (1 - SLIP_ORDER) * x + SLIP_ORDER / 2
+
+        return softer
 
     def evidence(viewer: str, turn: int, rows) -> dict[int, list[Evidence]]:
         them = "p2" if viewer == "p1" else "p1"
         out: dict[int, list[Evidence]] = defaultdict(list)
+        together: dict[tuple, list[SeenHit]] = defaultdict(list)
         for ev in [*hits, *orders]:
             if ev.seq >= starts.get(turn, 0):
                 continue
@@ -637,21 +726,20 @@ def battle_evidence(
             one, two = (ev.attacker, ev.defender) if is_hit else (ev.first, ev.second)
             if (one[0] == them) == (two[0] == them):
                 continue
-            i = one[1] if one[0] == them else two[1]
+            theirs = one[0] == them
+            i = one[1] if theirs else two[1]
             key = (viewer, ev.seq, is_hit, one, two)
             if key not in made:
-                sp = rows[i][0]
-                made[key] = (
-                    hit_likelihood(
-                        ev.before,
-                        ev.after,
-                        ev.fainted,
-                        hit_rolls(ev, one[0] == them, i, sp),
-                    )
-                    if is_hit
-                    else order_likelihood(ev, one[0] == them, i, sp)
-                )
-            out[i].append(made[key])
+                made[key] = read(ev, theirs, i, rows[i][0])
+            if isinstance(made[key], SeenHit):
+                kind = (kinds.get(ev.move) or {}).get("category")
+                role, j = two if theirs else one
+                known = bool(getattr(sheets[role][j], "sps", None))
+                together[(i, theirs, kind, known)].append(made[key])
+            else:
+                out[i].append(made[key])
+        for (i, _theirs, _kind, known), seen in together.items():
+            out[i].append(hits_together(seen, OFF_ONE if known else OFF))
         return out
 
     return evidence
