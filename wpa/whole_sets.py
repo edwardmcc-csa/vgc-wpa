@@ -82,12 +82,16 @@ def shared_out(
     state: Mapping,
     moves: Mapping[str, Mapping],
     stones: Collection[str] | None = None,
+    guard: float | None = None,
 ) -> tuple[list, list[float]]:
     """The options of one opposing Pokemon with their chances averaged over its
     sets. `chances`: the opponent model's over all of `options` at once; among
     the plays one set allows they keep their proportions. `state`: the Pokemon
     on the board. `stones`: the Mega Stones that make it Mega Evolve, where known.
-    Plays that no set allows are left out; with none left all stay as they were."""
+    Plays that no set allows are left out; with none left all stay as they were.
+    `guard`: how often it guards this turn when its set can (issue 94)."""
+    from wpa.guards import adjusted, is_guard
+
     last = state.get("last_move") or ""
     out = [0.0] * len(options)
     parts = [
@@ -105,6 +109,10 @@ def shared_out(
     for can, w in parts:
         got = [p * c for p, c in zip(chances, can)]
         total = sum(got)
+        if total > 0 and guard is not None:
+            held = {a.move: c for a, c in zip(options, can) if is_guard(a)}
+            got = adjusted(options, got, guard * min(1.0, sum(held.values())))
+            total = sum(got)
         if total > 0:
             out = [x + w * g / total for x, g in zip(out, got)]
     total = sum(out)

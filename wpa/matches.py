@@ -627,6 +627,7 @@ TWIN = (
     "skip_rare",
     "adaptive",
     "training_hidden_usage",
+    "guards",
 )
 
 
@@ -652,6 +653,8 @@ def _under_test(a) -> str:
         name += "-clues"
     if getattr(a, "training_hidden_usage", None):
         name += "-trainingusage"
+    if getattr(a, "guards", None):
+        name += "-guards"
     if getattr(a, "duels", False):
         name += "-duels"
     if getattr(a, "skip_rare", False):
@@ -816,6 +819,10 @@ def side_tools(a):  # pragma: no cover - loads the models
         from wpa.whole_sets import with_clues
 
         tools = with_clues(tools, a.format)
+    if getattr(a, "guards", None):  # when a foe will guard (issue 94)
+        from wpa.guards import with_guards
+
+        tools = with_guards(tools, a.guards)
     if getattr(a, "duels", False):  # the last two counted (issue 82)
         tools = with_duels(tools)
     if getattr(a, "skip_rare", False):  # next to impossible boards (issue 90)
@@ -1032,9 +1039,10 @@ def parser() -> argparse.ArgumentParser:
         help="the bot's search goes the plays in the ranker's order (Week 20, "
         "Task 5; fitted with `python -m wpa.ranker fit`)",
     )
-    from wpa.hidden_usage import add_switch
+    from wpa import guards, hidden_usage
 
-    add_switch(p)
+    hidden_usage.add_switch(p)
+    guards.add_switch(p)
     p.add_argument(
         "--whole-sets",
         nargs="?",
@@ -1084,7 +1092,7 @@ def parser() -> argparse.ArgumentParser:
         metavar="SWITCHES",
         help="with --vs twin: what the bot's twin has on, written with an equals "
         'sign: --theirs="--whole-sets --duels"; also --models FOLDER and '
-        "--skip-rare and --adaptive (all else is as the bot has it)",
+        "--skip-rare, --adaptive and --guards (all else is as the bot has it)",
     )
     p.add_argument(
         "--value-last",

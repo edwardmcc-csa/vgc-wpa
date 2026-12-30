@@ -1444,6 +1444,9 @@ class Tools:
     # issue 123: a turn within a time is searched by `wpa.adaptive_search`
     # (live advice only); False: `wpa.advise.strong_within` and `rank_within`
     adaptive: bool = False
+    # issue 94: when a foe will guard, from what the board shows
+    # (`wpa.guards.GuardModel`, live advice only); None: the choice model's number
+    guards: Any = None
 
     def for_format(self, fmt: str) -> Tools:
         """These tools with `fmt`'s own models where it has them (DEFINITIONS
