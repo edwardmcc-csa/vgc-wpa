@@ -1040,8 +1040,10 @@ class Resolver:
             return st["ability"]
         c = self._copied(role, idx, st)
         mon = self.sheets[c[0]][c[1]] if c is not None else self.sheets[role][idx]
-        e = self.entry(role, idx, st)
-        if (c[2] if c is not None else st.get("mega")) and e.get("isMega"):
+        mega = c[2] if c is not None else st.get("mega")
+        species = mon.species if c is not None else st.get("form") or mon.species
+        e = form_of(mon, self.dex) if mega else self.dex.species.get(species, {})
+        if e.get("isMega"):
             return to_id((e.get("abilities") or {}).get("0", mon.ability))
         return mon.ability
 

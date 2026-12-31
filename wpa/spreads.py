@@ -20,6 +20,7 @@ import json
 import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 
 STATS = ("hp", "atk", "def", "spa", "spd", "spe")
@@ -92,6 +93,7 @@ def profiles(
     return [Spread(n, sps, w / s) for n, sps, w in out]  # type: ignore[arg-type]
 
 
+@lru_cache(maxsize=8192)
 def _id(text: str) -> str:
     return "".join(c for c in text.lower() if c.isalnum())
 
