@@ -299,3 +299,107 @@ def test_engine_request_tracks_default_team_and_recording(tmp_path, monkeypatch)
     assert got["team"] == TEAM and got["recording"] == recording
     with pytest.raises(EngineError, match="different game"):
         checked(ask(recording={**recording, "game_id": "another"}))
+
+
+IGNORED = "Gholdengo: recording HP impossible; inferred"
+
+
+def hp_log(tmp_path, monkeypatch, **slots):
+    """The game with recorded HP and no team paste (none is lying around)."""
+    monkeypatch.chdir(tmp_path)
+    events = [
+        dict(
+            kind="hp",
+            source="hud",
+            actor=f"p1:{slot[1:]}",
+            data=dict(current=hp, maximum=hp),
+        )
+        for slot, hp in slots.items()
+    ]
+    return prepared(None, recording=dict(game_id=TAG, events=events))
+
+
+def test_an_impossible_hp_is_not_also_called_evidence(tmp_path, monkeypatch):
+    from wpa import own_stats as O
+
+    log = hp_log(tmp_path, monkeypatch, s3=300, s1=170)
+    records = [dict(r, own_stats_warnings=[IGNORED]) for r in RECORDS]
+    text = RP.game_report(TAG, log, records, "p1")
+    assert text.count(IGNORED) == 1
+    assert "Gholdengo 300 HP" not in text
+    assert "Kingambit 170 HP" in text  # the reading that fits stays
+    # nothing left to call evidence: no such line at all
+    alone = hp_log(tmp_path, monkeypatch, s3=300)
+    assert O.notes(alone, "p1", [IGNORED, IGNORED]) == [IGNORED]
+    assert O.notes(alone, "p2", [IGNORED]) == []
+
+
+def test_the_review_page_says_it_once_too(tmp_path, monkeypatch):
+    from wpa import review_jobs as J
+
+    log = hp_log(tmp_path, monkeypatch, s3=300)
+    rows = [dict(r, own_stats_warnings=[IGNORED]) for r in RECORDS]
+    monkeypatch.setattr(RP, "analyse", lambda games, options: (rows,))
+    got = J._analyse_local([(TAG, log, "regma")], "p1", False, None)
+    assert got["own_stats_notes"] == [IGNORED]
+
+
+def test_advice_for_a_turn_says_when_the_hp_was_ignored(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from tests.test_engine_api import ask
+    from wpa import advise as AD
+    from wpa import engine_api as E
+
+    log = hp_log(tmp_path, monkeypatch, s3=300)
+    pt = SimpleNamespace(wp=0.5, hidden=False, own_stats_warnings=[IGNORED])
+    tv = SimpleNamespace(for_role=lambda _r: lambda *_: 0.5, prepare=lambda _p: None)
+    even = [((), 1.0)]
+    adv = AD._advice(TAG, 1, "p1", pt, tv, even, even, even, 1.0)
+    assert adv.own_stats_warnings == [IGNORED]
+    assert "300 HP" not in AD.advice_text(adv, log, {})
+    job = SimpleNamespace(future=SimpleNamespace(result=lambda: {"advice": adv}))
+    monkeypatch.setattr("wpa.review_jobs.submit_advice", lambda *_a, **_k: job)
+    monkeypatch.setattr(RP, "from_text", lambda *_: (TAG, log))
+    monkeypatch.setattr(RP, "prepare", lambda *_a, **_k: ([(TAG, log, "regma")], False))
+    monkeypatch.setattr(E, "_tools", lambda _hidden: None)
+    monkeypatch.setattr(E, "in_words", lambda *_: {})
+    request = {**ask(), "kind": "advice", "turn": 1, "format": "regma", "side": "p1"}
+    request.setdefault("team", None)
+    request.setdefault("hidden", False)
+    assert E.run_request(request)["own_stats_notes"] == [IGNORED]
+
+
+def test_a_real_turn_reports_the_hp_it_could_not_use(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    import numpy as np
+
+    from wpa import advise as AD
+    from wpa import attribution as A
+    from wpa.damage import Calc
+    from wpa.durations import load_all
+    from wpa.resolver import load_moves
+    from wpa.team_sheets import load_dexes
+
+    showdown = Path("pokemon-showdown").resolve()
+    if not (showdown / "dist").exists() or not Path("calc/node_modules").exists():
+        pytest.skip("requires pinned Showdown and calculator")
+    calc = Calc()
+    try:
+        tools = A.Tools(
+            load_dexes(showdown),
+            load_all(showdown),
+            {"regma": load_moves(showdown, "championsregma")},
+            calc,
+            SimpleNamespace(for_game=lambda *_: {}),
+            None,
+            SimpleNamespace(rates={}, chances=lambda X: np.full(len(X), 1 / len(X))),
+            {"regma": lambda X: np.full(len(X), 0.5)},
+        )
+        for hp, said in ((300, [IGNORED]), (170, [])):
+            log = hp_log(tmp_path, monkeypatch, s3=hp)
+            pt = AD._point(TAG, log, "regma", tools, "p1", "turn")
+            assert list(pt.own_stats_warnings) == said
+    finally:
+        calc.close()
