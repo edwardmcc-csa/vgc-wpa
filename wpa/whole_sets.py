@@ -10,8 +10,8 @@ last move is the only one; with an Assault Vest there are no status moves; a
 Mega Evolution needs its stone. The set believed for everything else (damage,
 Speed, items) is the likeliest whole one.
 
-Off unless asked: `--whole-sets` for the local runs and the ladder. The book of
-sets is built on this computer:
+On for the ladder bot in Reg M-D (`--no-whole-sets` leaves it out), and with
+`--whole-sets` for the local runs. The book of sets is built on this computer:
 
     python -m wpa.set_inference build --logs FOLDER --splits SPLITS.json
 """
