@@ -2525,12 +2525,26 @@ Heatran, Rillaboom and Primarina; Rillaboom and Primarina are exposed (Mega
 Charizard Y, Mega Gengar). Before: Primarina + Sneasler leading, Froslass +
 Heatran behind; now Heatran + Sneasler leading, Froslass + Rillaboom behind.
 
-`--no-answers` (ladder and local runs) switches it off. For a local test the
-sparring account can be taken for a player of the book:
+**It is off by default since 31 December (#140), because it lost its test.** In
+the night of 14 December the bot played that Regidrago team 200 times each way:
+
+| | Won by the bot |
+|---|---|
+| With the rule | 17 of 200 (8%, could be 5% to 13%) |
+| Without it | 81 of 200 (40%, could be 34% to 47%) |
+
+It took Primarina out and counted Heatran as the answer. One opposing team was
+tested. No ladder game was played with it.
+
+`--answers` (ladder and local runs, with an opponent book) switches it on.
+`--no-answers` still works and says what is the default now. For a local test
+the sparring account can be taken for a player of the book:
 ```
 python -m wpa.matches --format regmd --pool reports\bot\pool_regmd_regidrago.json --vs engine --team 1 --against 2 --games 200 --workers 2 --cores 3 --mega-four --lead-turns --book reports\opponent_book_regmd.json --opponent-is SunRainCoach --no-answers --out reports\answers_w21 --logs battle_logs_bot\answers_w21
 ```
-and the same without `--no-answers`. `pool_regmd_regidrago.json`: team 1 is
+and the same with `--answers` in place of `--no-answers`. The folder's name ends
+in `-answers` or `-no-answers`; one of December with neither had the rule on.
+`pool_regmd_regidrago.json`: team 1 is
 our team 5, team 2 SunRainCoach's Regidrago team as their games showed it
 (Choice Scarf Regidrago, Mega Gengar, Charizard Y, Miracle Seed Rillaboom,
 Life Orb Kingambit, White Herb Sneasler; usual spreads).

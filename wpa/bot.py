@@ -787,7 +787,7 @@ class EngineBot(_player_base()):  # type: ignore[misc]  # pragma: no cover
         lead_turns: bool = False,
         two_turns: bool = False,
         fixed_preview: str | None = None,
-        answers: bool = True,
+        answers: bool = False,
         bring_for: bool = False,
         **kw,
     ):
@@ -808,7 +808,7 @@ class EngineBot(_player_base()):  # type: ignore[misc]  # pragma: no cover
         # Showdown's team order ("1346": the 1st and 3rd lead, the 4th and
         # 6th behind); none: the advice chooses
         self.fixed_preview = fixed_preview
-        self.answers = answers  # Week 21: team preview's answers rule
+        self.answers = answers  # team preview's answers rule: off (issue 140)
         self.bring_for = bring_for  # an answer to Regidrago behind the leads
         self.rng = random.Random()
         self.records: list[dict] = records if records is not None else []
@@ -910,12 +910,13 @@ class EngineBot(_player_base()):  # type: ignore[misc]  # pragma: no cover
             ) + "leads that lost to them twice left out"
         # Week 21 (PO, 14 Dec): the four keeps an answer to each Pokemon this
         # player brings most, not led into their lead (`wpa.answers`); the
-        # advice stands if it cannot be worked out
+        # advice stands if it cannot be worked out. Off unless the run asks for
+        # it: it lost its test (issue 140)
         try:
             from wpa.answers import answers_for, keep_answers, stone_holders
 
             store = getattr(self.tools, "hidden", None)
-            if not getattr(self, "answers", True) or not hasattr(store, "player"):
+            if not getattr(self, "answers", False) or not hasattr(store, "player"):
                 raise LookupError("off for this run, or no opponent book")
             got = answers_for(self.tools, self.fmt, self.paste, species, name)
             if got.answers:
