@@ -285,10 +285,11 @@ def run_request(request: dict[str, Any]) -> dict[str, Any]:  # pragma: no cover
             team=team,
             recording=request.get("recording"),
         )
-        result = in_words(job.future.result()["advice"], games[0][1])
+        advice = job.future.result()["advice"]
+        result = in_words(advice, games[0][1])
         from wpa.own_stats import notes
 
-        stat_notes = notes(games[0][1], request["side"])
+        stat_notes = notes(games[0][1], request["side"], advice.own_stats_warnings)
         if stat_notes:
             result["own_stats_notes"] = stat_notes
         return result

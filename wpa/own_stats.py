@@ -9,13 +9,14 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import replace
 
 from wpa.spreads import CAP, STATS, TOTAL, Spread, _damage_mon, priors_for
 from wpa.team_sheets import SheetMon, sheets_from_log, to_id
 
 PREFIX = "|wpaownstats|"
+IMPOSSIBLE = "recording HP impossible; inferred"
 
 
 def read(log: str) -> dict | None:
@@ -246,17 +247,24 @@ def review_priors(
             if got:
                 prior[key] = got
             else:
-                warnings.append(
-                    f"{data['names'][i]}: recording HP impossible; inferred"
-                )
+                warnings.append(f"{data['names'][i]}: {IMPOSSIBLE}")
     return prior, warnings
 
 
-def notes(log: str, role: str) -> list[str]:
+def notes(log: str, role: str, warnings: Iterable[str] = ()) -> list[str]:
+    """What the review says about its private evidence. `warnings`: what came up
+    while it was used (`review_priors`), each said once; a reading that no legal
+    spread explains was ignored, so it is not listed as evidence."""
     data = read(log)
     if data is None or data["role"] != role:
         return []
     names = data["names"]
+    warnings = list(dict.fromkeys(warnings))
+    used = {
+        i: hp
+        for i, hp in data["hp"].items()
+        if f"{names[int(i)]}: {IMPOSSIBLE}" not in warnings
+    }
     lines = []
     if data["exact"]:
         lines.append(
@@ -264,10 +272,10 @@ def notes(log: str, role: str) -> list[str]:
             + ", ".join(names[int(i)] for i in data["exact"])
             + "."
         )
-    if data["hp"]:
+    if used:
         lines.append(
             "Own recording HP evidence (constrains legal spreads): "
-            + ", ".join(f"{names[int(i)]} {hp} HP" for i, hp in data["hp"].items())
+            + ", ".join(f"{names[int(i)]} {hp} HP" for i, hp in used.items())
             + "."
         )
-    return lines + data["warnings"]
+    return lines + data["warnings"] + warnings

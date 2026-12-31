@@ -868,6 +868,8 @@ class Advice:
     # within a time: the search itself (its order and first pass, Task 10)
     search: Any = None
     eligible: list[str] = field(default_factory=list)
+    # issue 100: private evidence that could not be used (`own_stats.notes`)
+    own_stats_warnings: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -893,6 +895,7 @@ class _Point:
     foes: Any = None  # the opponent's whole sets (issue 81, `wpa.whole_sets`)
     policy_view: dict | None = None
     reply_tv: Any = None
+    own_stats_warnings: list[str] = field(default_factory=list)
 
 
 def _point(tag: str, log: str, fmt: str, tools, role: str, at: str) -> _Point:
@@ -964,24 +967,17 @@ def _point(tag: str, log: str, fmt: str, tools, role: str, at: str) -> _Point:
     cols = columns(tools.groups)
     hidden = tools.hidden is not None
     theirs = foes = None
+    warnings: list[str] = []
     if not hidden:
-        pri = (
-            O.review_priors(
-                annotated, role, sheets, tools.store.for_game(tag, log), dex, tools.calc
-            )[0]
-            if private
-            else None
-        )
+        # only a review with private evidence starts from other spreads
+        own = {}
+        if private:
+            usage = tools.store.for_game(tag, log)
+            own["starting_priors"], warnings = O.review_priors(
+                annotated, role, sheets, usage, dex, tools.calc
+            )
         ctx_all = damage_contexts(
-            tag,
-            log,
-            game,
-            sheets,
-            dex,
-            tools.calc,
-            tools.store,
-            tools.bring,
-            starting_priors=pri,
+            tag, log, game, sheets, dex, tools.calc, tools.store, tools.bring, **own
         )
         view = dict(sheets)
         sides = {
@@ -1009,11 +1005,12 @@ def _point(tag: str, log: str, fmt: str, tools, role: str, at: str) -> _Point:
             role: [dict(m) for m in mine["our_pokemon"]],
             other: [dict(m) for m in theirs],
         }
-        pri = (
-            O.review_priors(annotated, role, view, usage, dex, tools.calc)[0]
-            if private
-            else priors_for(view, usage, dex)
-        )
+        if private:
+            pri, warnings = O.review_priors(
+                annotated, role, view, usage, dex, tools.calc
+            )
+        else:
+            pri = priors_for(view, usage, dex)
         rv_spreads = {key: Belief(v).best() for key, v in pri.items() if v}
         rv_dists = {key: [(c, c.weight) for c in v] for key, v in pri.items() if v}
         pol_spreads = rv_spreads
@@ -1102,6 +1099,7 @@ def _point(tag: str, log: str, fmt: str, tools, role: str, at: str) -> _Point:
         )
         if policy_pt
         else None,
+        own_stats_warnings=warnings,
     )
 
 
@@ -1422,6 +1420,7 @@ def advise(
             second=twice,
             search=s,
             eligible=eligible,
+            own_stats_warnings=list(getattr(pt, "own_stats_warnings", ())),
         )
     strong = A.strong_mixes(reply_tv or tv, plain, strength)
     replies, mine = strong[other], strong[role]
@@ -2251,6 +2250,7 @@ def _advice(
         expected(value, mine, replies),
         kind,
         compared=compared,
+        own_stats_warnings=list(getattr(pt, "own_stats_warnings", ())),
     )
 
 
@@ -2401,7 +2401,7 @@ def advice_text(
         lines[-1:] = [HIDDEN_NOTE.split(" Team preview")[0], ""]
     from wpa.own_stats import notes
 
-    stat_notes = notes(log, adv.role)
+    stat_notes = notes(log, adv.role, adv.own_stats_warnings)
     if stat_notes:
         lines += [*stat_notes, ""]
     if adv.note:

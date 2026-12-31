@@ -897,14 +897,15 @@ def game_report(
         lines[-1:] = [HIDDEN_NOTE, ""]
     from wpa.own_stats import notes
 
-    stat_notes = notes(log, role)
-    stat_notes += list(
-        dict.fromkeys(
+    stat_notes = notes(
+        log,
+        role,
+        (
             warning
             for r in records
             if r.get("role") == role
             for warning in r.get("own_stats_warnings", ())
-        )
+        ),
     )
     if stat_notes:
         lines += [*stat_notes, ""]

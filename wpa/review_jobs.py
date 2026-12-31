@@ -79,14 +79,15 @@ def _analyse_local(
     result = _review(rows, role)
     from wpa.own_stats import notes
 
-    stat_notes = notes(games[0][1], role)
-    stat_notes.extend(
-        dict.fromkeys(
+    stat_notes = notes(
+        games[0][1],
+        role,
+        (
             w
             for r in rows
             if r.get("role") == role
             for w in r.get("own_stats_warnings", ())
-        )
+        ),
     )
     if stat_notes:
         result["own_stats_notes"] = stat_notes
