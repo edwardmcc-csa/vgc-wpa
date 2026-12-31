@@ -28,6 +28,7 @@ import math
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from fractions import Fraction
+from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
@@ -240,12 +241,17 @@ _BUILDERS = {
 }
 
 
-def columns(groups: str) -> list[str]:
+@lru_cache(maxsize=32)
+def _columns(groups: str) -> tuple[str, ...]:
     out: list[str] = []
     for g in "ABCDEFGHIJ":
         if g in groups:
             out += _BUILDERS[g]()
-    return out
+    return tuple(out)
+
+
+def columns(groups: str) -> list[str]:
+    return list(_columns(groups))
 
 
 def mirror_permutation(cols: Sequence[str]) -> list[int]:
@@ -465,6 +471,7 @@ def _roster(side, sheet, sheet_role: str, dex: Dex, ctx: DamageContext):
     from wpa.team_sheets import match_to_state
 
     out = []
+    down = sum(bool(x["fainted"]) for x in side)
     for p, idx in zip(side, match_to_state(sheet, side)):
         if idx is None or p["fainted"] or not sheet[idx].species:
             continue
@@ -473,7 +480,6 @@ def _roster(side, sheet, sheet_role: str, dex: Dex, ctx: DamageContext):
         if spread is None:
             base = (dex.species.get(mon.species) or {}).get("baseStats")
             spread = default_spread(mon.nature, base)
-        down = sum(bool(x["fainted"]) for x in side)
         out.append((_where(p), mon, _board_state(p, down), spread, (sheet_role, idx)))
     return out
 
@@ -511,6 +517,30 @@ def _speeds_ctx(rows, dex: Dex, field: Mapping, tailwind: bool, ctx: DamageConte
     ]
 
 
+class _FeatureWork:
+    """Shared inputs for one feature row; never retained between boards."""
+
+    def __init__(self, s, role, joined, sheets, dex, ctx):
+        other = "p2" if role == "p1" else "p1"
+        self.rows = {
+            "our": _roster(s["our_pokemon"], sheets[role], role, dex, ctx),
+            "their": _roster(s["opp_pokemon"], sheets[other], other, dex, ctx),
+        }
+        self.field = _field(joined or JoinedTimers())
+        self.setup = None
+        self.speeds: dict = {}
+        keys = [r[4] for rows in self.rows.values() for r in rows]
+        self.unique = len(set(keys)) == len(keys)
+
+    def speed_of(self, rows, dex, field, tailwind, ctx):
+        if not self.unique:
+            return _speed_of(rows, dex, field, tailwind, ctx)
+        missing = [r for r in rows if r[4] not in self.speeds]
+        if missing:
+            self.speeds.update(_speed_of(missing, dex, field, tailwind, ctx))
+        return {r[4]: self.speeds[r[4]] for r in rows}
+
+
 def _group_f(
     s: Mapping,
     role: str,
@@ -518,6 +548,7 @@ def _group_f(
     sheets: Mapping[str, Sequence[SheetMon]],
     dex: Dex,
     ctx: DamageContext | None = None,
+    work: _FeatureWork | None = None,
 ) -> dict[str, float]:
     """Speed, and who acts first with Trick Room reversing it. Without a damage
     context: base Speed (Mega form once Mega Evolved), Choice Scarf x1.5,
@@ -539,23 +570,17 @@ def _group_f(
             "their": _speeds(s["opp_pokemon"], sheets[other], dex, tw["their"]),
         }
     else:
-        fld = _field(j)
-        sp = {
-            "our": _speeds_ctx(
-                _roster(s["our_pokemon"], sheets[role], role, dex, ctx),
-                dex,
-                fld,
-                tw["our"],
-                ctx,
-            ),
-            "their": _speeds_ctx(
-                _roster(s["opp_pokemon"], sheets[other], other, dex, ctx),
-                dex,
-                fld,
-                tw["their"],
-                ctx,
-            ),
-        }
+        work = work or _FeatureWork(s, role, joined, sheets, dex, ctx)
+        sp = {}
+        for side, rows in work.rows.items():
+            if not work.unique:
+                sp[side] = _speeds_ctx(rows, dex, work.field, tw[side], ctx)
+                continue
+            speeds = work.speed_of(rows, dex, work.field, tw[side], ctx)
+            sp[side] = [
+                (w, speeds[key], st["item"] == "choicescarf")
+                for w, _m, st, _sp, key in rows
+            ]
 
     def before(a: float, b: float) -> bool:
         return a < b if tr else a > b
@@ -636,6 +661,7 @@ def _group_g(
     sheets: Mapping[str, Sequence[SheetMon]],
     dex: Dex,
     ctx: DamageContext | None,
+    work: _FeatureWork | None = None,
 ) -> dict[str, float]:
     """Damage, from the calculator, for each side attacking the other's active
     Pokemon (see `_G_SIDE`). Zero without a damage context."""
@@ -644,19 +670,16 @@ def _group_g(
         return out
     from wpa.spreads import ALLY_BOOSTS, damage_request
 
-    other = "p2" if role == "p1" else "p1"
     j = joined or JoinedTimers()
-    fld = _field(j)
-    rows = {
-        "our": _roster(s["our_pokemon"], sheets[role], role, dex, ctx),
-        "their": _roster(s["opp_pokemon"], sheets[other], other, dex, ctx),
-    }
+    work = work or _FeatureWork(s, role, joined, sheets, dex, ctx)
+    fld, rows = work.field, work.rows
     screens = {"our": _screens(j.ours), "their": _screens(j.theirs)}
     active = {k: [r for r in v if r[0] == "active"] for k, v in rows.items()}
     auras = {r[1].ability for v in active.values() for r in v}
     jobs = []  # (side, where, target index, spread move, move, attacker, request)
     hits = []  # (side, where, target index, spread move, move, attacker, answer)
     asked: dict = {}  # pair key -> the jobs' places, to keep their answers
+    state_keys = {id(r[2]): _state_key(r[2]) for v in rows.values() for r in v}
     for side, rival in (("our", "their"), ("their", "our")):
         targets = active[rival]
         for where, a_mon, a_st, a_sp, a_key in rows[side]:
@@ -674,11 +697,11 @@ def _group_g(
                 pk = (
                     id(dex),
                     a_mon,
-                    _state_key(a_st),
+                    state_keys[id(a_st)],
                     a_sp.nature,
                     a_sp.sps,
                     d_mon,
-                    _state_key(d_st),
+                    state_keys[id(d_st)],
                     d_sp.nature,
                     d_sp.sps,
                     tuple(sorted(f.items())),
@@ -898,15 +921,17 @@ def _matchups(attackers, defenders, dex: Dex, field: Mapping, screens, ctx) -> d
     )
     out: dict = {}
     todo: dict = {}
+    a_states = {id(r[2]): _state_key(r[2]) for r in attackers}
+    d_states = {id(r[2]): _state_key(r[2]) for r in defenders}
     for _w, a_mon, a_st, a_sp, a_key in attackers:
         for _w2, d_mon, d_st, d_sp, d_key in defenders:
             pk = (
                 a_mon,
-                _state_key(a_st),
+                a_states[id(a_st)],
                 a_sp.nature,
                 a_sp.sps,
                 d_mon,
-                _state_key(d_st),
+                d_states[id(d_st)],
                 d_sp.nature,
                 d_sp.sps,
                 fkey,
@@ -954,12 +979,14 @@ def _matchups(attackers, defenders, dex: Dex, field: Mapping, screens, ctx) -> d
     return out
 
 
-def _side_setup(s, role, joined, sheets, dex, ctx):
+def _side_setup(s, role, joined, sheets, dex, ctx, work):
     from wpa.bring import marginals, set_chances
     from wpa.team_sheets import match_to_state
 
     other = "p2" if role == "p1" else "p1"
     j = joined or JoinedTimers()
+    if work.setup is not None:
+        return work.setup
     info = {}
     for side, mons, r in (
         ("our", s["our_pokemon"], role),
@@ -976,7 +1003,7 @@ def _side_setup(s, role, joined, sheets, dex, ctx):
             odds = [1.0] * len(sheet)
         info[side] = {
             "role": r,
-            "rows": _roster(mons, sheet, r, dex, ctx),
+            "rows": work.rows[side],
             "sets": set_chances(odds, revealed),
             "p": marginals(odds, revealed),
             "tailwind": any(
@@ -986,17 +1013,19 @@ def _side_setup(s, role, joined, sheets, dex, ctx):
             "screens": _screens(j.ours if side == "our" else j.theirs),
         }
     tr = any(e == "trickroom" and lo > 0 for e, _t, lo, _h in j.field)
-    return info, _field(j), tr
+    work.setup = (info, work.field, tr)
+    return work.setup
 
 
-def _group_i(s, role, joined, sheets, dex, ctx) -> dict[str, float]:
+def _group_i(s, role, joined, sheets, dex, ctx, work=None) -> dict[str, float]:
     """Each side's likely back (`wpa.bring`): how uncertain it is, and what it
     brings against the other side's active Pokemon, as expectations over the sets
     of four still possible."""
     out = dict.fromkeys(_cols_i(), 0.0)
     if ctx is None:
         return out
-    info, fld, tr = _side_setup(s, role, joined, sheets, dex, ctx)
+    work = work or _FeatureWork(s, role, joined, sheets, dex, ctx)
+    info, fld, tr = _side_setup(s, role, joined, sheets, dex, ctx, work)
     for side, rival in (("our", "their"), ("their", "our")):
         me, you = info[side], info[rival]
         sets = me["sets"]
@@ -1008,8 +1037,8 @@ def _group_i(s, role, joined, sheets, dex, ctx) -> dict[str, float]:
         if not unseen or not sets:
             continue
         mu = _matchups(unseen, targets, dex, fld, you["screens"], ctx)
-        spd = _speed_of(unseen, dex, fld, me["tailwind"], ctx)
-        rival_spd = _speed_of(targets, dex, fld, you["tailwind"], ctx)
+        spd = work.speed_of(unseen, dex, fld, me["tailwind"], ctx)
+        rival_spd = work.speed_of(targets, dex, fld, you["tailwind"], ctx)
         fastest = (min if tr else max)(rival_spd.values(), default=None)
         per = {}
         for r in unseen:
@@ -1031,16 +1060,17 @@ def _group_i(s, role, joined, sheets, dex, ctx) -> dict[str, float]:
     return out
 
 
-def _group_j(s, role, joined, sheets, dex, ctx) -> dict[str, float]:
+def _group_j(s, role, joined, sheets, dex, ctx, work=None) -> dict[str, float]:
     """Damage across the whole board: every Pokemon still standing on each side
     (an unseen one counted by the chance it was brought) against every one on
     the other: knock-outs in one hit, in two, and while moving first."""
     out = dict.fromkeys(_cols_j(), 0.0)
     if ctx is None:
         return out
-    info, fld, tr = _side_setup(s, role, joined, sheets, dex, ctx)
+    work = work or _FeatureWork(s, role, joined, sheets, dex, ctx)
+    info, fld, tr = _side_setup(s, role, joined, sheets, dex, ctx, work)
     speeds = {
-        side: _speed_of(info[side]["rows"], dex, fld, info[side]["tailwind"], ctx)
+        side: work.speed_of(info[side]["rows"], dex, fld, info[side]["tailwind"], ctx)
         for side in info
     }
     for side, rival in (("our", "their"), ("their", "our")):
@@ -1089,6 +1119,11 @@ def state_features(
     in group F and the damage of group G; without it G is all zero."""
     s = states[k]
     row: dict[str, float] = {}
+    work = (
+        _FeatureWork(s, role, joined, sheets, dex, ctx)
+        if ctx is not None and any(g in groups for g in "FGIJ")
+        else None
+    )
     if "A" in groups:
         row.update(_group_a(s))
     if "B" in groups:
@@ -1098,16 +1133,16 @@ def state_features(
     if "D" in groups or "E" in groups:
         row.update(_group_de(s, role, sheets, dex, groups))
     if "F" in groups:
-        row.update(_group_f(s, role, joined, sheets, dex, ctx))
+        row.update(_group_f(s, role, joined, sheets, dex, ctx, work))
     if "G" in groups:
-        row.update(_group_g(s, role, joined, sheets, dex, ctx))
+        row.update(_group_g(s, role, joined, sheets, dex, ctx, work))
     if "H" in groups:
         row.update(_group_h(s, role, sheets, dex))
     if "I" in groups:
-        row.update(_group_i(s, role, joined, sheets, dex, ctx))
+        row.update(_group_i(s, role, joined, sheets, dex, ctx, work))
     if "J" in groups:
-        row.update(_group_j(s, role, joined, sheets, dex, ctx))
-    return {c: float(row[c]) for c in columns(groups)}
+        row.update(_group_j(s, role, joined, sheets, dex, ctx, work))
+    return {c: float(row[c]) for c in _columns(groups)}
 
 
 # --------------------------------------------------------------------------
@@ -1621,7 +1656,18 @@ def _worker_tools(usage_dir: Path):
 
 
 def damage_contexts(
-    tag, log, game, sheets, dex, calc, store, bring=None, memory=None, stats=None
+    tag,
+    log,
+    game,
+    sheets,
+    dex,
+    calc,
+    store,
+    bring=None,
+    memory=None,
+    stats=None,
+    *,
+    starting_priors=None,
 ) -> dict[str, list]:
     """A damage context for every decision of one game: each Pokemon's most
     likely spread from the usage statistics, refined by the hits and move
@@ -1636,7 +1682,11 @@ def damage_contexts(
     from wpa.formats import format_of
     from wpa.spreads import Spread, events_from_log, priors_for, refine
 
-    priors = priors_for(sheets, store.for_game(tag, log), dex)
+    priors = (
+        dict(starting_priors)
+        if starting_priors is not None
+        else priors_for(sheets, store.for_game(tag, log), dex)
+    )
     unit, _ = unit_of(tag, log)
     names = players(log)
     prev: dict[str, frozenset[int]] = {}

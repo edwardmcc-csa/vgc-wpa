@@ -6,8 +6,8 @@ It is a Python object in one process. It opens no port, sends nothing anywhere a
 
 ## Try it
 
-    .venv\Scripts\python -m wpa.engine_api GAME.json --player NAME --turn 3 --out advice.json
-    .venv\Scripts\python -m wpa.engine_api GAME.json --player NAME --out review.json
+    python -m wpa.engine_api GAME.json --player NAME --turn 3 --out advice.json
+    python -m wpa.engine_api GAME.json --player NAME --out review.json
 
 `GAME.json` is a saved Showdown replay. The first takes about half a minute, the second about 8 minutes for an 11-turn game.
 
@@ -19,7 +19,8 @@ It is a Python object in one process. It opens no port, sends nothing anywhere a
 | replay | needed | the text of the replay, saved page or log; not a link or a path |
 | player | needed | whose game it is, by Showdown name |
 | turn | for `advice` | from 1 on |
-| team | | the player's team paste, for a game that shows no team sheets |
+| team | | the player's team paste, including games with open sheets; defaults to local my_team.txt |
+| recording | | optional reconstructed local recording JSON for the same game; verified own HP counters |
 | hidden | | true: as if the other team sheet had not been shown |
 
 An unknown field is refused, not ignored. Advice for a turn reads the log up to that turn's start. The one thing it takes from the rest of the game is which four Pokemon the player brought, because the player knew that.
@@ -51,5 +52,7 @@ An unknown field is refused, not ignored. Advice for a turn reads the log up to 
 `result` for `advice`: the win chance now, after a typical choice, and after every choice, best first; and the opponent's likely replies. For `replay`: `records`, `totals`, `biggest` and `costliest`, as in the replay report. A number that could not be worked out is null.
 
 `error` has a `code` and a `message` in words. The codes are in `wpa.engine_api.CODES`. A crash gives `engine_error` and the kind of failure only; the details, which can hold paths, go to the program's own log.
+
+When private stat evidence is supplied, the answer includes owner-only `own_stats_notes` describing the sources and mismatches. See [VGC-100](VGC-100-OWN-STATS.md).
 
 Answers hold team details and the game's id. Keep them local.

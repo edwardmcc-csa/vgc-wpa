@@ -28,6 +28,7 @@ import copy
 import re
 from collections import Counter
 from dataclasses import dataclass, field
+from functools import lru_cache
 
 from wpa.durations import AFTER_RESIDUAL, Durations
 from wpa.sheets import parse_showteam_message
@@ -46,6 +47,7 @@ _SCORE = re.compile(
 )
 
 
+@lru_cache(maxsize=8192)
 def to_id(text: str) -> str:
     return re.sub(r"[^a-z0-9]", "", text.lower())
 

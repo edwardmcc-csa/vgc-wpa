@@ -360,9 +360,11 @@ def parser() -> argparse.ArgumentParser:
         "--search-minutes", type=float, default=15, help="stop if no game starts"
     )
     p.add_argument(
-        "--no-answers",
-        action="store_true",
-        help="team preview without the answers rule (Week 21)",
+        "--answers",
+        action=argparse.BooleanOptionalAction,
+        default=False,
+        help="team preview's answers rule against players in the book (Week 21; "
+        "off since issue 140: it won 8%% of 200 local games, 40%% without it)",
     )
     p.add_argument(
         "--reconnects",
@@ -437,6 +439,22 @@ def parser() -> argparse.ArgumentParser:
         help="with --whole-sets: damage and turn order count in the guess at a "
         "hidden set too, such as an Assault Vest or a Choice item (issue 131)",
     )
+    # in Reg M-D all three are on unless left out (`settings`)
+    p.add_argument(
+        "--no-training-hidden-usage",
+        action="store_true",
+        help="guess hidden sets from the usage statistics, not this season's games",
+    )
+    p.add_argument(
+        "--no-whole-sets",
+        action="store_true",
+        help="one guess at each hidden set (this leaves out the damage clues too)",
+    )
+    p.add_argument(
+        "--no-damage-clues",
+        action="store_true",
+        help="whole sets without what damage and turn order say",
+    )
     p.add_argument(
         "--duels",
         action="store_true",
@@ -473,6 +491,8 @@ def parser() -> argparse.ArgumentParser:
 
 def settings(a: argparse.Namespace) -> argparse.Namespace:
     """The options with their defaults filled in for the server chosen."""
+    from wpa import hidden_usage
+
     live = a.server == "showdown"
     if a.name is None:
         a.name = "chasemunk" if live else "WPA Ladder"
@@ -484,6 +504,20 @@ def settings(a: argparse.Namespace) -> argparse.Namespace:
     # the PO, 28 Nov: "I do want the turn 1 lead valuing on"
     a.lead_turns = (a.lead_turns or live) and not a.no_lead_turns
     a.skip_rare = not a.no_skip_rare
+    # the PO, 31 Dec: this season's numbers, whole sets and damage clues are on.
+    # Their files hold Reg M-D teams only.
+    known = a.format == hidden_usage.FORMAT
+    if a.no_training_hidden_usage:
+        a.training_hidden_usage = None
+    elif a.training_hidden_usage is None and known:
+        a.training_hidden_usage = hidden_usage.DEFAULT
+    if a.no_whole_sets:
+        a.whole_sets = None
+    elif a.whole_sets is None and known:
+        a.whole_sets = SETS_BOOK
+    a.damage_clues = not a.no_damage_clues and (
+        a.damage_clues or (known and a.whole_sets is not None)
+    )
     if a.no_book or (a.book is None and not live):
         a.book = None
     elif a.book is None:
@@ -491,6 +525,28 @@ def settings(a: argparse.Namespace) -> argparse.Namespace:
 
         a.book = Path(DEFAULT.format(fmt=a.format))
     return a
+
+
+def check_guess_files(a: argparse.Namespace) -> None:
+    """Stops before the login when a file that the bot guesses hidden sets with is
+    missing, instead of playing without it."""
+    lacking = [
+        f"  {path}\n    make it:       python -m {how}\n    or without it: {off}"
+        for path, how, off in (
+            (
+                a.training_hidden_usage,
+                "wpa.hidden_usage build",
+                "--no-training-hidden-usage",
+            ),
+            (a.whole_sets, "wpa.set_inference build", "--no-whole-sets"),
+        )
+        if path is not None and not Path(path).is_file()
+    ]
+    if lacking:
+        raise SystemExit(
+            "No game was played. The bot guesses hidden sets with files that are "
+            "not here:\n" + "\n".join(lacking)
+        )
 
 
 def frozen(a: argparse.Namespace) -> str | None:
@@ -645,7 +701,7 @@ async def _run(a) -> None:  # pragma: no cover - plays on a server
             mix_leads=a.mix_leads,
             lead_turns=a.lead_turns,
             two_turns=a.two_turns,
-            answers=not a.no_answers,
+            answers=a.answers,
             log_level=30,  # Showdown's popups (a team refused) are shown
         )
 
@@ -799,6 +855,7 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
 
     sys.stdout.reconfigure(line_buffering=True)  # type: ignore[union-attr]
     a = settings(parser().parse_args(argv))
+    check_guess_files(a)
     if a.server == "local":
         _use_format(a.format)
         check_server(a.port)

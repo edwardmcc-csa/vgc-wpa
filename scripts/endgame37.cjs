@@ -40,7 +40,7 @@ function play(b, a, r) {
   b.commitChoices();
   if (b.requestState === 'switch') b.makeChoices('default','');
 }
-module.exports = {setup,play};
+module.exports = {setup, play, commands, profiles, trial};
 
 function commands(b) {
   const options = b.p1.activeRequest.active.map(({moves},i) => {
@@ -107,4 +107,3 @@ if(require.main===module){
   const rows=compare(n);
   fs.writeFileSync(process.argv[3]||'endgame37.json',JSON.stringify({n,rows}));
 }
-

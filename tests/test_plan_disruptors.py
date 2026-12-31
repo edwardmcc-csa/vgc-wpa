@@ -235,3 +235,27 @@ def test_turn_attribution_adds_sentence_without_changing_the_split(monkeypatch):
     # Closed-sheet records may not reveal the guessed opposing Trick Room.
     _, closed = _turn("p1")
     assert closed[0]["plan_disruptors"] == ""
+
+
+def test_own_stats_warning_and_plan_disruptor_coexist(tmp_path, monkeypatch):
+    """VGC-100 and VGC-101 both annotate advice without changing WP."""
+    from dataclasses import replace
+    from types import SimpleNamespace
+
+    from tests.test_own_stats import IGNORED, TAG, hp_log
+    from wpa import advise as AD
+    from wpa.engine_api import in_words
+
+    log = hp_log(tmp_path, monkeypatch, s3=300)
+    pt = SimpleNamespace(wp=0.5, hidden=False, own_stats_warnings=[IGNORED])
+    tv = SimpleNamespace(for_role=lambda _r: lambda *_: 0.5, prepare=lambda _p: None)
+    even = [((), 1.0)]
+    baseline = AD._advice(TAG, 1, "p1", pt, tv, even, even, even, 1.0)
+    sentence = "Plan disruptors: Gallade could ignore Defense boosts."
+    annotated = replace(baseline, plan_disruptors=sentence)
+    text = AD.advice_text(annotated, log, {})
+    assert IGNORED in text and sentence in text
+    assert "300 HP" not in text
+    assert annotated.own_stats_warnings == baseline.own_stats_warnings == [IGNORED]
+    assert annotated.wp == baseline.wp and annotated.choices == baseline.choices
+    assert in_words(annotated, log)["plan_disruptors"] == sentence

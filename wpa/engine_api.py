@@ -33,7 +33,7 @@ from wpa.baseline_manifest import INPUTS, changed_files, folder_digest
 
 SCHEMA = "vgc-engine-1"
 KINDS = ("replay", "advice")
-FIELDS = {"kind", "replay", "player", "turn", "team", "hidden"}
+FIELDS = {"kind", "replay", "player", "turn", "team", "hidden", "recording"}
 LARGEST = 4_000_000  # characters of a replay; the longest seen has under 200,000
 LOG = logging.getLogger(__name__)
 
@@ -130,6 +130,16 @@ def checked(request: Any) -> dict[str, Any]:
         raise bad("replay (its text) and player are needed, both as text")
     if team is not None and not isinstance(team, str):
         raise bad("team is a team paste, as text")
+    if team is None:
+        from wpa.team_check import default_team
+
+        path = default_team(None)
+        team = path.read_text(encoding="utf-8") if path else None
+    recording = request.get("recording")
+    if recording is not None and (
+        not isinstance(recording, dict) or not isinstance(recording.get("events"), list)
+    ):
+        raise bad("recording is a reconstructed capture JSON object")
     if "hidden" in request:
         hidden = request["hidden"]
         if type(hidden) is not bool:
@@ -146,6 +156,8 @@ def checked(request: Any) -> dict[str, Any]:
             raise ValueError
     except (ValueError, KeyError, TypeError, AttributeError):
         raise EngineError("bad_replay", CODES["bad_replay"]) from None
+    if recording is not None and recording.get("game_id") != tag:
+        raise bad("recording HP belongs to a different game")
     lines = log.split("\n")
     if not any(x.startswith(("|win|", "|tie|")) for x in lines) and "|tie" not in lines:
         raise EngineError("unfinished_game", CODES["unfinished_game"])
@@ -165,6 +177,7 @@ def checked(request: Any) -> dict[str, Any]:
         "player": player,
         "turn": turn,
         "team": team,
+        "recording": recording,
         "hidden": hidden,
         "game": tag,
         "format": fmt,
@@ -246,17 +259,41 @@ def run_request(request: dict[str, Any]) -> dict[str, Any]:  # pragma: no cover
     try:
         if request["kind"] == "replay":
             job = submit_replay(
-                _Here(), text, player, SCHEMA, team=team, hidden=request["hidden"]
+                _Here(),
+                text,
+                player,
+                SCHEMA,
+                team=team,
+                hidden=request["hidden"],
+                recording=request.get("recording"),
             )
             return job.future.result()
         tag, log = RP.from_text(text, "local.log")
         games, hidden = RP.prepare(
-            [(tag, log, request["format"])], player, team, request["hidden"]
+            [(tag, log, request["format"])],
+            player,
+            team,
+            request["hidden"],
+            recording=request.get("recording"),
         )
         job = submit_advice(
-            _Here(), text, player, request["turn"], _tools(hidden), SCHEMA, team=team
+            _Here(),
+            text,
+            player,
+            request["turn"],
+            _tools(hidden),
+            SCHEMA,
+            team=team,
+            recording=request.get("recording"),
         )
-        return in_words(job.future.result()["advice"], games[0][1])
+        advice = job.future.result()["advice"]
+        result = in_words(advice, games[0][1])
+        from wpa.own_stats import notes
+
+        stat_notes = notes(games[0][1], request["side"], advice.own_stats_warnings)
+        if stat_notes:
+            result["own_stats_notes"] = stat_notes
+        return result
     except RP.ReplayError as e:
         raise EngineError("cannot_review", str(e)) from e
 
@@ -402,7 +439,10 @@ def main(argv: Sequence[str] | None = None) -> None:
     p.add_argument("game", type=Path, help="a saved replay (.json) or log")
     p.add_argument("--player", required=True, help="whose game it is")
     p.add_argument("--turn", type=int, help="advice for this turn only")
-    p.add_argument("--team", type=Path, help="their team, for a game without sheets")
+    p.add_argument("--team", type=Path, help="your team paste, including open sheets")
+    p.add_argument(
+        "--recording-hp", type=Path, help="local reconstructed recording JSON"
+    )
     p.add_argument("--hidden", action="store_true", help="the other sheet hidden")
     p.add_argument("--out", type=Path, required=True)
     a = p.parse_args(argv)
@@ -416,6 +456,8 @@ def main(argv: Sequence[str] | None = None) -> None:
         request["turn"] = a.turn
     if a.team:
         request["team"] = a.team.read_text(encoding="utf-8")
+    if a.recording_hp:
+        request["recording"] = json.loads(a.recording_hp.read_text(encoding="utf-8"))
     engine = Engine()
     try:
         got = engine.submit(request)

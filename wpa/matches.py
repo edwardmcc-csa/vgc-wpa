@@ -674,7 +674,9 @@ def run_name(a) -> str:
     counted to the end (issue 82), "-skiprare" for boards that almost never
     happen left out (issue 90), "-adaptive" for the new search (issue 123),
     "-<folder>" for its models (issue 56). Against its twin: "-against" and what
-    the twin has on, "-plain" for nothing."""
+    the twin has on, "-plain" for nothing. With an opponent book: "-answers" or
+    "-no-answers" for team preview's rule (issue 140; with neither, a run of
+    December with the rule on)."""
     name = a.vs + ("-untimed" if getattr(a, "untimed", False) else "")
     if getattr(a, "team", None):
         name += f"-team{a.team}"
@@ -705,8 +707,8 @@ def run_name(a) -> str:
         from wpa.team_sheets import to_id
 
         name += f"-as-{to_id(a.opponent_is)}"
-    if getattr(a, "no_answers", False):
-        name += "-no-answers"
+    if getattr(a, "book", None):  # the answers rule needs one (issue 140)
+        name += "-answers" if getattr(a, "answers", False) else "-no-answers"
     if getattr(a, "bring_for", False):
         name += "-bringfor"
     return name
@@ -854,7 +856,7 @@ def engine_bot(a, tools, packed: str, name: str):  # pragma: no cover
         lead_turns=getattr(a, "lead_turns", False),
         two_turns=getattr(a, "two_turns", False),
         fixed_preview=getattr(a, "fixed_preview", None),
-        answers=not getattr(a, "no_answers", False),
+        answers=getattr(a, "answers", False),
         bring_for=getattr(a, "bring_for", False),
         log_level=40,
     )
@@ -1146,9 +1148,10 @@ def parser() -> argparse.ArgumentParser:
         "SunRainCoach, to test the answers rule against their team)",
     )
     p.add_argument(
-        "--no-answers",
-        action="store_true",
-        help="team preview without the answers rule (Week 21: the before run)",
+        "--answers",
+        action=argparse.BooleanOptionalAction,
+        default=False,
+        help="team preview's answers rule, with --book (Week 21; off since issue 140)",
     )
     p.add_argument(
         "--bring-for",

@@ -1,0 +1,33 @@
+name: Capture check page
+on:
+  pull_request:
+    paths:
+      - "capture/**"
+      - "wpa/capture_page.py"
+      - ".github/workflows/capture-check.yml"
+permissions:
+  contents: read
+jobs:
+  capture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: node capture/measure.test.cjs
+      - name: Go through the check with a made-up capture card
+        run: |
+          npm install --prefix "$RUNNER_TEMP/ui" --ignore-scripts --no-audit --no-fund playwright-core@1.56.1
+          export NODE_PATH="$RUNNER_TEMP/ui/node_modules"
+          export CHROME="$(command -v google-chrome)"
+          test -x "$CHROME"
+          python -m wpa.capture_page --no-open --port 8046 --phone &
+          sleep 3
+          node capture/check.cjs http://localhost:8046/

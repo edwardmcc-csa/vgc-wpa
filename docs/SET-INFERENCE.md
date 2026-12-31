@@ -55,7 +55,7 @@ To measure again: `python -m wpa.set_inference check --logs FOLDER`, with games 
 - Which four they brought is not part of a set here. `wpa.bring` does that, and #14 improves it.
 - Stat points are averaged over the ones people most often run.
 
-# What they can do, counted from whole sets (#81, a switch, off)
+# What they can do, counted from whole sets (#81, on for the ladder bot)
 
 The engine's one guess has four moves and one item for each hidden Pokemon. A play outside that guess is impossible to it, and a Choice item it only guessed locks the Pokemon to its last move. In an expert's 12 ladder games it had ruled out the opponent's real play on 15 of 64 turns, among them the surprise Trick Room in his only loss.
 
@@ -64,7 +64,7 @@ With `--whole-sets`, every play counts by the chance that the Pokemon can make i
     python -m wpa.set_inference build --logs data_md2\battle_logs --splits data_md2\splits.json
     python -m wpa.matches --vs engine --whole-sets
 
-(and `--whole-sets` for `python -m wpa.ladder`).
+`python -m wpa.ladder` does it by itself for Reg M-D since 31 December 2026 (the PO's decision); `--no-whole-sets` turns it off, and the damage clues with it. Everywhere else it is off unless asked. If the book is missing, the ladder run stops before the login and says how to make it.
 
 ## Does the engine foresee their play better?
 
@@ -86,7 +86,7 @@ To measure again:
 
 **What it doesn't fix.** The real play is still off the list on nearly half of the turns, and mostly not for want of the right set: with the sheet known it is off on 41%. That is #84. On turns where one guess already allowed the real play, spreading the chance costs a little (-0.077 a turn); 611 of the 766 turns it had ruled out are now allowed for.
 
-# The item, read from the damage (#131, a switch, off)
+# The item, read from the damage (#131, on for the ladder bot)
 
 An Assault Vest takes a third off every special hit, and a Choice Band or Specs adds half. That stands out from what is unknown. On 10,000 hits of real games, against what the calculator expects without a vest:
 
@@ -98,6 +98,8 @@ An Assault Vest takes a third off every special hit, and a Choice Band or Specs 
 With `--damage-clues` (it needs `--whole-sets`) the bot's guess at a hidden set counts every hit and turn order before the turn.
 
     python -m wpa.matches --vs engine --whole-sets --damage-clues
+
+`python -m wpa.ladder` does this by itself for Reg M-D too; `--no-damage-clues` turns it off.
 
 ## What had to be corrected first
 

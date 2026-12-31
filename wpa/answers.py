@@ -1,4 +1,5 @@
-"""Team preview's answers rule (Week 21).
+"""Team preview's answers rule (Week 21). Off by default since issue 140: in its
+test it won 17 of 200 games, 81 of 200 without it (runbook section 48).
 
 The PO, 14 Dec: "Are you bringing av rillaboom and fairy type primarina into
 that matchup and preserving them in case the drago is in the back?". Against

@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Check your capture card</title>
+<meta name="color-scheme" content="light dark">
+<style>
+:root{color-scheme:light dark;--ground:light-dark(#f3efe6,#16140f);--sheet:light-dark(#fffdf8,#211e17);
+  --ink:light-dark(#201c14,#f3eee2);--soft:light-dark(#655d4d,#b3aa98);--rule:light-dark(#d8d0bf,#3d382c);
+  --mark:light-dark(#7a2e52,#f0a3c4);--on-mark:light-dark(#fff,#2a0d1a);
+  --good:light-dark(#1f6b45,#7fd6a8);--poor:light-dark(#9c3b1c,#f0a287)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--ground);color:var(--ink);font:1rem/1.5 "Segoe UI",system-ui,sans-serif;overflow-wrap:break-word}
+main,header{max-width:64rem;margin:0 auto;padding:1rem}
+header{padding-bottom:0}h1{font-size:1.375rem;margin:0}h2{font-size:1.125rem;line-height:1.3;margin:0 0 .25rem}
+p{margin:.375rem 0;max-width:62ch}[hidden]{display:none!important}
+:focus-visible{outline:3px solid var(--mark);outline-offset:2px}
+button,select,input{font:inherit;min-height:2.75rem;border-radius:.5rem}
+button{cursor:pointer}button:disabled{opacity:.5;cursor:default}
+select{max-width:100%;padding:0 .5rem;border:2px solid var(--rule);background:var(--sheet);color:var(--ink)}
+.go{font-weight:600;padding:.5rem 1.25rem;border:0;background:var(--mark);color:var(--on-mark)}
+.plain{padding:.5rem 1rem;border:2px solid var(--rule);background:none;color:var(--ink)}
+.row{display:flex;flex-wrap:wrap;gap:.75rem;align-items:center;margin:.625rem 0}
+ol.steps{margin:0;padding:0;list-style:none;counter-reset:step}
+ol.steps>li{counter-increment:step;display:grid;grid-template-columns:2rem 1fr;padding:1rem 0;border-top:1px solid var(--rule)}
+ol.steps>li::before{content:counter(step);font-weight:600;color:var(--mark)}
+#screen{position:relative;max-width:40rem;background:#000;border-radius:.5rem;overflow:hidden;line-height:0}
+#screen video{width:100%}#frame{position:absolute;border:3px solid #f0a3c4}
+.pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,20rem),1fr));gap:.75rem;max-width:52rem}
+.pair canvas,.pair video{width:100%;display:block;background:#000;border-radius:.375rem}.pair figure{margin:0}figcaption{color:var(--soft);font-size:.875rem}
+.said{font-weight:600}.good{color:var(--good)}.poor{color:var(--poor)}.open{color:var(--soft)}
+table{border-collapse:collapse;width:100%;background:var(--sheet);border-radius:.5rem}
+th,td{text-align:left;vertical-align:top;padding:.5rem .75rem;border-top:1px solid var(--rule);font-weight:400}thead th{border:0;color:var(--soft)}
+.wide{overflow-x:auto}#lost{background:var(--sheet);border-left:4px solid var(--poor);padding:.5rem 1rem}
+</style>
+</head>
+<body>
+<header><h1>Check your capture card</h1>
+<p>Shows whether what comes in is good enough to read a practice game from. Everything stays on this computer, and no video is kept.</p></header>
+<main>
+<p id="lost" role="status" hidden></p>
+<ol class="steps">
+<li><section>
+  <h2>Choose what to look at</h2>
+  <p>Plug the card in and start the console or phone first. OBS shows up as "OBS Virtual Camera".</p>
+  <div class="row"><select id="device" aria-label="Capture device"></select><button id="show" class="go">Show it</button></div>
+  <p id="trouble" class="poor" role="alert" hidden></p>
+</section></li>
+<li><section>
+  <h2>Check the picture</h2>
+  <p>The frame should sit around the game, without the black bars.</p>
+  <div id="screen" hidden><video id="live" muted playsinline autoplay></video><div id="frame"></div></div>
+  <p id="picture" class="said"></p>
+  <div class="row"><button id="find" class="plain" disabled>Find the edges again</button><button id="whole" class="plain" disabled>Use the whole picture</button></div>
+</section></li>
+<li><section>
+  <h2>Compare the text with a recording</h2>
+  <p>Choose a recording you made on the console or phone itself. Stop both on a screen with a message at the bottom, then compare.</p>
+  <div class="row"><input id="recording" type="file" accept="video/*" aria-label="Recording"></div>
+  <div class="pair" id="pair" hidden>
+    <figure><canvas id="now"></canvas><figcaption>What comes in now</figcaption></figure>
+    <figure><canvas id="then"></canvas><figcaption>Your recording</figcaption></figure>
+  </div>
+  <video id="old" muted playsinline controls hidden style="max-width:min(100%,40rem);margin-top:.5rem"></video>
+  <div class="row"><button id="compare" class="plain" disabled>Compare the text</button></div>
+  <p id="text" class="said"></p>
+</section></li>
+<li><section>
+  <h2>Watch it for half a minute</h2>
+  <p>Leave something moving on the screen. To see whether it comes back by itself, pull the cable out for a few seconds and put it back.</p>
+  <div class="row"><button id="measure" class="plain" disabled>Measure 30 seconds</button></div>
+  <p id="frames" class="said" role="status"></p>
+</section></li>
+<li><section>
+  <h2>Measure the delay</h2>
+  <p>Plug this computer's own HDMI output into the card. Open the clock, drag it onto that second screen, and press its "Full screen" button. Then measure here.</p>
+  <div class="row"><button id="clock" class="plain">Open the clock</button><button id="time" class="plain" disabled>Measure the delay</button></div>
+  <p id="delay" class="said" role="status"></p>
+  <p id="phone" hidden>For a phone, with its own delay in it: put the phone on the same Wi-Fi, open <strong id="address"></strong> in its browser, turn it on its side, and measure while the clock is on the phone.</p>
+  <p>Without a phone, this is the delay of the card and this computer. What a console adds itself can't be measured here.</p>
+</section></li>
+<li><section>
+  <h2>Result</h2>
+  <div class="wide"><table><thead><tr><th scope="col">What</th><th scope="col">How it is</th><th scope="col">Details</th></tr></thead><tbody id="result"></tbody></table></div>
+  <div class="row"><button id="keep" class="go" disabled>Keep this result</button></div>
+  <p id="kept" role="status"></p>
+  <div id="others" class="wide" hidden><h2 style="margin-top:1rem">Kept results</h2><table><thead><tr><th scope="col">Device</th><th scope="col">Picture</th><th scope="col">Text</th><th scope="col">Frames</th><th scope="col">Delay</th><th scope="col">Went away</th></tr></thead><tbody id="devices"></tbody></table></div>
+</section></li>
+</ol>
+</main>
+<script src="measure.js"></script>
+<script src="capture.js"></script>
+</body>
+</html>

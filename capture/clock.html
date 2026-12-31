@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><title>Clock for the delay</title>
+<style>html,body{margin:0;height:100%;background:#fff;overflow:hidden}canvas{position:fixed;inset:0;width:100%;height:100%}
+button{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);font:600 1.25rem "Segoe UI",system-ui,sans-serif;padding:1rem 2rem;border:0;border-radius:.5rem;background:#7a2e52;color:#fff;cursor:pointer}</style>
+</head>
+<body>
+<canvas id="code"></canvas>
+<button id="full">Full screen</button>
+<script src="measure.js"></script>
+<script>
+"use strict";
+// The time as light and dark squares, with a light edge around them, drawn anew for
+// every picture this screen shows.
+const canvas = document.getElementById("code"), pen = canvas.getContext("2d"), button = document.getElementById("full");
+function draw() {
+  const w = canvas.width = innerWidth, h = canvas.height = innerHeight, M = Measure;
+  pen.fillStyle = "#fff"; pen.fillRect(0, 0, w, h);
+  const ex = w * M.EDGE, ey = h * M.EDGE, cw = (w - 2 * ex) / M.COLUMNS, ch = (h - 2 * ey) / M.ROWS;
+  M.code(performance.timeOrigin + performance.now()).forEach((on, i) => {
+    pen.fillStyle = on ? "#fff" : "#000";
+    pen.fillRect(ex + (i % M.COLUMNS) * cw, ey + Math.floor(i / M.COLUMNS) * ch, cw + 1, ch + 1);
+  });
+  requestAnimationFrame(draw);
+}
+button.onclick = () => document.documentElement.requestFullscreen().catch(() => { button.textContent = "Press F11 instead"; });
+document.onfullscreenchange = () => { button.hidden = !!document.fullscreenElement; };
+draw();
+</script>
+</body>
+</html>

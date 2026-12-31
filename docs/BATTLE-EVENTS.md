@@ -60,6 +60,6 @@ The first turns one game into events, the second checks a whole folder of downlo
 
 ## Not covered
 
-- Video. The phone and Switch paths (#7, #9, #18) write this format but no recording has been compared with the log of the same game, so there is no golden game across sources yet.
+- Video. `wpa.read_recording` (docs/RECORDINGS.md) and the phone and Switch paths (#7, #9, #18) write this format but no recording has been compared with the log of the same game, so there is no golden game across sources yet.
 - Spread targets. targets holds the target Showdown names; the others hit are in the HP events that follow.
 - Correction timing. A manual correction keeps the turn of the event it replaces.

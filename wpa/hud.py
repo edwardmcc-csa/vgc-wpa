@@ -47,7 +47,7 @@ def countdowns(samples, actions):
     return anchors
 
 
-def hp_rows(samples, roster):
+def hp_rows(samples, roster, *, names=None):
     """Accept repeated fractions only. Never infer a slot from a shared max HP."""
     slots = defaultdict(list)
     for slot, maximum in roster.items():
@@ -58,6 +58,14 @@ def hp_rows(samples, roster):
         ):
             raise ValueError("Expected p1 roster slots with three-digit max HP")
         slots[maximum].append(slot)
+    # A verified nickname/species-to-slot map can identify an HP counter
+    # without already knowing its maximum. Match an adjacent full name only.
+    names = names or {}
+    named = [
+        (name, slot)
+        for name, slot in names.items()
+        if name and re.fullmatch(r"p1:[1-6]", slot)
+    ]
     pending = {}
     accepted = {}
     rows = []
@@ -66,18 +74,32 @@ def hp_rows(samples, roster):
             continue
         for match in HP.finditer(text):
             current, total = map(int, match.groups())
-            if current > total or (roster and total not in slots):
+            prefix = text[: match.start()].rstrip()
+            matches = {
+                slot
+                for name, slot in named
+                if re.search(r"(?<![\w-])" + re.escape(name) + r"\s*$", prefix, re.I)
+            }
+            actor = next(iter(matches)) if len(matches) == 1 else None
+            if len(matches) > 1 or current > total:
                 continue
+            if actor is not None and actor in roster and roster[actor] != total:
+                continue
+            if actor is None and roster and total not in slots:
+                continue
+            if actor is None and len(slots[total]) == 1:
+                actor = slots[total][0]
+            key = (actor, total)
             # A dropped leading digit beside a space can look like low HP.
             if re.search(r"\d\s+$", text[: match.start()].split("|")[-1]):
                 continue
-            last = pending.get(total)
-            pending[total] = (ms, ref, current)
+            last = pending.get(key)
+            pending[key] = (ms, ref, current)
             if not last or last[2] != current or not 0 < ms - last[0] <= 1500:
                 continue
-            prior = accepted.get(total)
+            prior = accepted.get(key)
             if prior and prior[1] == current and ms - prior[0] < 3000:
-                accepted[total] = (ms, current)
+                accepted[key] = (ms, current)
                 continue
             if (
                 prior
@@ -87,7 +109,7 @@ def hp_rows(samples, roster):
                 and prior[1] != current
             ):
                 continue
-            accepted[total] = (ms, current)
+            accepted[key] = (ms, current)
             ratio = current / total
             rows.append(
                 dict(
@@ -95,7 +117,7 @@ def hp_rows(samples, roster):
                     refs=[last[1], ref],
                     kind="hp",
                     source="ocr",
-                    actor=slots[total][0] if len(slots[total]) == 1 else None,
+                    actor=actor,
                     targets=None,
                     turn=0,
                     data=dict(current=current, maximum=total, lower=ratio, upper=ratio),
@@ -122,5 +144,5 @@ def detect(samples, rows, notes):
                 break
             last = action
         windows.append([i + 1, anchor["ms"], min(end, last + 30000)])
-    hp = hp_rows(samples, notes.get("max_hp", {}))
+    hp = hp_rows(samples, notes.get("max_hp", {}), names=notes.get("hp_names"))
     return anchors, windows, hp

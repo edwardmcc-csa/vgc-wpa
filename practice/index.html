@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Practice</title>
+<meta name="color-scheme" content="light dark">
+<style>
+:root{color-scheme:light dark;--ground:light-dark(#f3efe6,#16140f);--sheet:light-dark(#fffdf8,#211e17);
+  --ink:light-dark(#201c14,#f3eee2);--soft:light-dark(#655d4d,#b3aa98);--rule:light-dark(#d8d0bf,#3d382c);
+  --mark:light-dark(#7a2e52,#f0a3c4);--on-mark:light-dark(#fff,#2a0d1a);
+  --good:light-dark(#1f6b45,#7fd6a8);--poor:light-dark(#9c3b1c,#f0a287)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--ground);color:var(--ink);font:1rem/1.5 "Segoe UI",system-ui,sans-serif;overflow-wrap:break-word}
+main,header{max-width:60rem;margin:0 auto;padding:1rem max(1rem,env(safe-area-inset-right)) 1rem max(1rem,env(safe-area-inset-left))}
+header{padding-bottom:0}h1{font-size:1.375rem;margin:0}h2{font-size:1.5rem;line-height:1.2;margin:.5rem 0}h3{font-size:1rem;margin:1.25rem 0 .375rem}
+p{margin:.375rem 0;max-width:62ch}ul{margin:0;padding:0;list-style:none}[hidden]{display:none!important}
+:focus-visible{outline:3px solid var(--mark);outline-offset:2px}h2:focus{outline:none}
+button,.link{font:inherit;min-height:2.75rem;border-radius:.5rem;cursor:pointer}
+.go{font-weight:600;padding:.5rem 1.25rem;border:0;background:var(--mark);color:var(--on-mark)}
+.plain{padding:.5rem 1rem;border:2px solid var(--rule);background:none;color:var(--ink)}
+.teams{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),1fr));gap:0 2rem}
+.teams li{padding:.5rem 0;border-top:1px solid var(--rule);color:var(--soft)}.teams li p{margin:0}
+.teams .out{color:var(--ink)}.notes{font-weight:600}.small{font-size:.875rem}
+.bar{display:block;height:.375rem;margin:.25rem 0;background:var(--rule);border-radius:1rem;overflow:hidden}.bar span{display:block;height:100%;background:currentColor}
+#before li{margin:.25rem 0}
+.option{display:block;width:100%;text-align:left;padding:.625rem .875rem;margin:.5rem 0;border:2px solid var(--rule);background:var(--sheet);color:var(--ink)}
+.option:disabled{cursor:default;opacity:1}.option.good{border-color:var(--good)}.option.poor{border-style:dashed}.option[aria-current]{border-width:4px}
+#answer{background:var(--sheet);border-radius:.75rem;padding:1rem;margin-top:1rem}
+.right{color:var(--good)}.wrong{color:var(--poor)}
+table{border-collapse:collapse;width:100%}th,td{text-align:left;vertical-align:top;padding:.5rem .5rem .5rem 0;border-top:1px solid var(--rule);font-weight:400}
+td{white-space:nowrap}th em{display:block;color:var(--mark);font-style:normal;font-weight:600;font-size:.875rem}
+.row{display:flex;flex-wrap:wrap;gap:.75rem;margin-top:1rem}a{color:var(--mark)}
+</style>
+</head>
+<body>
+<header><h1>Practice</h1></header>
+<main>
+<section id="home">
+  <h2 id="count"></h2>
+  <p id="next"></p>
+  <p id="example" hidden>This is an example from a public game. Drag a saved replay onto make_exercises.cmd to make your own.</p>
+  <p>Each one is a turn from one of your own games, as you saw it then. More than one choice can be right.</p>
+  <div class="row">
+    <button id="start" class="go">Start</button>
+    <button id="again" class="plain" hidden>Practise one anyway</button>
+  </div>
+  <p id="forgets" hidden>This browser doesn't remember your answers, so nothing here will be due again. Private browsing can be why.</p>
+</section>
+<section id="ask" hidden>
+  <h2 id="turn" tabindex="-1"></h2>
+  <p id="field"></p>
+  <div class="teams">
+    <div><h3>You</h3><ul id="you"></ul></div>
+    <div><h3>They</h3><ul id="they"></ul></div>
+  </div>
+  <div id="before-box"><h3>The turn before</h3><ul id="before"></ul></div>
+  <h3>Your choice</h3>
+  <div id="options"></div>
+  <div id="answer" hidden>
+    <h2 id="verdict" tabindex="-1"></h2>
+    <p id="why"></p>
+    <table><thead><tr><th scope="col">Choice</th><th scope="col">Wins</th><th scope="col"></th></tr></thead><tbody id="table"></tbody></table>
+    <p id="did"></p>
+    <div id="replies-box"><h3>What they were likely to do</h3><ul id="replies"></ul></div>
+    <p id="when"></p>
+    <p>These are the engine's estimates. Choices under 3 points apart count as equally good.</p>
+    <p><a id="watch" target="_blank" rel="noopener noreferrer">Watch this game on Pokémon Showdown</a></p>
+    <button id="more" class="go"></button>
+  </div>
+  <div class="row"><button id="stop" class="plain">All exercises</button></div>
+</section>
+</main>
+<script id="exercises" type="application/json">{"exercises":[{"schema":"vgc-exercise-1","id":"d92cdd31109d","prompt":{"turn":2,"you":[{"name":"Regigigas","where":"in play","hp":70,"notes":["Attack +2","Special Attack +2"],"item":"Leftovers","ability":"Slow Start","moves":["Protect","Body Slam","Drain Punch","Thunder Punch"]},{"name":"Alcremie","where":"in play","hp":50,"notes":[],"item":"no item","ability":"Aroma Veil","moves":["Entrainment","Decorate","Protect","Dazzling Gleam"]},{"name":"Latias","where":"on your bench","hp":100,"notes":[],"item":"Latiasite","ability":"Levitate","moves":["Tailwind","Mist Ball","Dragon Pulse","Protect"]},{"name":"Rillaboom","where":"on your bench","hp":100,"notes":[],"item":"Assault Vest","ability":"Grassy Surge","moves":["U-turn","Fake Out","Grassy Glide","High Horsepower"]}],"they":[{"name":"Rotom-Heat","where":"in play","hp":100,"notes":["Special Attack -2"],"item":"Choice Scarf","ability":"Levitate","moves":["Electroweb","Thunderbolt","Overheat","Volt Switch"]},{"name":"Kingambit","where":"in play","hp":100,"notes":[],"item":"Assault Vest","ability":"Defiant","moves":["Iron Head","Sucker Punch","Kowtow Cleave","Low Kick"]},{"name":"Dondozo","where":"not seen yet","hp":100,"notes":[],"item":"Life Orb","ability":"Unaware","moves":["Wave Crash","Earthquake","Heavy Slam","Protect"]},{"name":"Tatsugiri","where":"not seen yet","hp":100,"notes":[],"item":"Tatsugirinite","ability":"Commander","moves":["Draco Meteor","Muddy Water","Protect","Dragon Pulse"]},{"name":"Indeedee-F","where":"not seen yet","hp":100,"notes":[],"item":"Sitrus Berry","ability":"Psychic Surge","moves":["Psychic","Trick Room","Follow Me","Helping Hand"]},{"name":"Gardevoir","where":"not seen yet","hp":100,"notes":[],"item":"Gardevoirite","ability":"Trace","moves":["Hyper Voice","Expanding Force","Protect","Trick Room"]}],"field":["Grassy Terrain, 4 turns left"],"before":["You: Rillaboom switched out for Regigigas; Alcremie Decorate → Regigigas (ally)","They: Rotom-Heat Overheat → Regigigas; Kingambit Iron Head → Alcremie"],"options":["Regigigas Drain Punch → Kingambit; Alcremie Decorate → Kingambit","Regigigas Protect; Alcremie Dazzling Gleam","Regigigas Body Slam → Rotom-Heat; Alcremie Decorate → Kingambit","Regigigas Body Slam → Rotom-Heat; Alcremie Decorate → Rotom-Heat","Regigigas Protect; Alcremie switch to Rillaboom","Regigigas Drain Punch → Kingambit; Alcremie Entrainment → Regigigas (ally)"]},"answer":{"game":"gen9championsvgc2026regmdbo3-2723356241","turn":2,"did":"Regigigas Drain Punch → Kingambit; Alcremie Entrainment → Regigigas (ally)","best":"Regigigas Protect; Alcremie switch to Rillaboom","allowed":118,"choices":{"Regigigas Drain Punch → Kingambit; Alcremie Decorate → Kingambit":{"win":0.39035891615504886,"behind":0.28331,"often":0.03927625391162103,"accepted":false},"Regigigas Protect; Alcremie Dazzling Gleam":{"win":0.6616829983471915,"behind":0.011985,"often":0.005469630546629171,"accepted":true},"Regigigas Body Slam → Rotom-Heat; Alcremie Decorate → Kingambit":{"win":0.36102769230779397,"behind":0.312641,"often":0.04606346443661551,"accepted":false},"Regigigas Body Slam → Rotom-Heat; Alcremie Decorate → Rotom-Heat":{"win":0.4597407623996245,"behind":0.213928,"often":0.04606346443661551,"accepted":false},"Regigigas Protect; Alcremie switch to Rillaboom":{"win":0.6736684914271761,"behind":0.0,"often":0.011011807939352792,"accepted":true},"Regigigas Drain Punch → Kingambit; Alcremie Entrainment → Regigigas (ally)":{"win":0.5264148255096844,"behind":0.147254,"often":0.003959557804736943,"accepted":false}},"replies":[{"text":"Rotom-Heat switch to Indeedee-F; Kingambit Kowtow Cleave → Regigigas","chance":0.17973308167511234},{"text":"Rotom-Heat switch to Indeedee-F; Kingambit Low Kick → Regigigas","chance":0.17640847974034704},{"text":"Rotom-Heat Overheat → Regigigas; Kingambit Low Kick → Regigigas","chance":0.13476063767863478}],"note":""}}],"days":{"wrong":1,"right":[2,4,8,16,30]}}</script>
+<script src="practice.js"></script>
+</body>
+</html>
