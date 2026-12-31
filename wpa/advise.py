@@ -1304,6 +1304,7 @@ def advise(
         lasts,
         LAST_RULES if value_last else DEFAULT_LAST,
     )
+    reply_tv = getattr(pt, "reply_tv", None)
     strength = getattr(tools, "main_strength", tools.strength)
     from wpa.duel import one_each
 
@@ -1320,9 +1321,7 @@ def advise(
     if one_each(pt.sides, four):
         eligible.append("duels")
     duel = (
-        _duel(pt, tools, fmt, role, own_four, full, stop)
-        if pt.reply_tv is None
-        else None
+        _duel(pt, tools, fmt, role, own_four, full, stop) if reply_tv is None else None
     )
     if duel is not None:  # one Pokemon left on each side: counted (issue 82)
         from wpa.duel import turn_values
@@ -1332,7 +1331,7 @@ def advise(
     look = None
     # The review's private points must not inform the opponent's simulated
     # future policy. Use the one-turn private evaluation/public reply model.
-    if pt.reply_tv is not None:
+    if reply_tv is not None:
         ahead, second = 0, 0.0
     if ahead:
         look = _look_ahead(tv, pt, tools, fmt, role, own_four, strength, ahead, stop)
@@ -1353,7 +1352,7 @@ def advise(
             getattr(tools, "adaptive", False)
             and duel is None
             and look is None
-            and pt.reply_tv is None
+            and reply_tv is None
         ):
             from wpa.adaptive_search import for_the_bot  # issue 123
 
@@ -1363,12 +1362,12 @@ def advise(
             looked = s.full + s.screened
         else:
             replies, used = strong_within(
-                pt.reply_tv or tv,
+                reply_tv or tv,
                 plain,
                 strength,
                 role,
                 stop,
-                firsts=firsts if pt.reply_tv is None else (),
+                firsts=firsts if reply_tv is None else (),
                 chance=dict(full[role]),
             )
             weighed = len(plain[role]) if used is None else len(used)
@@ -1384,7 +1383,7 @@ def advise(
                 replies,
                 prepare,
                 stop,
-                known=(used or ()) if pt.reply_tv is None else (),
+                known=(used or ()) if reply_tv is None else (),
                 last=lasts or (),
                 firsts=firsts,
                 pairs=batch_pairs(tools),
@@ -1424,7 +1423,7 @@ def advise(
             search=s,
             eligible=eligible,
         )
-    strong = A.strong_mixes(pt.reply_tv or tv, plain, strength)
+    strong = A.strong_mixes(reply_tv or tv, plain, strength)
     replies, mine = strong[other], strong[role]
     if tools.alternatives is None:  # every choice the rules allow (rev 13)
         adv = _advice(

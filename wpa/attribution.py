@@ -2369,6 +2369,9 @@ def public_setups(tag: str, log: str, fmt: str, tools: Tools):
 
     def own_context(r, i, pub):
         ctx = context_for(i, pub)
+        evidence = O.read(annotated)
+        if evidence is None or evidence["role"] != r or not evidence["hp"]:
+            return ctx
         pri, _ = O.review_priors(annotated, r, pub, usage, dex, tools.calc)
         return DamageContext(
             tools.calc, {k: Belief(v).best() for k, v in pri.items() if v}, ctx.odds
