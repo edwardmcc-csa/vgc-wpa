@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><title>Clock for the delay</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>html,body{margin:0;height:100%;background:#fff;overflow:hidden;touch-action:none}canvas{position:fixed;inset:0;width:100%;height:100%}
+p{position:fixed;inset:0;margin:0;display:grid;place-items:center;text-align:center;padding:2rem;font:600 1.25rem/1.4 system-ui,sans-serif;background:#fff;color:#201c14}[hidden]{display:none}</style>
+</head>
+<body>
+<canvas id="code"></canvas>
+<p id="say">Getting the computer's time…</p>
+<script src="measure.js"></script>
+<script>
+"use strict";
+// The computer's time, drawn on a phone. The phone asks for it a few times and takes the
+// quickest answer; over a home Wi-Fi that is right to a few milliseconds.
+const M = Measure, canvas = document.getElementById("code"), pen = canvas.getContext("2d"), say = document.getElementById("say");
+let ahead = null;
+const tell = text => { say.textContent = text; say.hidden = !text; };
+async function ask() {
+  const wide = innerWidth > innerHeight, long = Math.max(screen.width, screen.height), short = Math.min(screen.width, screen.height);
+  const size = new URLSearchParams({w: innerWidth, h: innerHeight, sw: wide ? long : short, sh: wide ? short : long}), asked = [];
+  for (let i = 0; i < 12; i++) {
+    const sent = performance.now();
+    const {now} = await (await fetch("time?" + size, {cache: "no-store"})).json();
+    asked.push([sent, now, performance.now()]);
+  }
+  ahead = M.offset(asked);
+}
+function draw() {
+  requestAnimationFrame(draw);
+  if (ahead === null) return;
+  if (innerWidth <= innerHeight) { tell("Turn the phone on its side."); return; }
+  tell("");
+  const k = devicePixelRatio || 1, w = canvas.width = Math.round(innerWidth * k), h = canvas.height = Math.round(innerHeight * k);
+  pen.fillStyle = "#fff"; pen.fillRect(0, 0, w, h);
+  const ex = w * M.EDGE, ey = h * M.EDGE, cw = (w - 2 * ex) / M.COLUMNS, ch = (h - 2 * ey) / M.ROWS;
+  M.code(performance.now() + ahead).forEach((on, i) => {
+    pen.fillStyle = on ? "#fff" : "#000";
+    pen.fillRect(ex + (i % M.COLUMNS) * cw, ey + Math.floor(i / M.COLUMNS) * ch, cw + 1, ch + 1);
+  });
+}
+const again = () => ask().catch(() => { if (ahead === null) tell("The computer doesn't answer. Is its window still open, and is the phone on the same Wi-Fi?"); });
+addEventListener("resize", again);
+setInterval(again, 15000);
+again(); draw();
+</script>
+</body>
+</html>
