@@ -11,6 +11,8 @@ of the switching player's choice.
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 
 from tests.test_board_actions import log
@@ -61,7 +63,11 @@ def test_two_pokemon_cannot_both_bring_in_the_same_one():
     c = Action(1, "move", move="voltswitch", target=("foe", 1), switch_to=2)
     d = Action(1, "move", move="voltswitch", target=("foe", 1), switch_to=3)
     pairs = C.joint({0: [a], 1: [b, c, d]})
-    assert pairs == [(a, d)]
+    assert (a, b) not in pairs and (a, c) not in pairs
+    assert set(pairs) == {
+        (a, d),
+        (Action(0, "move", move="uturn", target=("foe", 0), switch_to=1), b),
+    }
 
 
 SUB1 = "|t:|1\n|move|p1a: Whim|Substitute|p1a: Whim\n|-start|p1a: Whim|Substitute\n|-damage|p1a: Whim|75/100"
@@ -78,3 +84,65 @@ def test_the_board_knows_a_substitute_is_up_and_whether_it_was_hit():
     assert "hits" not in whim  # paying for a substitute is not being hit
     assert at_turn_start(log(SUB1, SUB2, SUB3), 3)["our_pokemon"][0]["sub_up"] == "hit"
     assert "sub_up" not in at_turn_start(log(SUB1, SUB2, SUB3), 4)["our_pokemon"][0]
+
+
+@pytest.mark.parametrize("move", ["flipturn", "uturn", "partingshot", "voltswitch"])
+@pytest.mark.parametrize("pivot", [0, 1])
+def test_switch_and_pivot_reuse_the_pokemon_that_left(move, pivot):
+    """One bench slot, on either side and in either field position (issue 92)."""
+    partner = 1 - pivot
+    a = Action(pivot, "move", move=move, target=("foe", 0))
+    hold = Action(partner, "move", move="protect")
+    switch = Action(partner, "switch", switch_to=2)
+    opts = {pivot: [a, Action(pivot, "switch", switch_to=2)], partner: [hold, switch]}
+    ch = {pivot: [0.8, 0.2], partner: [0.25, 0.75]}
+
+    def ordered(*acts):
+        return tuple(sorted(acts, key=lambda act: act.user))
+
+    returned = replace(a, switch_to=partner)
+    combo = ordered(returned, switch)
+    assert combo in C.joint(opts)  # deeper search uses raw options
+
+    expanded, weights = A.expand_pivots(opts, ch)
+    mix = dict(A.mixture({i: list(zip(o, weights[i])) for i, o in expanded.items()}))
+    assert combo in mix
+    assert ordered(returned, hold) not in mix
+    assert ordered(replace(a, switch_to=2), switch) not in mix
+    assert mix[combo] == pytest.approx(0.8 * 0.75 / 0.85)
+    assert sum(mix.values()) == pytest.approx(1)
+
+
+def test_two_bench_choices_keep_their_mass_and_offer_the_return():
+    a = Action(0, "move", move="flipturn", target=("foe", 0))
+
+    to2, to3 = replace(a, switch_to=2), replace(a, switch_to=3)
+    switch = Action(1, "switch", switch_to=2)
+    hold = Action(1, "move", move="protect")
+    returned = replace(a, switch_to=1)
+    mix = dict(
+        A.mixture({0: [(to2, 0.7), (to3, 0.3)], 1: [(switch, 0.5), (hold, 0.5)]})
+    )
+    assert mix == pytest.approx(
+        {
+            (returned, switch): 0.35,
+            (to3, switch): 0.15,
+            (to2, hold): 0.35,
+            (to3, hold): 0.15,
+        }
+    )
+
+
+def test_trapped_pivot_can_reuse_its_switching_partner():
+    # The pivot user may not hard switch but can leave via its move.
+    a = Action(0, "move", move="flipturn", target=("foe", 0))
+    switch = Action(1, "switch", switch_to=2)
+
+    assert A.mixture({0: [(a, 1.0)], 1: [(switch, 1.0)]}) == [
+        ((replace(a, switch_to=1), switch), 1.0)
+    ]
+
+
+def test_a_pivot_cannot_bring_in_an_active_partner_that_stays():
+    a = Action(0, "move", move="flipturn", target=("foe", 0), switch_to=1)
+    assert C.joint({0: [a], 1: [Action(1, "move", move="protect")]}) == []
