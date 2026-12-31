@@ -9,14 +9,15 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import replace
 
-from wpa.spreads import CAP, STATS, TOTAL, Spread, _damage_mon, priors_for
+from wpa.spreads import CAP, STATS, TOTAL, Spread, _damage_mon, priors_for, profiles
 from wpa.team_sheets import SheetMon, sheets_from_log, to_id
 
 PREFIX = "|wpaownstats|"
 IMPOSSIBLE = "recording HP impossible; inferred"
+ENOUGH = 5.0  # real spreads with that HP (their weight) that beat an average with it
 
 
 def read(log: str) -> dict | None:
@@ -38,11 +39,11 @@ def cache_suffix(log: str) -> str:
     data = read(log)
     if data is None:
         return ""
-    # Separate public-only, alternate team and corrected recording reviews.
-    return (
-        "-own-"
-        + hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()[:20]
-    )
+    # Separate public-only, alternate team and corrected recording reviews. "own2":
+    # a known HP takes real spreads since 31 December, older reviews with one don't.
+    return ("-own2-" if data["hp"] else "-own-") + hashlib.sha256(
+        json.dumps(data, sort_keys=True).encode()
+    ).hexdigest()[:20]
 
 
 def _same_set(mon: SheetMon, paste: Mapping) -> bool:
@@ -172,14 +173,45 @@ def sheets_for(log: str, role: str, sheets: Mapping) -> dict:
     }
 
 
+def _with_hp(
+    real: Mapping[str, float], nature: str, allowed: set[int]
+) -> tuple[list[Spread], float]:
+    """The real spreads (`UsageStore.real_spreads`) with this nature, where known,
+    and an HP that fits, as candidates; and their weight."""
+    fits = {}
+    for key, weight in real.items():
+        name, _, points = key.partition(":")
+        sps = [int(x) for x in points.split("/")]
+        if (
+            weight > 0
+            and len(sps) == 6
+            and sps[0] in allowed
+            and max(sps) <= CAP
+            and sum(sps) <= TOTAL
+            and (not nature or name.lower() == nature)
+        ):
+            fits[key] = weight
+    if not fits:
+        return [], 0.0
+    return [s for s in profiles(fits) if s.sps[0] in allowed], sum(fits.values())
+
+
 def hp_candidates(
-    mon: SheetMon, candidates: Sequence[Spread], maximum: int, dex, calc
+    mon: SheetMon,
+    candidates: Sequence[Spread],
+    maximum: int,
+    dex,
+    calc,
+    real: Mapping[str, float] | None = None,
 ) -> list[Spread]:
     """Condition a prior on exact HP, using the resolver's calculator rules.
 
-    If usage has no match, project its spreads onto legal points with the
-    required HP (unknown other stats remain guesses, not exact evidence).
-    Impossible readings return no candidates so the review can warn/fallback.
+    `real`: the spreads players gave this Pokemon. Those with this HP say what
+    goes with it, Speed included; the candidates are averages and mostly have
+    another HP. Without any, a candidate that has it; without that too, project
+    the candidates onto legal points with the required HP (unknown other stats
+    remain guesses, not exact evidence). Impossible readings return no
+    candidates so the review can warn/fallback.
     """
     if not candidates:
         return []
@@ -203,6 +235,9 @@ def hp_candidates(
     if not allowed:
         return []
     kept = [s for s in candidates if s.sps[0] in allowed]
+    known, weight = _with_hp(real or {}, to_id(mon.nature), allowed)
+    if known and (weight >= ENOUGH or not kept):
+        kept = known
     if not kept:
         # Preserve as much of each usage spread as possible. If raising HP
         # requires freeing points, reduce other stats proportionally; do not
@@ -232,10 +267,28 @@ def hp_candidates(
     return [replace(s, weight=s.weight / total) for s in kept]
 
 
+def real_from(store, tag: str, log: str) -> Callable[[SheetMon, object], Mapping]:
+    """Asks the usage statistics for a Pokemon's real spreads, for `review_priors`
+    (nothing from a store that has only the candidates)."""
+
+    def ask(mon: SheetMon, dex) -> Mapping:
+        real = getattr(store, "real_spreads", None)
+        return real(tag, strip(log), mon, dex) if real is not None else {}
+
+    return ask
+
+
 def review_priors(
-    log: str, role: str, sheets: Mapping, usage: Mapping, dex, calc
+    log: str,
+    role: str,
+    sheets: Mapping,
+    usage: Mapping,
+    dex,
+    calc,
+    real: Callable[[SheetMon, object], Mapping] | None = None,
 ) -> tuple[dict, list[str]]:
-    """Private starting beliefs, and warnings for HP no legal spread explains."""
+    """Private starting beliefs, and warnings for HP no legal spread explains.
+    `real`: `real_from` the usage statistics."""
     prior = priors_for(sheets, usage, dex)
     data = _for(log, role, sheets)
     warnings = []
@@ -243,7 +296,9 @@ def review_priors(
         for slot, maximum in data["hp"].items():
             i = int(slot)
             key = (role, i)
-            got = hp_candidates(sheets[role][i], prior[key], maximum, dex, calc)
+            mon = sheets[role][i]
+            seen = real(mon, dex) if real is not None else None
+            got = hp_candidates(mon, prior[key], maximum, dex, calc, seen)
             if got:
                 prior[key] = got
             else:

@@ -973,8 +973,9 @@ def _point(tag: str, log: str, fmt: str, tools, role: str, at: str) -> _Point:
         own = {}
         if private:
             usage = tools.store.for_game(tag, log)
+            real = O.real_from(tools.store, tag, log)
             own["starting_priors"], warnings = O.review_priors(
-                annotated, role, sheets, usage, dex, tools.calc
+                annotated, role, sheets, usage, dex, tools.calc, real
             )
         ctx_all = damage_contexts(
             tag, log, game, sheets, dex, tools.calc, tools.store, tools.bring, **own
@@ -1005,9 +1006,10 @@ def _point(tag: str, log: str, fmt: str, tools, role: str, at: str) -> _Point:
             role: [dict(m) for m in mine["our_pokemon"]],
             other: [dict(m) for m in theirs],
         }
+        real = O.real_from(tools.store, tag, log)
         if private:
             pri, warnings = O.review_priors(
-                annotated, role, view, usage, dex, tools.calc
+                annotated, role, view, usage, dex, tools.calc, real
             )
         else:
             pri = priors_for(view, usage, dex)
@@ -1024,7 +1026,9 @@ def _point(tag: str, log: str, fmt: str, tools, role: str, at: str) -> _Point:
         predict = tools.predict_public[fmt]
         ctx, ctx_v = context_for(kb, pub), context_for(kv, pub)
         if private:
-            pub_pri, _ = O.review_priors(annotated, role, pub, usage, dex, tools.calc)
+            pub_pri, _ = O.review_priors(
+                annotated, role, pub, usage, dex, tools.calc, real
+            )
             ctx = DamageContext(
                 tools.calc, {k: Belief(v).best() for k, v in pub_pri.items()}, ctx.odds
             )

@@ -119,20 +119,12 @@ def default_spread(nature: str, base_stats: Mapping[str, int] | None) -> Spread:
     return Spread(_id(nature) or "serious", tuple(sps[k] for k in STATS), 1.0)  # type: ignore[arg-type]
 
 
-def prior(usage: Mapping[str, list[Spread]], mon, dex, base_stats=None) -> list[Spread]:
-    """Candidates for one sheet Pokemon. Its Mega form's entry when it holds its
-    stone (the statistics list Megas apart), else its own, else (a form the
-    statistics count under its species, such as Sinistcha-Masterpiece) its
-    species'. A nature shown on the sheet (Reg M-B) keeps only spreads with
-    that nature. A sheet that shows its stat points (the player's own team
-    paste, Week 16) is that spread, known."""
+def _entries(mon, dex) -> list[str]:
+    """Where the statistics may list a sheet Pokemon, the best place first: its
+    Mega form when it holds its stone, itself, its species."""
     from wpa.team_sheets import form_of
 
-    known = getattr(mon, "sps", None)
-    if known and _id(mon.nature):
-        return [Spread(_id(mon.nature), tuple(known), 1.0)]  # type: ignore[arg-type]
     keys = [mon.species]
-    entry = None
     if dex is not None:
         entry = form_of(mon, dex)
         if entry.get("isMega"):
@@ -140,7 +132,20 @@ def prior(usage: Mapping[str, list[Spread]], mon, dex, base_stats=None) -> list[
         base = _id(dex.species.get(mon.species, {}).get("baseSpecies", ""))
         if base and base != mon.species:
             keys.append(base)
-    cands = next((usage[k] for k in keys if k in usage), [])
+    return keys
+
+
+def prior(usage: Mapping[str, list[Spread]], mon, dex, base_stats=None) -> list[Spread]:
+    """Candidates for one sheet Pokemon. Its Mega form's entry when it holds its
+    stone (the statistics list Megas apart), else its own, else (a form the
+    statistics count under its species, such as Sinistcha-Masterpiece) its
+    species'. A nature shown on the sheet (Reg M-B) keeps only spreads with
+    that nature. A sheet that shows its stat points (the player's own team
+    paste, Week 16) is that spread, known."""
+    known = getattr(mon, "sps", None)
+    if known and _id(mon.nature):
+        return [Spread(_id(mon.nature), tuple(known), 1.0)]  # type: ignore[arg-type]
+    cands = next((usage[k] for k in _entries(mon, dex) if k in usage), [])
     nature = _id(mon.nature)
     if nature:
         cands = [c for c in cands if c.nature == nature]
@@ -1094,6 +1099,21 @@ class UsageStore:
         self.folder = Path(folder)
         self.cutoff = cutoff
         self._cache: dict[str, dict[str, list[Spread]]] = {}
+        self._real: dict[str, dict[str, dict[str, float]]] = {}
+
+    def real_spreads(self, tag: str, log: str, mon, dex) -> dict[str, float]:
+        """The spreads that players gave this Pokemon, as the file lists them
+        ("Timid:17/0/16/9/0/24" -> weight). `for_game` has ten averages of them,
+        which can't say what people with one particular HP do (issue 100)."""
+        key = usage_key(self.folder, tag, log, self.cutoff)
+        if key is None:
+            return {}
+        if key not in self._real:
+            src = self.folder / f"{key}-{self.cutoff}.json"
+            data = json.loads(src.read_text(encoding="utf-8"))["data"]
+            self._real[key] = {_id(k): v.get("Spreads") or {} for k, v in data.items()}
+        real = self._real[key]
+        return next((real[k] for k in _entries(mon, dex) if k in real), {})
 
     def for_game(self, tag: str, log: str) -> dict[str, list[Spread]]:
         """The game's own format (Bo3 apart) and month (`usage_key`)."""
