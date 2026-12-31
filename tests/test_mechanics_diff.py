@@ -173,3 +173,77 @@ def test_common_teams_meet_more_often():
     drawn = [M.two_teams(teams, s) for s in range(50)]
     assert all(t["p1"] != t["p2"] for t in drawn)
     assert sum("a" in t.values() for t in drawn) >= 48
+
+
+@built
+@pytest.mark.parametrize("role", ["p1", "p2"])
+@pytest.mark.parametrize("blocked", [False, True])
+def test_switch_and_flip_turn_with_one_bench_against_showdown(tools, role, blocked):
+    """Issue 92: the only available replacement is the Pokemon that just left."""
+    from wpa import attribution as A
+    from wpa import choices as C
+    from wpa.team_sheets import sheets_from_log
+
+    rules, oracle = tools
+    other = "p2" if role == "p1" else "p1"
+    teams = {
+        role: M.named(
+            "]".join(
+                [
+                    mon("Scrafty", "", "Intimidate", "Protect"),
+                    mon("Basculegion", "", "Adaptability", "FlipTurn,Protect"),
+                    mon("Froslass", "", "CursedBody", "Protect"),
+                ]
+            )
+        ),
+        other: M.named(
+            "]".join(
+                [
+                    mon("Incineroar", "", "Blaze", "SwordsDance,Protect"),
+                    mon("Kingambit", "", "Defiant", "SwordsDance,Protect"),
+                    mon("Whimsicott", "", "Prankster", "Protect"),
+                ]
+            )
+        ),
+    }
+    four = {r: {0, 1, 2} for r in teams}
+    lead = {r: "123" for r in teams}
+    now = oracle.ask(cmd="new", **teams, lead=lead, seed=12)
+    assert now["legal"]["bench"][role] == [2]
+    sides, fld = M.position(M.with_sheets(now["log"], teams), rules.table, four)
+    sheets = {r: sheets_from_log(f"|showteam|{r}|{teams[r]}")[r] for r in teams}
+    opts = C.options(sides[role], sides[other], sheets[role], rules.dex, four[role])
+    expanded, weights = A.expand_pivots(
+        opts, {i: [1 / len(o)] * len(o) for i, o in opts.items()}
+    )
+    mix = dict(A.mixture({i: list(zip(o, weights[i])) for i, o in expanded.items()}))
+    chosen = (
+        C.Action(0, "switch", switch_to=2),
+        C.Action(1, "move", move="flipturn", target=("foe", 0), switch_to=0),
+    )
+    assert mix[chosen] > 0
+    acts = {
+        role: chosen,
+        other: (
+            C.Action(0, "move", move="protect" if blocked else "swordsdance"),
+            C.Action(1, "move", move="swordsdance"),
+        ),
+    }
+    tried = oracle.ask(
+        cmd="try",
+        actions={r: M._sent(a) for r, a in acts.items()},
+        seeds=[1, 2, 3],
+        roll=8,
+        crit=False,
+    )
+    rv = M.FixedRolls(rules.dex, rules.moves, rules.calc, sheets, M.spreads_of(teams))
+    rv.roll, rv.crit = 8, False
+    outcomes = rv.resolve(sides, fld, acts)
+    for o in outcomes:
+        assert [m["active"] for m in o.sides[role]] == [not blocked, blocked, True]
+        assert o.sides[role][2]["slot"] == "a"
+        assert o.sides[role][1 if blocked else 0]["slot"] == "b"
+    result = M.compare(outcomes, rv, four, tried["boards"])
+    assert result["missing"] == 0, result
+    assert result["mass"] == pytest.approx(1)
+    assert not result["partial"], result

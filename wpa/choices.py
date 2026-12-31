@@ -15,7 +15,8 @@ there, as far as the board knows them:
   Pokemon holds its own Mega Stone.
 
 `joint` pairs the two actives' actions, dropping pairs the game forbids (both
-switching to the same Pokemon, or both Mega Evolving).
+switching to the same Pokemon, or both Mega Evolving). A pivot after its
+partner's voluntary switch can bring back the Pokemon that just left.
 
 `turns` reads the choices the log shows. A switch before any move this turn is
 the choice of the Pokemon it replaces; the first move of each Pokemon that was
@@ -43,7 +44,7 @@ Trapping by an ability (Shadow Tag, Arena Trap, Magnet Pull) is tracked
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from itertools import product
 
@@ -287,17 +288,64 @@ def base(a: Action) -> Action:
     return a
 
 
-def joint(opts: Mapping[int, Sequence[Action]]) -> list[tuple[Action, ...]]:
-    """Every allowed pair (or single, with one Pokemon active) of actions. Two
-    actions cannot bring in the same Pokemon, by a switch or a switching move."""
+def joint_routes(
+    opts: Mapping[int, Sequence[Action]],
+) -> Iterator[tuple[tuple[Action, ...], tuple[Action, ...]]]:
+    """Yield (legal pair, original options used to weight it).
+
+    A hard switch happens before a pivot. If the pivot's original bench
+    choice has been taken, the partner that just left is now available
+    instead (issue 92). Reuse that original option's probability rather
+    than drop it or invent additional probability mass. A raw, unexpanded
+    pivot with exactly one possible switch-in also has this unique route.
+    """
     keys = sorted(opts)
-    out = []
-    for combo in product(*(opts[k] for k in keys)):
-        to = [a.switch_to for a in combo if a.switch_to is not None]
-        if len(to) != len(set(to)) or sum(a.mega for a in combo) > 1:
+    bench = {
+        a.switch_to
+        for actions in opts.values()
+        for a in actions
+        if a.kind == "switch" and a.switch_to is not None
+    }
+    for source in product(*(opts[k] for k in keys)):
+        if sum(a.mega for a in source) > 1:
             continue
-        out.append(tuple(combo))
-    return out
+        combo = source
+        if len(source) == 2:
+            first, second = source
+            for pivot, switch in ((first, second), (second, first)):
+                if (
+                    pivot.kind == "move"
+                    and pivot.move in PIVOT_MOVES
+                    and switch.kind == "switch"
+                    and switch.switch_to is not None
+                    and (
+                        pivot.switch_to == switch.switch_to
+                        or (pivot.switch_to is None and len(bench) == 1)
+                    )
+                ):
+                    returned = replace(pivot, switch_to=switch.user)
+                    combo = (returned, switch) if pivot == first else (switch, returned)
+                    break
+        to = [a.switch_to for a in combo if a.switch_to is not None]
+        if len(to) != len(set(to)):
+            continue
+        # A return to an active Pokemon is conditional on its voluntary switch.
+        if any(
+            a.kind == "move"
+            and a.switch_to in opts
+            and not any(
+                b.kind == "switch" and b.user == a.switch_to and b.user != a.user
+                for b in combo
+            )
+            for a in combo
+        ):
+            continue
+        yield combo, source
+
+
+def joint(opts: Mapping[int, Sequence[Action]]) -> list[tuple[Action, ...]]:
+    """Every legal joint choice; including a pivot into a newly vacant bench."""
+    return list(dict.fromkeys(combo for combo, _ in joint_routes(opts)))
 
 
 @dataclass

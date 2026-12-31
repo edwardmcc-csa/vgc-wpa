@@ -146,3 +146,23 @@ def test_trapped_pivot_can_reuse_its_switching_partner():
 def test_a_pivot_cannot_bring_in_an_active_partner_that_stays():
     a = Action(0, "move", move="flipturn", target=("foe", 0), switch_to=1)
     assert C.joint({0: [a], 1: [Action(1, "move", move="protect")]}) == []
+
+
+def test_recycled_route_respects_known_four_and_log_attribution():
+    a = Action(0, "move", move="uturn", target=("foe", 0))
+    switch = Action(1, "switch", switch_to=2)
+    other = Action(1, "switch", switch_to=3)
+    opts = {
+        0: [a, Action(0, "switch", switch_to=2), Action(0, "switch", switch_to=3)],
+        1: [switch, other],
+    }
+    ch = {0: [0.6, 0.3, 0.1], 1: [0.75, 0.25]}
+    expanded, weights = A.only_brought(*A.expand_pivots(opts, ch), {0, 1, 2, 5})
+    expected = (replace(a, switch_to=1), switch)
+    assert A.mixture({i: list(zip(o, weights[i])) for i, o in expanded.items()}) == [
+        (expected, 1.0)
+    ]
+    # Both actual choices are known: do not reinterpret the already valid return.
+    assert A.taken_mixture(
+        {0: expected[0], 1: expected[1]}, set(), expanded, weights
+    ) == [(expected, 1.0)]
