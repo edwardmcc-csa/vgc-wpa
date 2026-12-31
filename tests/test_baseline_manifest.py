@@ -82,7 +82,7 @@ def test_caches_the_run_writes_itself_do_not_count(repo):
 def test_settings_are_the_runs_own_flags_with_every_default_and_no_secret():
     got = run_settings("wpa.ladder", ["--format", "regmd", "--cores", "3"])
     assert got["format"] == "regmd" and got["cores"] == 3
-    assert got["no_answers"] is False  # a default is written down too
+    assert got["answers"] is False  # a default is written down too
     assert not {"password_file", "name", "games", "out"} & set(got)
     with pytest.raises(ValueError, match="wpa.nothing"):
         run_settings("wpa.nothing", [])

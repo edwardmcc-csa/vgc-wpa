@@ -154,45 +154,45 @@ def test_a_local_test_can_play_a_known_player_under_another_name():
     assert plain.player("SunRainCoach") is book.players["sunraincoach"]
 
 
-def test_the_rule_can_be_switched_off_and_a_test_run_named_for_it():
+def _local(*more):
     from wpa import matches as MA
 
-    a = MA.parser().parse_args(
-        [
-            "--format",
-            "regmd",
-            "--vs",
-            "engine",
-            "--team",
-            "1",
-            "--against",
-            "2",
-            "--book",
-            "x.json",
-            "--opponent-is",
-            "SunRainCoach",
-            "--no-answers",
-        ]
-    )
-    assert a.no_answers and a.opponent_is == "SunRainCoach"
-    assert MA.run_name(a).endswith("-as-sunraincoach-no-answers")
-    b = MA.parser().parse_args(
-        [
-            "--format",
-            "regmd",
-            "--vs",
-            "engine",
-            "--team",
-            "1",
-            "--against",
-            "2",
-            "--book",
-            "x.json",
-            "--opponent-is",
-            "SunRainCoach",
-        ]
-    )
-    assert MA.run_name(b).endswith("-as-sunraincoach")
+    line = "--format regmd --vs engine --team 1 --against 2".split()
+    return MA.parser().parse_args([*line, *more])
+
+
+def test_the_rule_is_off_unless_a_run_asks_for_it():
+    """Issue 140: it won 17 of 200 games with the rule, 81 of 200 without."""
+    import inspect
+
+    from wpa import ladder as L
+    from wpa.bot import EngineBot
+
+    assert L.parser().parse_args([]).answers is False
+    assert L.parser().parse_args(["--answers"]).answers is True
+    assert _local().answers is False
+    assert _local("--answers").answers is True
+    # a bot made without saying so, as `wpa.play` does
+    assert inspect.signature(EngineBot.__init__).parameters["answers"].default is False
+
+
+def test_commands_from_before_still_work_and_mean_the_same_as_the_default():
     from wpa import ladder as L
 
-    assert L.parser().parse_args(["--no-answers"]).no_answers
+    assert vars(L.parser().parse_args(["--no-answers"])) == vars(
+        L.parser().parse_args([])
+    )
+    assert vars(_local("--no-answers")) == vars(_local())
+
+
+def test_a_run_with_a_book_says_whether_the_rule_was_on():
+    """The runs of December had no mark with the rule on. A new run without it
+    must not go on in their folder, so with a book the name always says it."""
+    from wpa.matches import run_name
+
+    book = ("--book", "x.json", "--opponent-is", "SunRainCoach")
+    assert run_name(_local(*book)).endswith("-as-sunraincoach-no-answers")
+    assert run_name(_local(*book, "--no-answers")) == run_name(_local(*book))
+    assert run_name(_local(*book, "--answers")).endswith("-as-sunraincoach-answers")
+    # without a book the rule can't act, and the names stay as they were
+    assert "answers" not in run_name(_local())
