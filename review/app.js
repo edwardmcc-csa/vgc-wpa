@@ -271,7 +271,8 @@ function whole(g) {
   el("sheets").hidden = !g.you.length;
   el("you").replaceChildren(...g.you.map(card));
   el("they").replaceChildren(...g.they.map(card));
-  el("source").textContent = g.engine ? `Worked out by engine ${g.engine}.` : "";
+  el("source").textContent = [g.engine ? `Worked out by engine ${g.engine}.` : "",
+    ...(g.ownStatsNotes || [])].filter(Boolean).join(" ");
   const link = el("replay");
   link.hidden = !/^[a-z0-9]+-\d+$/.test(g.id);
   if (!link.hidden) link.href = "https://replay.pokemonshowdown.com/" + g.id;

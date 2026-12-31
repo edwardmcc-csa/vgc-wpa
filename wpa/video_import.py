@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from wpa.capture_context import reconcile
+from wpa.hud import HP
 
 
 def messages(path: Path) -> Iterator[str]:
@@ -65,10 +66,14 @@ def capture(
     if not game_id.strip() or not regulation.strip():
         raise ValueError("Game ID and regulation are required")
     previous = ""
+    repeated_hp = False
     events = []
     for index, raw in enumerate(frames):
         line = " ".join(raw.split())
-        if line and line != previous:
+        # Save one repeated HP frame as corroboration. Battle messages
+        # retain their original consecutive deduplication behaviour.
+        repeat = line == previous and not repeated_hp and bool(HP.search(line))
+        if line and (line != previous or repeat):
             move = re.fullmatch(r"(.+?) used (.+?)!", line)
             data: dict[str, Any] = {"text": line, "needs_review": True}
             if move:
@@ -88,6 +93,7 @@ def capture(
                     },
                 }
             )
+        repeated_hp = (repeated_hp or repeat) if line == previous else False
         previous = line
     if not events:
         raise ValueError("No readable battle messages")

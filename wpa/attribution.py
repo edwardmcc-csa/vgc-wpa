@@ -1605,6 +1605,8 @@ class TurnSetup:
     # Week 12 Task 5: the one player whose turn this is, from what they knew
     # (the values and WPs still p1's chances); None: both, from one set
     only: str | None = None
+    # Public values, used to weigh likely replies without private SP evidence.
+    reply_tv: TurnValues | None = None
 
 
 @dataclass
@@ -1729,6 +1731,8 @@ def turn_setups(
     tools: Tools,
     forced: bool = False,
     prev_leads: Mapping[str, frozenset[str]] | None = None,
+    *,
+    private_role: str | None = None,
 ):
     """Each decision point of one game: a TurnSetup for each turn, and with
     `forced` a PreviewSetup for team preview and a ReplacementSetup for each
@@ -1736,6 +1740,7 @@ def turn_setups(
     `prev_leads`: each player's leads in the set's previous game (species)."""
     from wpa import choices as C
     from wpa import decisions as D
+    from wpa import own_stats as O
     from wpa import resolver as R
     from wpa.bring import brought_from_log
     from wpa.features import _field, columns, damage_contexts, state_features
@@ -1746,16 +1751,49 @@ def turn_setups(
     # their rating (revision 15)
     tools = tools.for_format(fmt).for_game(log)
     dex, table = tools.dexes[fmt], tools.tables[fmt]
-    sheets, spreads, odds = game_tools(tag, log, fmt, tools.store, tools.bring, dex)
+    sheets, spreads, odds = game_tools(
+        tag, O.strip(log), fmt, tools.store, tools.bring, dex
+    )
     if set(sheets) != {"p1", "p2"}:
         return
-    game = D.build_game(log, table)
+    game = D.build_game(O.strip(log), table)
     states, joined = game.states["p1"], game.joined["p1"]
     if not states or states[-1]["outcome"] is None:
         return
-    ctx_all = damage_contexts(
-        tag, log, game, sheets, dex, tools.calc, tools.store, tools.bring
+    public_sheets = sheets
+    public_ctx = damage_contexts(
+        tag,
+        O.strip(log),
+        game,
+        public_sheets,
+        dex,
+        tools.calc,
+        tools.store,
+        tools.bring,
     )
+    ctx_all = public_ctx
+    warnings = []
+    if private_role is not None:
+        sheets = O.sheets_for(log, private_role, public_sheets)
+        priors, warnings = O.review_priors(
+            log,
+            private_role,
+            sheets,
+            tools.store.for_game(tag, O.strip(log)),
+            dex,
+            tools.calc,
+        )
+        ctx_all = damage_contexts(
+            tag,
+            O.strip(log),
+            game,
+            sheets,
+            dex,
+            tools.calc,
+            tools.store,
+            tools.bring,
+            starting_priors=priors,
+        )
     ctxs = ctx_all["p1"]
     timers = {r: _timers_by_turn(game, r) for r in ("p1", "p2")}
     brought = brought_from_log(log)
@@ -1856,7 +1894,9 @@ def turn_setups(
                 spread_hits=tools.spread_hits,
                 spread_damage=tools.spread_damage,
                 speed_beliefs=tools.speed_beliefs,
-                switch_in=pivot_chooser(tools, sheets, ctxs[k].spreads, dex, odds),
+                switch_in=pivot_chooser(
+                    tools, public_sheets, public_ctx["p1"][k].spreads, dex, odds
+                ),
             )
             bw = BoardWP(
                 tools.predict[fmt],
@@ -1882,7 +1922,7 @@ def turn_setups(
                 feats = turn_options(
                     t,
                     timers[r].get(t.turn),
-                    sheets,
+                    public_sheets,
                     spreads,
                     dex,
                     tools.moves[fmt],
@@ -1900,6 +1940,42 @@ def turn_setups(
                     ),
                     four[r],
                 )
+            reply_tv = None
+            if private_role is not None:
+                ctx = public_ctx["p1"][k]
+                public_rv = R.Resolver(
+                    dex,
+                    tools.moves[fmt],
+                    tools.calc,
+                    public_sheets,
+                    ctx.spreads,
+                    resolution=tools.resolution,
+                    cap=tools.cap,
+                    dists=ctx.dists
+                    if (tools.speed_beliefs or tools.spread_hits or tools.spread_damage)
+                    else None,
+                    spread_hits=tools.spread_hits,
+                    spread_damage=tools.spread_damage,
+                    speed_beliefs=tools.speed_beliefs,
+                    switch_in=pivot_chooser(
+                        tools, public_sheets, ctx.spreads, dex, odds
+                    ),
+                )
+                public_bw = BoardWP(
+                    tools.predict[fmt],
+                    states,
+                    k,
+                    joined[k],
+                    public_sheets,
+                    dex,
+                    table,
+                    tools.groups,
+                    ctx,
+                    budget=tools.budget,
+                )
+                reply_tv = TurnValues(public_rv, sides, fld, public_bw)
+                if warnings:
+                    base["own_stats_warnings"] = warnings
         except Exception as e:  # pragma: no cover - reported, not hidden
             yield _error(base, e)
             continue
@@ -1916,11 +1992,23 @@ def turn_setups(
             chances,
             t0,
             after_board,
+            only=private_role,
+            reply_tv=reply_tv,
         )
     if not forced:
         return
     yield from _preview_setup(
-        tag, log, fmt, tools, game, sheets, ctx_all, wp_at, with_brought, prev_leads
+        tag,
+        log,
+        fmt,
+        tools,
+        game,
+        sheets,
+        ctx_all,
+        wp_at,
+        with_brought,
+        prev_leads,
+        policy_sheets=public_sheets,
     )
     from wpa import replace_model as RM
 
@@ -2005,7 +2093,7 @@ def turn_setups(
                 j = game.joined[r][idx[r]]
                 got = RM.options(
                     rep,
-                    sheets,
+                    public_sheets,
                     spreads,
                     dex,
                     tools.calc,
@@ -2040,7 +2128,18 @@ def turn_setups(
 
 
 def _preview_setup(
-    tag, log, fmt, tools, game, sheets, ctx_all, wp_at, with_brought, prev_leads
+    tag,
+    log,
+    fmt,
+    tools,
+    game,
+    sheets,
+    ctx_all,
+    wp_at,
+    with_brought,
+    prev_leads,
+    *,
+    policy_sheets=None,
 ):
     """Team preview's leads (Week 11 Task 1), as one decision point per game."""
     from wpa import resolver as R
@@ -2111,7 +2210,13 @@ def _preview_setup(
         for r in ("p1", "p2"):
             prev = (prev_leads or {}).get(r)
             opts[r] = [lead_joint(p) for p in pairs(6)]
-            chances[r] = list(tools.leads.chances(sheets[r], fmt, prev))
+            chances[r] = list(
+                tools.leads.chances(
+                    (policy_sheets if policy_sheets is not None else sheets)[r],
+                    fmt,
+                    prev,
+                )
+            )
             taken[r] = lead_joint(sorted(leads[r]))
         nxt = states[k1]
         actual = {"p1": nxt["our_pokemon"], "p2": nxt["opp_pokemon"]}
@@ -2198,9 +2303,11 @@ def public_setups(tag: str, log: str, fmt: str, tools: Tools):
 
     from wpa import choices as C
     from wpa import decisions as D
+    from wpa import own_stats as O
     from wpa import resolver as R
     from wpa.bring import brought_from_log
     from wpa.features import (
+        DamageContext,
         _blank_contexts,
         blank_state,
         columns,
@@ -2213,6 +2320,8 @@ def public_setups(tag: str, log: str, fmt: str, tools: Tools):
 
     assert tools.hidden is not None and tools.predict_public is not None
     dex, table = tools.dexes[fmt], tools.tables[fmt]
+    annotated = log
+    log = O.strip(log)
     sheets, _spreads, odds = game_tools(tag, log, fmt, tools.store, tools.bring, dex)
     if set(sheets) != {"p1", "p2"}:
         return
@@ -2254,9 +2363,19 @@ def public_setups(tag: str, log: str, fmt: str, tools: Tools):
     def public_of(r: str, i: int) -> dict:
         o = other_of(r)
         return {
-            r: sheets[r],
+            r: O.sheets_for(annotated, r, sheets)[r],
             o: public_sheet(sheets[o], game.states[r][i]["opp_pokemon"]),
         }
+
+    def own_context(r, i, pub):
+        ctx = context_for(i, pub)
+        evidence = O.read(annotated)
+        if evidence is None or evidence["role"] != r or not evidence["hp"]:
+            return ctx
+        pri, _ = O.review_priors(annotated, r, pub, usage, dex, tools.calc)
+        return DamageContext(
+            tools.calc, {k: Belief(v).best() for k, v in pri.items() if v}, ctx.odds
+        )
 
     def wp_own(r: str, i: int) -> float:
         """`r`'s own chance at its state `i`, from what it knew then."""
@@ -2275,7 +2394,7 @@ def public_setups(tag: str, log: str, fmt: str, tools: Tools):
                     dex,
                     table,
                     tools.groups,
-                    context_for(i, pub),
+                    own_context(r, i, pub),
                 )
                 x = np.array([[f[c] for c in cols]], dtype=np.float32)
                 v = float(predict(x)[0])
@@ -2343,7 +2462,12 @@ def public_setups(tag: str, log: str, fmt: str, tools: Tools):
             try:
                 mine = game.states[r][i]
                 view, theirs = player_view(
-                    sheets, r, mine["opp_pokemon"], sets, dex, tt[o].taken
+                    O.sheets_for(annotated, r, sheets),
+                    r,
+                    mine["opp_pokemon"],
+                    sets,
+                    dex,
+                    tt[o].taken,
                 )
                 sides = {
                     r: [dict(m) for m in mine["our_pokemon"]],
@@ -2354,7 +2478,29 @@ def public_setups(tag: str, log: str, fmt: str, tools: Tools):
                         if j < len(sides[q]):
                             sides[q][j]["_brought"] = True
                 sides = {"p1": sides["p1"], "p2": sides["p2"]}
-                pri = priors_for(view, usage, dex)
+                pri, warnings = O.review_priors(
+                    annotated, r, view, usage, dex, tools.calc
+                )
+                if warnings:
+                    base["own_stats_warnings"] = warnings
+                # The opponent's reply policy and value weighting must use
+                # guesses, not the owner's pasted or recorded private stats.
+                evidence = O.read(annotated)
+                private = any(m.sps is not None for m in view[r]) or (
+                    evidence is not None
+                    and evidence["role"] == r
+                    and bool(evidence["hp"])
+                )
+                policy_view = view
+                if private:
+                    policy_view = {
+                        **view,
+                        r: tuple(replace(m, sps=None, nature="") for m in view[r]),
+                    }
+                policy_pri = priors_for(policy_view, usage, dex)
+                policy_spreads = {
+                    k: Belief(v).best() for k, v in policy_pri.items() if v
+                }
                 spreads = {key: Belief(v).best() for key, v in pri.items() if v}
                 dists = {key: [(c, c.weight) for c in v] for key, v in pri.items() if v}
                 rv = R.Resolver(
@@ -2370,7 +2516,9 @@ def public_setups(tag: str, log: str, fmt: str, tools: Tools):
                     else None,
                     spread_hits=tools.spread_hits,
                     spread_damage=tools.spread_damage,
-                    switch_in=pivot_chooser(tools, view, spreads, dex, odds),
+                    switch_in=pivot_chooser(
+                        tools, policy_view, policy_spreads, dex, odds
+                    ),
                     speed_beliefs=tools.speed_beliefs,
                 )
                 pub = public_of(r, i)
@@ -2383,7 +2531,7 @@ def public_setups(tag: str, log: str, fmt: str, tools: Tools):
                     dex,
                     table,
                     tools.groups,
-                    context_for(i, pub),
+                    own_context(r, i, pub),
                     budget=tools.budget,
                     role=r,
                     public=True,
@@ -2407,8 +2555,8 @@ def public_setups(tag: str, log: str, fmt: str, tools: Tools):
                     feats = turn_options(
                         t,
                         timers[q].get(t.turn),
-                        view,
-                        spreads,
+                        policy_view,
+                        policy_spreads,
                         dex,
                         tools.moves[fmt],
                         rates,
@@ -2425,6 +2573,51 @@ def public_setups(tag: str, log: str, fmt: str, tools: Tools):
                         ),
                         four[q],
                     )
+                reply_tv = None
+                if private:
+                    policy_dists = {
+                        k: [(c, c.weight) for c in v]
+                        for k, v in policy_pri.items()
+                        if v
+                    }
+                    reply_rv = R.Resolver(
+                        dex,
+                        tools.moves[fmt],
+                        tools.calc,
+                        policy_view,
+                        policy_spreads,
+                        resolution=tools.resolution,
+                        cap=tools.cap,
+                        dists=policy_dists
+                        if (
+                            tools.speed_beliefs
+                            or tools.spread_hits
+                            or tools.spread_damage
+                        )
+                        else None,
+                        spread_hits=tools.spread_hits,
+                        spread_damage=tools.spread_damage,
+                        speed_beliefs=tools.speed_beliefs,
+                        switch_in=pivot_chooser(
+                            tools, policy_view, policy_spreads, dex, odds
+                        ),
+                    )
+                    reply_pub = {**pub, r: policy_view[r]}
+                    reply_bw = BoardWP(
+                        predict,
+                        game.states[r],
+                        i,
+                        game.joined[r][i],
+                        reply_pub,
+                        dex,
+                        table,
+                        tools.groups,
+                        context_for(i, reply_pub),
+                        budget=tools.budget,
+                        role=r,
+                        public=True,
+                    )
+                    reply_tv = TurnValues(reply_rv, sides, fld, reply_bw)
             except Exception as e:  # pragma: no cover - reported, not hidden
                 why = f"error: {type(e).__name__}: {str(e)[:80]}"
                 yield [dict(base, role=r, skipped=why)]
@@ -2443,6 +2636,7 @@ def public_setups(tag: str, log: str, fmt: str, tools: Tools):
                 t0,
                 after_board,
                 only=r,
+                reply_tv=reply_tv,
             )
 
 
@@ -2512,24 +2706,50 @@ def analyse_game(
     # its own models where it has them (Week 15); each player's strength by
     # their rating (revision 15)
     tools = tools.for_format(fmt).for_game(log)
-    setups = (
-        public_setups(tag, log, fmt, tools)
-        if tools.hidden is not None
-        else turn_setups(tag, log, fmt, tools, forced=True, prev_leads=prev_leads)
-    )
-    for ts in setups:
-        if isinstance(ts, list):
-            out += ts
-            continue
-        try:
-            if isinstance(ts, PreviewSetup):
-                out += _analyse_preview(ts, tools)
-            elif isinstance(ts, ReplacementSetup):
-                out += _analyse_replacement(ts, tools)
+    from wpa import own_stats as O
+
+    evidence = O.read(log)
+
+    def collect(setups, only=None):
+        records = []
+        for ts in setups:
+            if isinstance(ts, list):
+                rows = ts
             else:
-                out += _analyse_turn(ts, tools, with_alternatives)
-        except Exception as e:  # pragma: no cover - reported, not hidden
-            out += _error(ts.base, e)
+                try:
+                    if isinstance(ts, PreviewSetup):
+                        rows = _analyse_preview(ts, tools)
+                    elif isinstance(ts, ReplacementSetup):
+                        rows = _analyse_replacement(ts, tools)
+                    else:
+                        if only is not None:
+                            ts = dataclasses.replace(ts, only=only)
+                        rows = _analyse_turn(ts, tools, with_alternatives)
+                except Exception as e:  # pragma: no cover - reported, not hidden
+                    rows = _error(ts.base, e)
+            records.extend(r for r in rows if only is None or r["role"] == only)
+        return records
+
+    if tools.hidden is not None:
+        return collect(public_setups(tag, log, fmt, tools))
+    if evidence is None or not (evidence["exact"] or evidence["hp"]):
+        return collect(
+            turn_setups(
+                tag, O.strip(log), fmt, tools, forced=True, prev_leads=prev_leads
+            )
+        )
+    role = evidence["role"]
+    other = "p2" if role == "p1" else "p1"
+    out = collect(
+        turn_setups(tag, O.strip(log), fmt, tools, forced=True, prev_leads=prev_leads),
+        other,
+    )
+    out += collect(
+        turn_setups(
+            tag, log, fmt, tools, forced=True, prev_leads=prev_leads, private_role=role
+        ),
+        role,
+    )
     return out
 
 
@@ -2590,7 +2810,10 @@ def _analyse_turn(ts: TurnSetup, tools: Tools, with_alternatives: bool) -> list[
     # "main": the strength reported (each side's own, revision 15)
     strengths: dict = {"main": getattr(tools, "main_strength", tools.strength)}
     strengths.update({s: s for s in tools.measure_strengths})
-    strong = {k: strong_mixes(tv, plain, s) for k, s in strengths.items()}
+    reply_tv = ts.reply_tv or tv
+    if ts.reply_tv is not None and any(not _none(s) for s in strengths.values()):
+        reply_tv.prepare([(x, y) for x, _ in l1 for y, _ in l2])
+    strong = {k: strong_mixes(reply_tv, plain, s) for k, s in strengths.items()}
     # the choices to compare (revision 13): a first pass against their
     # likeliest replies, then the best of it and the usual ones in full
     for r, other in (("p1", "p2"), ("p2", "p1")):
@@ -2612,7 +2835,7 @@ def _analyse_turn(ts: TurnSetup, tools: Tools, with_alternatives: bool) -> list[
         mixes[r] = (*mixes[r][:3], alts, *mixes[r][4:], len(mixes[r][3]))
     # the taken choices, their hidden parts weighed as the likely choices are
     taken_s = {
-        k: strong_taken(tv, {q: mixes[q][0] for q in ("p1", "p2")}, plain, s)
+        k: strong_taken(reply_tv, {q: mixes[q][0] for q in ("p1", "p2")}, plain, s)
         for k, s in strengths.items()
     }
     recs = []

@@ -190,6 +190,7 @@ def document(
         "you": teams[role],
         "they": teams[other],
         "engine": review.get("engine"),
+        "own_stats_notes": result.get("own_stats_notes", []),
         "threshold": THRESHOLD,
         "decisions": rows,
     }

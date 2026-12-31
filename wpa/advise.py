@@ -868,6 +868,8 @@ class Advice:
     # within a time: the search itself (its order and first pass, Task 10)
     search: Any = None
     eligible: list[str] = field(default_factory=list)
+    # issue 100: private evidence that could not be used (`own_stats.notes`)
+    own_stats_warnings: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -891,6 +893,9 @@ class _Point:
     idx: int  # the player's own state for the board
     hidden: bool
     foes: Any = None  # the opponent's whole sets (issue 81, `wpa.whole_sets`)
+    policy_view: dict | None = None
+    reply_tv: Any = None
+    own_stats_warnings: list[str] = field(default_factory=list)
 
 
 def _point(tag: str, log: str, fmt: str, tools, role: str, at: str) -> _Point:
@@ -901,10 +906,12 @@ def _point(tag: str, log: str, fmt: str, tools, role: str, at: str) -> _Point:
     player's own row, and given back as p1's chances."""
     from wpa import attribution as A
     from wpa import decisions as D
+    from wpa import own_stats as O
     from wpa import resolver as R
     from wpa import whole_sets as WS
     from wpa.bring import brought_from_log
     from wpa.features import (
+        DamageContext,
         _blank_contexts,
         blank_state,
         columns,
@@ -917,9 +924,20 @@ def _point(tag: str, log: str, fmt: str, tools, role: str, at: str) -> _Point:
 
     other = "p2" if role == "p1" else "p1"
     dex, table = tools.dexes[fmt], tools.tables[fmt]
+    annotated = log
+    log = O.strip(log)
     sheets, spreads, odds = game_tools(tag, log, fmt, tools.store, tools.bring, dex)
     if set(sheets) != {"p1", "p2"}:
         raise ReplayError("the log shows no team sheets")
+    evidence = O.read(annotated)
+    private = (
+        evidence is not None
+        and evidence["role"] == role
+        and (evidence["exact"] or evidence["hp"])
+    )
+    policy_pt = _point(tag, log, fmt, tools, role, at) if private else None
+    if private:
+        sheets = O.sheets_for(annotated, role, sheets)
     game = (
         D.build_game(log, table, live_pivot=True)
         if at == "pivot"
@@ -949,9 +967,17 @@ def _point(tag: str, log: str, fmt: str, tools, role: str, at: str) -> _Point:
     cols = columns(tools.groups)
     hidden = tools.hidden is not None
     theirs = foes = None
+    warnings: list[str] = []
     if not hidden:
+        # only a review with private evidence starts from other spreads
+        own = {}
+        if private:
+            usage = tools.store.for_game(tag, log)
+            own["starting_priors"], warnings = O.review_priors(
+                annotated, role, sheets, usage, dex, tools.calc
+            )
         ctx_all = damage_contexts(
-            tag, log, game, sheets, dex, tools.calc, tools.store, tools.bring
+            tag, log, game, sheets, dex, tools.calc, tools.store, tools.bring, **own
         )
         view = dict(sheets)
         sides = {
@@ -979,7 +1005,12 @@ def _point(tag: str, log: str, fmt: str, tools, role: str, at: str) -> _Point:
             role: [dict(m) for m in mine["our_pokemon"]],
             other: [dict(m) for m in theirs],
         }
-        pri = priors_for(view, usage, dex)
+        if private:
+            pri, warnings = O.review_priors(
+                annotated, role, view, usage, dex, tools.calc
+            )
+        else:
+            pri = priors_for(view, usage, dex)
         rv_spreads = {key: Belief(v).best() for key, v in pri.items() if v}
         rv_dists = {key: [(c, c.weight) for c in v] for key, v in pri.items() if v}
         pol_spreads = rv_spreads
@@ -992,6 +1023,12 @@ def _point(tag: str, log: str, fmt: str, tools, role: str, at: str) -> _Point:
         }
         predict = tools.predict_public[fmt]
         ctx, ctx_v = context_for(kb, pub), context_for(kv, pub)
+        if private:
+            pub_pri, _ = O.review_priors(annotated, role, pub, usage, dex, tools.calc)
+            ctx = DamageContext(
+                tools.calc, {k: Belief(v).best() for k, v in pub_pri.items()}, ctx.odds
+            )
+            ctx_v = ctx
         rows = [*states[:kb], blank_state(mine)]
     sides = {"p1": sides["p1"], "p2": sides["p2"]}
     bw = A.BoardWP(
@@ -1031,7 +1068,13 @@ def _point(tag: str, log: str, fmt: str, tools, role: str, at: str) -> _Point:
         else None,
         spread_hits=tools.spread_hits,
         spread_damage=tools.spread_damage,
-        switch_in=A.pivot_chooser(tools, view, rv_spreads, dex, odds),
+        switch_in=A.pivot_chooser(
+            tools,
+            policy_pt.view if policy_pt else view,
+            policy_pt.pol_spreads if policy_pt else rv_spreads,
+            dex,
+            odds,
+        ),
         speed_beliefs=tools.speed_beliefs,
     )
     return _Point(
@@ -1044,12 +1087,19 @@ def _point(tag: str, log: str, fmt: str, tools, role: str, at: str) -> _Point:
         rv,
         bw,
         wp,
-        pol_spreads,
+        policy_pt.pol_spreads if policy_pt else pol_spreads,
         odds,
         brought,
         kb,
         hidden,
         foes,
+        policy_view=policy_pt.view if policy_pt else None,
+        reply_tv=A.TurnValues(
+            policy_pt.rv, policy_pt.sides, policy_pt.fld, policy_pt.bw
+        )
+        if policy_pt
+        else None,
+        own_stats_warnings=warnings,
     )
 
 
@@ -1113,10 +1163,10 @@ def _turn_mixes(
                 if q == other
                 else replace(t, theirs=[dict(m) for m in pt.theirs])
             )
-        view, foes = pt.view, pt.foes if q == other else None
+        view, foes = pt.policy_view or pt.view, pt.foes if q == other else None
         if foes is not None:  # issue 81: every play some set allows
-            mons, listed = WS.offered(t.ours, pt.view[other], foes)
-            t, view = replace(t, ours=mons), {**pt.view, other: listed}
+            mons, listed = WS.offered(t.ours, view[other], foes)
+            t, view = replace(t, ours=mons), {**view, other: listed}
         feats = turn_options(
             t,
             timers[q].get(turn),
@@ -1137,7 +1187,7 @@ def _turn_mixes(
         if q == other and getattr(tools, "guards", None) is not None:  # issue 94
             from wpa.guards import adjusted, foreseen
 
-            asked = (pt.view, pt.pol_spreads, dex, tools.moves[fmt], tools.calc)
+            asked = (view, pt.pol_spreads, dex, tools.moves[fmt], tools.calc)
             can_do = {i: o for i, (o, _p) in each.items()}
             now = timers[q].get(turn)
             guards = foreseen(tools.guards, turns, t, now, *asked, can_do)
@@ -1252,6 +1302,7 @@ def advise(
         lasts,
         LAST_RULES if value_last else DEFAULT_LAST,
     )
+    reply_tv = getattr(pt, "reply_tv", None)
     strength = getattr(tools, "main_strength", tools.strength)
     from wpa.duel import one_each
 
@@ -1267,13 +1318,19 @@ def advise(
         eligible.append("whole-sets")
     if one_each(pt.sides, four):
         eligible.append("duels")
-    duel = _duel(pt, tools, fmt, role, own_four, full, stop)
+    duel = (
+        _duel(pt, tools, fmt, role, own_four, full, stop) if reply_tv is None else None
+    )
     if duel is not None:  # one Pokemon left on each side: counted (issue 82)
         from wpa.duel import turn_values
 
         tv, ahead, second = turn_values(pt, duel), 0, 0.0
         stop = after_count(stop)
     look = None
+    # The review's private points must not inform the opponent's simulated
+    # future policy. Use the one-turn private evaluation/public reply model.
+    if reply_tv is not None:
+        ahead, second = 0, 0.0
     if ahead:
         look = _look_ahead(tv, pt, tools, fmt, role, own_four, strength, ahead, stop)
     if stop is not None:  # within a time (Week 16 Task 2)
@@ -1289,7 +1346,12 @@ def advise(
             if j not in firsts
         ]
         looked = 0  # the plays that `prefer_over_last` compares
-        if getattr(tools, "adaptive", False) and duel is None and look is None:
+        if (
+            getattr(tools, "adaptive", False)
+            and duel is None
+            and look is None
+            and reply_tv is None
+        ):
             from wpa.adaptive_search import for_the_bot  # issue 123
 
             s, replies, weighed = for_the_bot(
@@ -1298,7 +1360,13 @@ def advise(
             looked = s.full + s.screened
         else:
             replies, used = strong_within(
-                tv, plain, strength, role, stop, firsts=firsts, chance=dict(full[role])
+                reply_tv or tv,
+                plain,
+                strength,
+                role,
+                stop,
+                firsts=firsts if reply_tv is None else (),
+                chance=dict(full[role]),
             )
             weighed = len(plain[role]) if used is None else len(used)
 
@@ -1313,7 +1381,7 @@ def advise(
                 replies,
                 prepare,
                 stop,
-                known=used or (),
+                known=(used or ()) if reply_tv is None else (),
                 last=lasts or (),
                 firsts=firsts,
                 pairs=batch_pairs(tools),
@@ -1352,8 +1420,9 @@ def advise(
             second=twice,
             search=s,
             eligible=eligible,
+            own_stats_warnings=list(getattr(pt, "own_stats_warnings", ())),
         )
-    strong = A.strong_mixes(tv, plain, strength)
+    strong = A.strong_mixes(reply_tv or tv, plain, strength)
     replies, mine = strong[other], strong[role]
     if tools.alternatives is None:  # every choice the rules allow (rev 13)
         adv = _advice(
@@ -1509,7 +1578,14 @@ def advise_preview(
     tv = A.TurnValues(A.Leads(pt.rv), pt.sides, pt.fld, pt.bw)
     opts = [A.lead_joint(p) for p in pairs(6)]
     mixes = {
-        q: list(zip(opts, tools.leads.chances(pt.view[q], fmt, (prev or {}).get(q))))
+        q: list(
+            zip(
+                opts,
+                tools.leads.chances(
+                    (pt.policy_view or pt.view)[q], fmt, (prev or {}).get(q)
+                ),
+            )
+        )
         for q in ("p1", "p2")
     }
     mixes = {q: [(j, float(p)) for j, p in m] for q, m in mixes.items()}
@@ -2121,7 +2197,7 @@ def _replacement_mixes(tag: str, log: str, fmt: str, tools, role: str, own_four)
         j = game.joined[q][after[-1]]
         got = RM.options(
             rep,
-            pt.view,
+            pt.policy_view or pt.view,
             pt.pol_spreads,
             tools.dexes[fmt],
             tools.calc,
@@ -2174,6 +2250,7 @@ def _advice(
         expected(value, mine, replies),
         kind,
         compared=compared,
+        own_stats_warnings=list(getattr(pt, "own_stats_warnings", ())),
     )
 
 
@@ -2322,6 +2399,11 @@ def advice_text(
     ]
     if adv.hidden:
         lines[-1:] = [HIDDEN_NOTE.split(" Team preview")[0], ""]
+    from wpa.own_stats import notes
+
+    stat_notes = notes(log, adv.role, adv.own_stats_warnings)
+    if stat_notes:
+        lines += [*stat_notes, ""]
     if adv.note:
         lines += [adv.note, ""]
     lines.append(intro)
