@@ -93,6 +93,7 @@ function fromRecords(rows, id) {
       you: [],
       they: [],
       engine: null,
+      ownStatsNotes: Array.from(new Set(mine.flatMap(r => list(r.own_stats_notes)).filter(x => typeof x === "string"))),
       threshold: THRESHOLD,
       decisions: mine.map(r => decision({
         ...r,
@@ -127,6 +128,7 @@ function readOne(doc, id) {
       you: sheet(doc.you),
       they: sheet(doc.they),
       engine: doc.engine && typeof doc.engine === "object" ? words(doc.engine.models) : null,
+      ownStatsNotes: list(doc.own_stats_notes).filter(x => typeof x === "string"),
       threshold: chance(doc.threshold) ? doc.threshold : THRESHOLD,
       decisions: rows,
     }];

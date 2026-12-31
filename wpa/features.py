@@ -1621,7 +1621,18 @@ def _worker_tools(usage_dir: Path):
 
 
 def damage_contexts(
-    tag, log, game, sheets, dex, calc, store, bring=None, memory=None, stats=None
+    tag,
+    log,
+    game,
+    sheets,
+    dex,
+    calc,
+    store,
+    bring=None,
+    memory=None,
+    stats=None,
+    *,
+    starting_priors=None,
 ) -> dict[str, list]:
     """A damage context for every decision of one game: each Pokemon's most
     likely spread from the usage statistics, refined by the hits and move
@@ -1636,7 +1647,11 @@ def damage_contexts(
     from wpa.formats import format_of
     from wpa.spreads import Spread, events_from_log, priors_for, refine
 
-    priors = priors_for(sheets, store.for_game(tag, log), dex)
+    priors = (
+        dict(starting_priors)
+        if starting_priors is not None
+        else priors_for(sheets, store.for_game(tag, log), dex)
+    )
     unit, _ = unit_of(tag, log)
     names = players(log)
     prev: dict[str, frozenset[int]] = {}

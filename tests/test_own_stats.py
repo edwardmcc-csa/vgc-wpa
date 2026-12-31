@@ -199,3 +199,103 @@ def test_real_turn_resolver_gets_private_stats_but_reply_model_inputs_do_not():
         )
     finally:
         calc.close()
+
+
+def test_named_hud_hp_without_known_maximum_can_be_used():
+    from wpa.hud import hp_rows
+
+    samples = [(0, "a", "Gholdengo 170/170"), (500, "b", "Gholdengo 170/170")]
+    rows = hp_rows(samples, {}, names={"Gholdengo": "p1:3"})
+    assert rows[0]["actor"] == "p1:3"
+    assert rows[0]["data"]["maximum"] == 170
+    log = prepared(None, recording=dict(game_id=TAG, events=rows))
+    from wpa import own_stats as O
+
+    assert O.read(log)["hp"] == {"2": 170}
+    assert not hp_rows(samples[:1], {}, names={"Gholdengo": "p1:3"})
+    from wpa.reconstruct import reconstruct
+    from wpa.video_import import capture
+
+    raw = capture(["Gholdengo 170/170"] * 3, TAG, "regma")
+    got = reconstruct(
+        raw, {"game_id": TAG, "hp_names": {"Gholdengo": "p1:3"}}, auto_hud=True
+    )
+    assert O.read(prepared(None, recording=got))["hp"] == {"2": 170}
+
+
+def test_default_my_team_is_used_in_open_sheet_review(tmp_path, monkeypatch):
+    from wpa import own_stats as O
+
+    (tmp_path / "my_team.txt").write_text(TEAM)
+    monkeypatch.chdir(tmp_path)
+    log = prepared(None)
+    assert O.sheets_for(log, "p1", sheets_from_log(log))["p1"][2].sps == (
+        2,
+        0,
+        0,
+        32,
+        0,
+        32,
+    )
+
+
+def test_matching_private_sneasler_speed_gives_a_real_coin_flip():
+    from dataclasses import replace
+
+    from tests.test_resolver import board
+    from wpa import own_stats as O
+    from wpa import resolver as R
+    from wpa.choices import Action
+    from wpa.damage import Calc
+    from wpa.spreads import priors_for
+    from wpa.team_sheets import load_dexes
+
+    showdown = Path("pokemon-showdown")
+    if not (showdown / "dist").exists() or not Path("calc/node_modules").exists():
+        pytest.skip("requires pinned Showdown and calculator")
+    team = TEAM.replace(
+        "Ability: Unburden",
+        "Ability: Unburden\nEVs: 2 HP / 32 Atk / 32 Spe\nJolly Nature",
+    )
+    log = prepared(team)
+    public = sheets_from_log(log)
+    mon = O.sheets_for(log, "p1", public)["p1"][3]
+    foe = replace(mon, sps=None)
+    sheets = {"p1": (mon,), "p2": (foe,)}
+    dex = load_dexes(showdown)["regma"]
+    usage = {"sneasler": [Spread("jolly", (0, 32, 2, 0, 0, 32), 1.0)]}
+    pri = priors_for(sheets, usage, dex)
+    b = board()
+    sides = {
+        r: [dict(b[r][0], species="sneasler", ability="unburden", item="whiteherb")]
+        for r in ("p1", "p2")
+    }
+    actions = {
+        r: (Action(0, "move", move="closecombat", target=("foe", 0)),) for r in sides
+    }
+    calc = Calc()
+    try:
+        rv = R.Resolver(
+            dex,
+            R.load_moves(showdown, "championsregma"),
+            calc,
+            sheets,
+            {k: v[0] for k, v in pri.items()},
+        )
+        first = {order[0][0]: p for order, p in rv.orders(sides, R.Field(), actions)}
+        assert first == pytest.approx({"p1": 0.5, "p2": 0.5})
+    finally:
+        calc.close()
+
+
+def test_engine_request_tracks_default_team_and_recording(tmp_path, monkeypatch):
+    from tests.test_engine_api import GAME, ask
+    from wpa.engine_api import EngineError, checked
+
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "my_team.txt").write_text(TEAM)
+    recording = dict(game_id=GAME, events=[])
+    got = checked(ask(recording=recording))
+    assert got["team"] == TEAM and got["recording"] == recording
+    with pytest.raises(EngineError, match="different game"):
+        checked(ask(recording={**recording, "game_id": "another"}))

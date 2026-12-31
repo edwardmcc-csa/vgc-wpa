@@ -339,11 +339,23 @@ def prepare(
     player: str | None,
     team: str | None,
     hidden: bool = False,
+    *,
+    recording: Mapping | None = None,
 ) -> tuple[list[tuple[str, str, str]], bool]:
     """The games to analyse, and whether with the opponent's sheet hidden: so
     when asked (`hidden`), and always for a game that shows no team sheets,
     whose log then gets the player's sheet from their team paste, or whose
     sheet for a side shows only the species (a game the bot saved)."""
+    from wpa import own_stats as O
+    from wpa.team_check import default_team
+
+    if player and team is None:
+        path = default_team(None)
+        team = path.read_text(encoding="utf-8") if path else None
+    if recording is not None and (
+        not player or len(games) != 1 or recording.get("game_id") != games[0][0]
+    ):
+        raise ReplayError("recording HP belongs to a different game or needs --player")
     out = []
     for tag, log, fmt in games:
         if has_sheets(log) and species_only(log):
@@ -356,6 +368,8 @@ def prepare(
                     "my_team.txt in this folder) and your name with --player"
                 )
             log, hidden = with_sheets(log, side_of(log, player), team), True
+        elif player and (team or recording is not None) and not species_only(log):
+            log = O.annotate(log, side_of(log, player), team, recording)
         out.append((tag, log, fmt))
     return out, hidden
 
@@ -881,6 +895,19 @@ def game_report(
     ]
     if any(r.get("sheets") == "hidden" for r in records):
         lines[-1:] = [HIDDEN_NOTE, ""]
+    from wpa.own_stats import notes
+
+    stat_notes = notes(log, role)
+    stat_notes += list(
+        dict.fromkeys(
+            warning
+            for r in records
+            if r.get("role") == role
+            for warning in r.get("own_stats_warnings", ())
+        )
+    )
+    if stat_notes:
+        lines += [*stat_notes, ""]
     mine = _mine(records, role)
     if not mine:
         return "\n".join(lines + ["Nothing in this game could be analysed."])
@@ -1066,7 +1093,11 @@ def analyse(
     a.out.mkdir(parents=True, exist_ok=True)
     prev = A.previous_leads([(tag, log) for tag, log, _f in games])
     end = "-hidden" if getattr(a, "hidden", False) else ""
-    saved = {tag: a.out / f"{tag}{end}.jsonl" for tag, _l, _f in games}
+    from wpa.own_stats import cache_suffix
+
+    saved = {
+        tag: a.out / f"{tag}{end}{cache_suffix(log)}.jsonl" for tag, log, _f in games
+    }
     opts = _options(a)
     jobs = [  # analysed again at another strength (each format's own, rev 14)
         (tag, log, fmt, True, prev.get(tag, {}))
@@ -1122,8 +1153,13 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
         "--team",
         type=Path,
         default=None,
-        help="your team paste (as Showdown exports it), for a game that shows "
-        "no team sheets (default: my_team.txt, if it is in this folder)",
+        help="your team paste (as Showdown exports it), including open sheets "
+        "(default: my_team.txt, if it is in this folder)",
+    )
+    p.add_argument(
+        "--recording-hp",
+        type=Path,
+        help="local reconstructed recording JSON (one game)",
     )
     p.add_argument(
         "--hidden",
@@ -1149,7 +1185,12 @@ def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover
 
         path = default_team(a.team)
         team = path.read_text(encoding="utf-8") if path else None
-        games, a.hidden = prepare(games, a.player, team, a.hidden)
+        recording = (
+            json.loads(a.recording_hp.read_text(encoding="utf-8"))
+            if a.recording_hp
+            else None
+        )
+        games, a.hidden = prepare(games, a.player, team, a.hidden, recording=recording)
         if a.hidden and not (a.public_models / "regma").exists():
             raise ReplayError(
                 "reading a game with the opponent's sheet hidden needs the model "

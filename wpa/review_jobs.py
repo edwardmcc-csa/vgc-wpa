@@ -76,7 +76,24 @@ def _analyse_local(
         (rows,) = replay.analyse(games, options)
     if not replay.biggest(rows, role):
         raise ValueError("No scored decisions for player")
-    return _review(rows, role)
+    result = _review(rows, role)
+    from wpa.own_stats import notes
+
+    stat_notes = notes(games[0][1], role)
+    stat_notes.extend(
+        dict.fromkeys(
+            w
+            for r in rows
+            if r.get("role") == role
+            for w in r.get("own_stats_warnings", ())
+        )
+    )
+    if stat_notes:
+        result["own_stats_notes"] = stat_notes
+        first = next((r for r in rows if r.get("role") == role), None)
+        if first is not None:
+            first["own_stats_notes"] = stat_notes
+    return result
 
 
 def submit_replay(
@@ -88,11 +105,16 @@ def submit_replay(
     team: str | None = None,
     models: Path | None = None,
     hidden: bool = False,
+    recording: dict | None = None,
 ) -> ReviewJob:
     """Prepare a completed local replay and queue the existing model analysis."""
     tag, log, role = _completed(text, player, model_version)
     games, closed = replay.prepare(
-        [(tag, log, replay.format_for(tag, log))], player, team, hidden
+        [(tag, log, replay.format_for(tag, log))],
+        player,
+        team,
+        hidden,
+        recording=recording,
     )
     future = executor.submit(_analyse_local, games, role, closed, models)
     return ReviewJob(model_version, future)
@@ -128,6 +150,7 @@ def submit_advice(
     model_version: str,
     *,
     team: str | None = None,
+    recording: dict | None = None,
 ) -> ReviewJob:
     """Review a past turn using caller-initialized tools for the sheet format."""
     from wpa.advise import up_to_turn
@@ -138,7 +161,7 @@ def submit_advice(
     tag, log, role = _completed(text, player, model_version)
     prefix = up_to_turn(log, turn)
     fmt = replay.format_for(tag, prefix)
-    games, _ = replay.prepare([(tag, prefix, fmt)], player, team)
+    games, _ = replay.prepare([(tag, prefix, fmt)], player, team, recording=recording)
     # the four the player brought, when the whole game shows them: they knew them
     # at every turn. The opponent's are not passed on.
     whole, _ = replay.prepare([(tag, log, fmt)], player, team)
@@ -150,7 +173,8 @@ def submit_advice(
 
 def export_review(job: ReviewJob) -> str:
     """Wait for a replay job and return a local, versioned dashboard document."""
-    rows = job.future.result().get("records")
+    result = job.future.result()
+    rows = result.get("records")
     if not rows:
         raise ValueError("Expected a replay or attribution review")
     keys = (
@@ -167,6 +191,7 @@ def export_review(job: ReviewJob) -> str:
         "vs_best",
         "best",
         "uncertainty",
+        "own_stats_notes",
         "skipped",
     )
     decisions = [
@@ -177,6 +202,15 @@ def export_review(job: ReviewJob) -> str:
     if not decisions:
         raise ValueError("No scored decisions")
     return json.dumps(
-        {"schema": "vgc-review-1", "model": job.model_version, "records": decisions},
+        {
+            "schema": "vgc-review-1",
+            "model": job.model_version,
+            "records": decisions,
+            **(
+                {"own_stats_notes": result["own_stats_notes"]}
+                if result.get("own_stats_notes")
+                else {}
+            ),
+        },
         allow_nan=False,
     )
