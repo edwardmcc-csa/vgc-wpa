@@ -307,45 +307,77 @@ def joint_routes(
         if a.kind == "switch" and a.switch_to is not None
     }
     for source in product(*(opts[k] for k in keys)):
-        if sum(a.mega for a in source) > 1:
-            continue
-        combo = source
+        # Doubles' common path: two ordinary moves have no routing work.
         if len(source) == 2:
-            first, second = source
-            for pivot, switch in ((first, second), (second, first)):
-                if (
-                    pivot.kind == "move"
-                    and pivot.move in PIVOT_MOVES
-                    and switch.kind == "switch"
-                    and switch.switch_to is not None
-                    and (
-                        pivot.switch_to == switch.switch_to
-                        or (pivot.switch_to is None and len(bench) == 1)
-                    )
-                ):
-                    returned = replace(pivot, switch_to=switch.user)
-                    combo = (returned, switch) if pivot == first else (switch, returned)
-                    break
-        to = [a.switch_to for a in combo if a.switch_to is not None]
-        if len(to) != len(set(to)):
+            a, b = source
+            if a.mega and b.mega:
+                continue
+            at, bt = a.switch_to, b.switch_to
+            if at is None and bt is None:
+                yield source, source
+                continue
+            if (
+                a.kind == "switch"
+                and at is not None
+                and b.kind == "move"
+                and b.move in PIVOT_MOVES
+                and (bt == at or (bt is None and len(bench) == 1))
+            ):
+                yield (a, replace(b, switch_to=a.user)), source
+                continue
+            if (
+                b.kind == "switch"
+                and bt is not None
+                and a.kind == "move"
+                and a.move in PIVOT_MOVES
+                and (at == bt or (at is None and len(bench) == 1))
+            ):
+                yield (replace(a, switch_to=b.user), b), source
+                continue
+            if at is not None and at == bt:
+                continue
+            # A return to an active Pokemon requires its voluntary switch.
+            if (
+                a.kind == "move"
+                and at in opts
+                and not (b.kind == "switch" and b.user == at and b.user != a.user)
+            ):
+                continue
+            if (
+                b.kind == "move"
+                and bt in opts
+                and not (a.kind == "switch" and a.user == bt and a.user != b.user)
+            ):
+                continue
+            yield source, source
             continue
-        # A return to an active Pokemon is conditional on its voluntary switch.
+        # Singles, an empty choice, and defensive handling of other sizes.
+        to = [a.switch_to for a in source if a.switch_to is not None]
+        if len(to) != len(set(to)) or sum(a.mega for a in source) > 1:
+            continue
         if any(
             a.kind == "move"
             and a.switch_to in opts
             and not any(
                 b.kind == "switch" and b.user == a.switch_to and b.user != a.user
-                for b in combo
+                for b in source
             )
-            for a in combo
+            for a in source
         ):
             continue
-        yield combo, source
+        yield source, source
 
 
 def joint(opts: Mapping[int, Sequence[Action]]) -> list[tuple[Action, ...]]:
     """Every legal joint choice; including a pivot into a newly vacant bench."""
-    return list(dict.fromkeys(combo for combo, _ in joint_routes(opts)))
+    out = [combo for combo, _ in joint_routes(opts)]
+    if any(
+        a.kind == "move" and a.switch_to in opts
+        for actions in opts.values()
+        for a in actions
+    ):
+        return list(dict.fromkeys(out))
+    return out
 
 
 @dataclass
