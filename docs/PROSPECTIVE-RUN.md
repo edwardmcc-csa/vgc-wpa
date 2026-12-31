@@ -25,7 +25,7 @@ python -m wpa.baseline_manifest --out reports\baseline_regmd.json -- wpa.ladder 
 python -m wpa.baseline_manifest --check reports\baseline_regmd.json
 ```
 
-It records the commit; every code file that is not as the commit has it, with its hash; the submodules; hashes of the models, the usage statistics, the damage calculator and the team pool; the run's settings with every default filled in, read from the command line itself; the bot's limits on its own thinking; every installed package; and the machine. The password file and the account's name are left out. The opponent book is noted but not compared, because it grows with every game.
+It records the commit; every code file that is not as the commit has it, with its hash; the submodules; hashes of the models, the usage statistics, the damage calculator, the team pool and the files that the bot guesses hidden sets with; the run's settings with every default filled in, read from the command line itself; the bot's limits on its own thinking; every installed package; and the machine. The password file and the account's name are left out. The opponent book is noted but not compared, because it grows with every game.
 
 `--check` lists what has changed since, or says that nothing has. A manifest speaks for runs made while it checks clean, and for no earlier one.
 

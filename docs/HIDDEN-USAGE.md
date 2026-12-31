@@ -69,11 +69,13 @@ or a different 530-turn population is not necessarily the ticket's original
 The command writes counts, denominators and threshold checks and exits
 nonzero on failure. If AV is absent, AV accuracy is not considered verified.
 
-## Experiment only (switch off by default)
+## On for the ladder bot, off elsewhere
 
-The flag is available for local matches, the ladder CLI, and focused twin
-experiments. Do not use it on public Showdown without PO approval. Examples
-for future PC evaluation (not executed in this ticket):
+Since 31 December 2026 (the PO's decision) `python -m wpa.ladder` uses these
+numbers for Reg M-D by itself, on both servers. `--no-training-hidden-usage`
+leaves them out. If the file is missing the run stops before the login and says
+how to make it. In local matches and twin experiments the flag stays off unless
+it is given:
 
 ```cmd
 python -m wpa.matches --vs twin --training-hidden-usage --cores 2
