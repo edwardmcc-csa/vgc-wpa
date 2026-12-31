@@ -870,6 +870,8 @@ class Advice:
     eligible: list[str] = field(default_factory=list)
     # issue 100: private evidence that could not be used (`own_stats.notes`)
     own_stats_warnings: list[str] = field(default_factory=list)
+    # VGC-101: board-start explanation, not part of choice values.
+    plan_disruptors: str = ""
 
 
 @dataclass
@@ -1306,6 +1308,13 @@ def advise(
         lasts,
         LAST_RULES if value_last else DEFAULT_LAST,
     )
+    from wpa.plan_disruptors import describe
+
+    sentence = (
+        describe(pt.sheets, pt.sides, pt.fld, tools.dexes[fmt], role, hidden=pt.hidden)
+        if getattr(pt, "sheets", None) is not None
+        else ""
+    )
     reply_tv = getattr(pt, "reply_tv", None)
     strength = getattr(tools, "main_strength", tools.strength)
     from wpa.duel import one_each
@@ -1425,6 +1434,7 @@ def advise(
             search=s,
             eligible=eligible,
             own_stats_warnings=list(getattr(pt, "own_stats_warnings", ())),
+            plan_disruptors=sentence,
         )
     strong = A.strong_mixes(reply_tv or tv, plain, strength)
     replies, mine = strong[other], strong[role]
@@ -1443,11 +1453,14 @@ def advise(
 
             every = adv.valued or None  # every play valued against every reply
             adv = replace(adv, choices=delay_last(adv.choices, valued=every))
-        return replace(adv, ahead=look is not None, eligible=eligible)
+        return replace(
+            adv, ahead=look is not None, eligible=eligible, plan_disruptors=sentence
+        )
     choices, _ = A.trim(full[role], 1.0, tools.alternatives)  # the old way
     return replace(
         _advice(tag, turn, role, pt, tv, choices, mine, replies, kept),
         eligible=eligible,
+        plan_disruptors=sentence,
     )
 
 
@@ -2410,6 +2423,8 @@ def advice_text(
         lines += [*stat_notes, ""]
     if adv.note:
         lines += [adv.note, ""]
+    if adv.plan_disruptors:
+        lines += [adv.plan_disruptors, ""]
     lines.append(intro)
     for n, (j, v, p) in enumerate(adv.choices[:top], 1):
         if kind == "bring":

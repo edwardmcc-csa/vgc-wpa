@@ -117,6 +117,7 @@ def _decision(
         "best": best,
         "happened": RP.describe(happened, role) if happened is not None else [],
         "doubts": doubts(r),
+        "plan_disruptors": r.get("plan_disruptors", ""),
         "alternatives": None,
     }
 

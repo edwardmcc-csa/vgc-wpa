@@ -45,6 +45,7 @@ function decision(r) {
     best: words(r.best) || null,
     happened: list(r.happened).filter(x => typeof x === "string"),
     doubts: list(r.doubts).filter(x => typeof x === "string"),
+    planDisruptors: words(r.plan_disruptors),
     others: others && list(others.choices).length ? {
       typical: chance(others.typical) ? others.typical : null,
       allowed: Number.isInteger(others.allowed) ? others.allowed : null,
