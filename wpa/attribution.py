@@ -1738,7 +1738,7 @@ def turn_setups(
     from wpa import decisions as D
     from wpa import resolver as R
     from wpa.bring import brought_from_log
-    from wpa.features import _field, columns, damage_contexts, state_features
+    from wpa.features import _field, columns, damage_contexts, state_features, unit_of
     from wpa.policy_data import _timers_by_turn, game_tools, turn_options
     from wpa.state_timing import loser_has_pokemon_left
 
@@ -1812,6 +1812,7 @@ def turn_setups(
             "kind": "turn",
             "point": game.points["p1"][k],
             "result": result,
+            "plan_set": unit_of(tag, log)[0],
         }
         tt = turns.get(s["turn"], {})
         if set(tt) != {"p1", "p2"}:
@@ -2206,6 +2207,7 @@ def public_setups(tag: str, log: str, fmt: str, tools: Tools):
         columns,
         public_sheet,
         state_features,
+        unit_of,
     )
     from wpa.policy_data import _timers_by_turn, game_tools, turn_options
     from wpa.spreads import Belief, priors_for
@@ -2299,6 +2301,7 @@ def public_setups(tag: str, log: str, fmt: str, tools: Tools):
             "point": game.points[r][i],
             "result": result,
             "sheets": "hidden",
+            "plan_set": unit_of(tag, log)[0],
         }
 
     for r in ("p1", "p2"):
@@ -2644,6 +2647,21 @@ def _analyse_turn(ts: TurnSetup, tools: Tools, with_alternatives: bool) -> list[
         recs.append(
             dict(ts.base, role=r, unknown=unknown, after_board=board, **asdict(sp))
         )
+        # VGC-101: explanatory only; never pass this into the value model.
+        from wpa.plan_disruptors import describe
+
+        if getattr(tv, "resolver", None) is not None:
+            sentence = describe(
+                tv.resolver.sheets,
+                tv.sides,
+                tv.fld,
+                tools.dexes[ts.base["format"]],
+                r,
+                hidden=ts.only is not None,
+            )
+            # Empty is also recorded: the local held-out evaluation must
+            # distinguish "no known disruptor" from older, unannotated rows.
+            recs[-1]["plan_disruptors"] = sentence
         if tools.strength:
             recs[-1]["strength"] = tools.strength
         by_role = getattr(tools, "by_role", None)
@@ -3213,7 +3231,7 @@ def run(a) -> None:  # pragma: no cover - runs on the corpus
     from multiprocessing import Pool
 
     splits = json.loads(Path(a.splits).read_text(encoding="utf-8"))["games"]
-    games = sample_sets(a.logs, splits, per_format(a, a.sets))
+    games = sample_sets(a.logs, splits, per_format(a, a.sets), split=a.split)
     done = set()
     if a.out.exists():
         for line in a.out.read_text(encoding="utf-8").splitlines():
@@ -3654,6 +3672,12 @@ def parser():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0] if __doc__ else "")
     p.add_argument("--logs", type=Path, default=Path("logs_shards"))
     p.add_argument("--splits", type=Path, default=Path("splits.json"))
+    p.add_argument(
+        "--split",
+        choices=("train", "validation"),
+        default="validation",
+        help="corpus review split; use train to fit exploratory adjustments",
+    )
     p.add_argument("--usage", type=Path, default=Path("usage_stats"))
     p.add_argument("--bring", type=Path, default=Path("models_v4/bring.json"))
     p.add_argument("--policy", type=Path, default=Path("models_v4/policy.json"))

@@ -51,6 +51,7 @@ for (const m of dex.moves.all()) {
 		basePower: m.basePower,
 		priority: m.priority,
 		target: m.target,
+		boosts: m.boosts || null,
 		type: m.type,
 		flags: Object.keys(m.flags || {}),
 		pp: battlePP(m),

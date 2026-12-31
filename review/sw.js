@@ -1,6 +1,6 @@
 // Keeps the page itself for use without a connection, when it is served over https.
 // Games are never put here: they stay in the page, or in the browser if you keep them.
-const NAME = "match-review-1";
+const NAME = "match-review-2";
 const FILES = ["./", "index.html", "style.css", "records.js", "example.js", "app.js", "manifest.webmanifest",
   "icon-180.png", "icon-192.png", "icon-512.png"];
 self.addEventListener("install", e => e.waitUntil(caches.open(NAME).then(c => c.addAll(FILES))));

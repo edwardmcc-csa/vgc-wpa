@@ -71,3 +71,10 @@ assert(!sameTeam(team, team.slice(1)));
 assert.equal(percent(0.704), "70%");
 assert.equal(percent(null), "unknown");
 assert.equal(change(0.566, 0.704), 13); // as the two are shown: 57% and 70%
+
+// VGC-101: both review documents and raw records preserve the same annotation.
+const planned = structuredClone(game);
+const sentence = "Plan disruptors: Sinistcha (Trick Room could reverse Trick Room).";
+planned.decisions[0].plan_disruptors = sentence;
+assert.equal(readGames(JSON.stringify(planned))[0].decisions[0].planDisruptors, sentence);
+assert.equal(readGames(JSON.stringify({...row, plan_disruptors: sentence}) + "\n" + JSON.stringify({...row, turn: 2}))[0].decisions[0].planDisruptors, sentence);

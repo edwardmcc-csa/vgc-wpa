@@ -198,6 +198,9 @@ function choose(i) {
     return item;
   }));
 
+  el("plan-disruptors").textContent = d.planDisruptors || "";
+  el("plan-disruptors").hidden = !d.planDisruptors;
+
   el("split").hidden = !d.parts;
   if (d.parts) {
     const most = Math.max(0.1, ...Object.values(d.parts).map(Math.abs));

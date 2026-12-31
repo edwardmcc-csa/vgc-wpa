@@ -978,6 +978,11 @@ def game_report(
                 except (IndexError, KeyError, ValueError):  # pragma: no cover
                     pass
         lines.append("")
+    disruptors = [r for r in mine if r.get("plan_disruptors")]
+    if disruptors:
+        lines.append("Opposing answers to your plans")
+        lines.extend(f"  {label(r)}: {r['plan_disruptors']}" for r in disruptors)
+        lines.append("")
     if legend:
         lines += LEGEND
     return "\n".join(lines)

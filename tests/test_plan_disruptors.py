@@ -139,10 +139,99 @@ def test_unbrought_foe_is_conditional_and_taunt_not_cancel_running_room():
 
 
 def test_review_page_preserves_explanation():
-    from tests.test_review_page import P, TEXT, YOU, answer, row
+    from tests.test_review_page import TEXT, YOU, P, answer, row
 
     sentence = "Plan disruptors: Sinistcha can reverse Trick Room."
     review = P.document(
         answer("replay", {"records": [row(1, plan_disruptors=sentence)]}), TEXT, YOU
     )
     assert review["decisions"][0]["plan_disruptors"] == sentence
+
+
+def test_pinned_move_metadata():
+    from pathlib import Path
+
+    import pytest
+
+    from wpa.durations import FORMAT_MODS
+    from wpa.team_sheets import load_dex
+
+    root = Path(__file__).resolve().parents[1] / "pokemon-showdown"
+    if not (root / "dist" / "sim" / "dex.js").exists():
+        pytest.skip("pinned Showdown build not available")
+    dex = load_dex(root, FORMAT_MODS["regma"])
+    assert dex.moves["irondefense"]["boosts"]["def"] == 2
+    assert dex.moves["tailwind"]["boosts"] is None
+
+
+def test_advice_explanation_is_not_a_numeric_change():
+    from dataclasses import replace
+
+    from tests.test_advise import LOG, TAG, X
+    from wpa import advise as AD
+    from wpa.engine_api import in_words
+
+    baseline = AD.Advice(
+        TAG, 2, "p1", 0.6, [(X, 0.7, 0.3)], [], 1.0, False, typical=0.6
+    )
+    sentence = "Plan disruptors: Gallade could ignore Defense boosts."
+    explained = replace(baseline, plan_disruptors=sentence)
+    assert sentence in AD.advice_text(explained, LOG)
+    assert explained.choices == baseline.choices and explained.wp == baseline.wp
+    assert in_words(explained, LOG)["plan_disruptors"] == sentence
+
+
+def test_fit_is_separate_from_held_out_sets():
+    import pytest
+
+    from wpa.disruptor_eval import evaluate
+
+    def row(tag, unit, result, flag):
+        return dict(
+            tag=tag,
+            plan_set=unit,
+            role="p1",
+            turn=1,
+            format="regma",
+            before=0.5,
+            result=result,
+            plan_disruptors="counter" if flag else "",
+        )
+
+    train = [row("a", "one", 0, True), row("b", "two", 1, False)]
+    good = [row("c", "three", 0, True), row("d", "four", 1, False)]
+    reversed_outcome = [row("c", "three", 1, True), row("d", "four", 1, False)]
+    score = evaluate(train, good, draws=30)
+    opposite = evaluate(train, reversed_outcome, draws=30)
+    assert score["fitted_log_odds_offset"] == opposite["fitted_log_odds_offset"] < 0
+    assert score["delta_brier"] < 0 < opposite["delta_brier"]
+    assert not score["exploratory_improvement"]  # tiny fixture, not validation evidence
+    with pytest.raises(ValueError, match="overlap"):
+        evaluate(train, [row("another game", "one", 0, True)])
+
+
+def test_turn_attribution_adds_sentence_without_changing_the_split(monkeypatch):
+    from types import SimpleNamespace
+
+    from tests.test_hidden_attribution import _turn, _Values
+
+    _, baseline = _turn(None)
+    original = _Values.__init__
+    ours = [mon("partner", "trickroom"), mon("tatsugiri", "tackle")]
+    foes = [mon("sinistcha", "trickroom"), mon("other", "tackle")]
+
+    def with_board(self):
+        original(self)
+        self.resolver = SimpleNamespace(sheets={"p1": ours, "p2": foes})
+        self.sides = {"p1": [state(m) for m in ours], "p2": [state(m) for m in foes]}
+        self.fld = Field(trickroom=3)
+
+    monkeypatch.setattr(_Values, "__init__", with_board)
+    _, records = _turn(None)
+    assert "Sinistcha" in records[0]["plan_disruptors"]
+    for prior, annotated in zip(baseline, records):
+        for k in ("before", "after", "choice", "position", "theirs", "dice"):
+            assert prior[k] == annotated[k]
+    # Closed-sheet records may not reveal the guessed opposing Trick Room.
+    _, closed = _turn("p1")
+    assert closed[0]["plan_disruptors"] == ""

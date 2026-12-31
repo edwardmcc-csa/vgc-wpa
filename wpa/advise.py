@@ -868,6 +868,8 @@ class Advice:
     # within a time: the search itself (its order and first pass, Task 10)
     search: Any = None
     eligible: list[str] = field(default_factory=list)
+    # VGC-101: board-start explanation, not part of choice values.
+    plan_disruptors: str = ""
 
 
 @dataclass
@@ -1252,6 +1254,13 @@ def advise(
         lasts,
         LAST_RULES if value_last else DEFAULT_LAST,
     )
+    from wpa.plan_disruptors import describe
+
+    sentence = (
+        describe(pt.sheets, pt.sides, pt.fld, tools.dexes[fmt], role, hidden=pt.hidden)
+        if getattr(pt, "sheets", None) is not None
+        else ""
+    )
     strength = getattr(tools, "main_strength", tools.strength)
     from wpa.duel import one_each
 
@@ -1352,6 +1361,7 @@ def advise(
             second=twice,
             search=s,
             eligible=eligible,
+            plan_disruptors=sentence,
         )
     strong = A.strong_mixes(tv, plain, strength)
     replies, mine = strong[other], strong[role]
@@ -1370,11 +1380,14 @@ def advise(
 
             every = adv.valued or None  # every play valued against every reply
             adv = replace(adv, choices=delay_last(adv.choices, valued=every))
-        return replace(adv, ahead=look is not None, eligible=eligible)
+        return replace(
+            adv, ahead=look is not None, eligible=eligible, plan_disruptors=sentence
+        )
     choices, _ = A.trim(full[role], 1.0, tools.alternatives)  # the old way
     return replace(
         _advice(tag, turn, role, pt, tv, choices, mine, replies, kept),
         eligible=eligible,
+        plan_disruptors=sentence,
     )
 
 
@@ -2324,6 +2337,8 @@ def advice_text(
         lines[-1:] = [HIDDEN_NOTE.split(" Team preview")[0], ""]
     if adv.note:
         lines += [adv.note, ""]
+    if adv.plan_disruptors:
+        lines += [adv.plan_disruptors, ""]
     lines.append(intro)
     for n, (j, v, p) in enumerate(adv.choices[:top], 1):
         if kind == "bring":

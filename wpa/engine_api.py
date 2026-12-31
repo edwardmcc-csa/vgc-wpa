@@ -226,6 +226,7 @@ def in_words(adv: Any, log: str) -> dict[str, Any]:  # pragma: no cover - its in
         "after_a_typical_choice": adv.typical,
         "their_sheet_hidden": adv.hidden,
         "note": adv.note,
+        "plan_disruptors": adv.plan_disruptors,
         "choices_the_rules_allow": adv.compared,
         "choices": [
             {"choice": say(j, adv.role), "win_chance": v, "how_often_chosen": p}
