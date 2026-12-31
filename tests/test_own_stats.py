@@ -403,3 +403,130 @@ def test_a_real_turn_reports_the_hp_it_could_not_use(tmp_path, monkeypatch):
             assert list(pt.own_stats_warnings) == said
     finally:
         calc.close()
+
+
+def usage_file(folder, spreads, name="2026-06-gen9championsvgc2026regma-1500.json"):
+    """A month's usage file with these real spreads."""
+    import json
+
+    data = {"data": {k: {"Spreads": v} for k, v in spreads.items()}}
+    (folder / name).write_text(json.dumps(data), encoding="utf-8")
+
+
+class PlainCalc:
+    """HP is 150 and one for each point."""
+
+    def run(self, requests):
+        return [
+            dict(stats=dict(hp=150 + r["mon"]["sps"].get("hp", 0))) for r in requests
+        ]
+
+
+def test_known_hp_takes_the_real_spreads_that_have_it():
+    """The candidates are averages, and none has his HP. Players who train that HP
+    are in the usage file: theirs are used, not a stretched average."""
+    from dataclasses import replace
+
+    from wpa import own_stats as O
+
+    unsaid = sheets_from_log(LOG)["p1"][2]
+    mon = replace(unsaid, nature="Timid")
+    low = Spread("timid", (2, 0, 0, 32, 0, 32), 1.0)
+    real = {
+        "Timid:20/0/0/14/0/32": 30.0,
+        "Timid:20/0/14/16/0/16": 10.0,
+        "Modest:20/0/0/32/0/14": 900.0,  # his sheet says Timid
+        "Timid:2/0/0/32/0/32": 5000.0,  # not his HP
+        "Timid:20/0/0/40/0/32": 70.0,  # not legal
+    }
+    got = O.hp_candidates(mon, [low], 170, None, PlainCalc(), real)
+    assert [(s.sps, round(s.weight, 2)) for s in got] == [
+        ((20, 0, 0, 14, 0, 32), 0.75),
+        ((20, 0, 14, 16, 0, 16), 0.25),
+    ]
+    assert {s.nature for s in got} == {"timid"}
+    # a sheet that shows no nature leaves them all open
+    got = O.hp_candidates(unsaid, [low], 170, None, PlainCalc(), real)
+    assert (got[0].nature, got[0].sps) == ("modest", (20, 0, 0, 32, 0, 14))
+
+
+def test_a_few_real_spreads_do_not_push_out_a_candidate_with_that_hp():
+    from wpa import own_stats as O
+
+    mon = sheets_from_log(LOG)["p1"][2]
+    fits = Spread("timid", (20, 0, 0, 24, 0, 22), 0.2)
+    low = Spread("timid", (2, 0, 0, 32, 0, 32), 0.8)
+    rare = {"Timid:20/0/32/14/0/0": 2.0}
+    assert O.hp_candidates(mon, [low, fits], 170, None, PlainCalc(), rare) == [
+        Spread("timid", fits.sps, 1.0)
+    ]
+    # but they beat a stretched average
+    got = O.hp_candidates(mon, [low], 170, None, PlainCalc(), rare)
+    assert [s.sps for s in got] == [(20, 0, 32, 14, 0, 0)]
+    # and without any the average is stretched as before
+    old = O.hp_candidates(mon, [low], 170, None, PlainCalc())
+    assert O.hp_candidates(mon, [low], 170, None, PlainCalc(), {}) == old
+
+
+def test_the_store_gives_a_pokemons_real_spreads(tmp_path):
+    from types import SimpleNamespace
+
+    from wpa.spreads import UsageStore
+
+    usage_file(
+        tmp_path,
+        {
+            "Charizard": {"Timid:2/0/0/32/0/32": 5.0},
+            "Charizard-Mega-Y": {"Timid:17/0/16/9/0/24": 7.0},
+        },
+    )
+    store = UsageStore(tmp_path)
+    mon = SimpleNamespace(species="charizard", nature="Timid", sps=None)
+    mega = "gen9championsvgc2026regma-1"
+    assert store.real_spreads(mega, "|t:|1782000000\n", mon, None) == {
+        "Timid:2/0/0/32/0/32": 5.0
+    }
+    unknown = SimpleNamespace(species="toxapex", nature="Bold", sps=None)
+    assert store.real_spreads(mega, "|t:|1782000000\n", unknown, None) == {}
+
+
+def test_a_review_with_only_the_hp_asks_the_store(tmp_path, monkeypatch):
+    """Every caller goes through `review_priors`: the real spreads reach it, for the
+    Pokemon with a known HP only, and a store without them changes nothing."""
+    from types import SimpleNamespace
+
+    from wpa import own_stats as O
+
+    log = hp_log(tmp_path, monkeypatch, s3=170)
+    sheets = sheets_from_log(LOG)
+    asked = []
+
+    class Store:
+        def for_game(self, _tag, _log):
+            return {}
+
+        def real_spreads(self, tag, _log, mon, _dex):
+            asked.append((tag, mon.species))
+            return {f"{mon.nature or 'Timid'}:20/0/0/14/0/32": 50.0}
+
+    usage = Store().for_game(TAG, log)
+    got, said = O.review_priors(
+        log, "p1", sheets, usage, None, PlainCalc(), O.real_from(Store(), TAG, log)
+    )
+    assert asked == [(TAG, sheets["p1"][2].species)] and said == []
+    assert [s.sps for s in got["p1", 2]] == [(20, 0, 0, 14, 0, 32)]
+    plain, _ = O.review_priors(log, "p1", sheets, usage, None, PlainCalc())
+    without = SimpleNamespace(for_game=lambda *_: {})
+    same, _ = O.review_priors(
+        log, "p1", sheets, usage, None, PlainCalc(), O.real_from(without, TAG, log)
+    )
+    assert same == plain
+
+
+def test_reviews_made_with_the_old_guess_are_not_reused(tmp_path, monkeypatch):
+    from wpa import own_stats as O
+
+    recorded = hp_log(tmp_path, monkeypatch, s3=170)
+    assert O.cache_suffix(recorded).startswith("-own2-")
+    # exact stat points are read as before, so those reviews stay good
+    assert O.cache_suffix(prepared()).startswith("-own-")

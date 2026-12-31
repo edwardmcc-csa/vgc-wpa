@@ -1782,6 +1782,7 @@ def turn_setups(
             tools.store.for_game(tag, O.strip(log)),
             dex,
             tools.calc,
+            O.real_from(tools.store, tag, log),
         )
         ctx_all = damage_contexts(
             tag,
@@ -2331,6 +2332,7 @@ def public_setups(tag: str, log: str, fmt: str, tools: Tools):
     if not states or states[-1]["outcome"] is None:
         return
     usage = tools.store.for_game(tag, log)
+    real = O.real_from(tools.store, tag, log)
     sets = tools.hidden.for_game(tag, log)
     context_for = _blank_contexts(
         tag, log, "p1", sheets, dex, tools.calc, tools.store, tools.bring
@@ -2372,7 +2374,7 @@ def public_setups(tag: str, log: str, fmt: str, tools: Tools):
         evidence = O.read(annotated)
         if evidence is None or evidence["role"] != r or not evidence["hp"]:
             return ctx
-        pri, _ = O.review_priors(annotated, r, pub, usage, dex, tools.calc)
+        pri, _ = O.review_priors(annotated, r, pub, usage, dex, tools.calc, real)
         return DamageContext(
             tools.calc, {k: Belief(v).best() for k, v in pri.items() if v}, ctx.odds
         )
@@ -2479,7 +2481,7 @@ def public_setups(tag: str, log: str, fmt: str, tools: Tools):
                             sides[q][j]["_brought"] = True
                 sides = {"p1": sides["p1"], "p2": sides["p2"]}
                 pri, warnings = O.review_priors(
-                    annotated, r, view, usage, dex, tools.calc
+                    annotated, r, view, usage, dex, tools.calc, real
                 )
                 if warnings:
                     base["own_stats_warnings"] = warnings

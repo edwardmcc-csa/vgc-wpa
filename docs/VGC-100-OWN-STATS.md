@@ -50,13 +50,50 @@ python -m wpa.engine_api GAME.json --player NAME --recording-hp reconstructed.js
 ```
 
 When a legal maximum is known, the resolver's pinned damage calculator
-determines which HP points fit. Other stats follow the usage candidates;
-if none match, project their other stats to a legal budget with the known
-HP, keeping the nature and usage weights. Impossible/conflicting readings
+determines which HP points fit. The other stats, Speed included, follow the
+real spreads in the usage statistics that have this HP (and the nature on the
+sheet, where it shows one). See "What goes with a known HP" below. Impossible/conflicting readings
 are reported and fall back to ordinary inference. An exact matching team
 paste takes priority. Missing or ambiguous OCR identification still needs
 a reviewed HUD slot association; this ticket is not a new video parser.
 The local cache separates different private evidence and public-only reviews.
+
+## What goes with a known HP
+
+The engine keeps at most ten average spreads for a Pokemon. For four in ten
+sets none of them has the HP on screen. Until 31 December 2026 one was then
+stretched to fit, and every other stat paid the same share. Now the usage file
+itself is asked for the spreads that have this HP (`UsageStore.real_spreads`).
+Fewer than five of them don't push out an average that has the HP; without any,
+an average is stretched as before.
+
+Checked on real spreads of Reg M-A: learned from one usage file, compared with
+another (six pairs of three files), only where no average has the HP. How far
+off, in stat points (0 to 32 each):
+
+| | Speed | All five other stats together |
+|---|---|---|
+| Stretched average (before) | 5.6 to 6.2 | 19.7 to 21.4 |
+| The same, but Speed left alone | 6.0 to 7.0 | 20.3 to 21.8 |
+| **Real spreads with this HP** | **3.7 to 4.5** | **14.3 to 16.9** |
+
+So people who train more HP do train less Speed, and leaving Speed alone would
+have been worse.
+
+The 13 streamed games say the same. Every hit and every move order of the two
+Pokemon whose HP had been guessed wrong, scored with each rule (the share that
+the likeliest spread allows):
+
+| | Guessed, no HP | Stretched average | Speed left alone | **Real spreads** |
+|---|---|---|---|---|
+| Charizard: 29 hits it dealt | 59% | 59% | 69% | **72%** |
+| Charizard: 29 hits it took | 41% | 48% | 48% | **59%** |
+| Charizard: 31 move orders | 90% | 100% | 90% | **100%** |
+| Sneasler: 8 hits it dealt | 38% | 38% | 38% | **50%** |
+| Sneasler: 12 hits it took | 25% | 25% | 25% | **75%** |
+| Sneasler: 8 move orders | 50% | 75% | 50% | **75%** |
+
+It is still a guess: only a team paste settles a Speed tie.
 
 ## Acceptance and evidence
 
