@@ -39,7 +39,7 @@ from typing import Any
 
 import numpy as np
 
-from wpa.choices import Action, joint
+from wpa.choices import Action, joint_routes
 
 Joint = tuple[Action, ...]
 Mix = list[tuple[Joint, float]]
@@ -198,21 +198,22 @@ def joint_from_json(data: Sequence[Mapping]) -> Joint:
 def mixture(per_mon: Mapping[int, Sequence[tuple[Action, float]]]) -> Mix:
     """One side's joint choices from each Pokemon's chances, taken as
     independent; pairs the game forbids (two switches to one Pokemon, two Mega
-    Evolutions) dropped and the rest scaled back to 1."""
+    Evolutions) dropped and the rest scaled back to 1. A switch followed by a
+    pivot may instead return the Pokemon that left; its source weight is kept."""
     per = {k: list(v) for k, v in per_mon.items() if v}
     if not per:
         return [((), 1.0)]
     keys = sorted(per)
     chance = {k: dict(per[k]) for k in keys}
-    out = []
-    for combo in joint({k: [a for a, _ in per[k]] for k in keys}):
+    out: dict[Joint, float] = {}
+    for combo, source in joint_routes({k: [a for a, _ in per[k]] for k in keys}):
         q = 1.0
-        for k, a in zip(keys, combo):
+        for k, a in zip(keys, source):
             q *= chance[k][a]
         if q > 0:
-            out.append((combo, q))
-    s = sum(q for _, q in out)
-    return [(c, q / s) for c, q in out] if s > 0 else []
+            out[combo] = out.get(combo, 0.0) + q
+    s = sum(out.values())
+    return [(c, q / s) for c, q in out.items()] if s > 0 else []
 
 
 def trim(mix: Mix, keep: float = 0.95, most: int | None = None) -> tuple[Mix, float]:

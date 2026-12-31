@@ -427,3 +427,85 @@ def test_commanding_tatsugiri_pass_is_not_reported_as_a_mismatch():
         {},
     )
     assert (order.message, why) == ("/choose move protect, pass", "")
+
+
+@pytest.mark.parametrize("pivot_place", [0, 1])
+def test_switch_then_pivot_sends_the_previously_active_partner(pivot_place):
+    """Issue 92: the first request cannot offer the pivot's eventual switch-in."""
+    from poke_env.battle import DoubleBattle
+
+    from wpa import attribution as A
+
+    b = DoubleBattle("battle-regmd-1", "Bot", logging.getLogger("t"), gen=9)
+
+    def slot(name, ability, moves, active=True):
+        return {
+            "ident": f"p1: {name}",
+            "details": f"{name}, L50",
+            "condition": "100/100",
+            "active": active,
+            "stats": {"atk": 100, "def": 100, "spa": 100, "spd": 100, "spe": 100},
+            "moves": moves,
+            "baseAbility": ability,
+            "ability": ability,
+            "item": "",
+        }
+
+    def request(moves):
+        return {
+            "moves": [
+                {
+                    "id": m,
+                    "move": m,
+                    "pp": 16,
+                    "maxpp": 16,
+                    "target": "normal" if m == "flipturn" else "self",
+                    "disabled": False,
+                }
+                for m in moves
+            ]
+        }
+
+    pivot = slot("Basculegion", "adaptability", ["flipturn", "protect"])
+    partner = slot("Scrafty", "intimidate", ["protect"])
+    bench = slot("Froslass", "cursedbody", ["protect"], False)
+    actives = [pivot, partner] if pivot_place == 0 else [partner, pivot]
+    idents = [x["ident"] for x in [*actives, bench]]
+    first = {
+        "active": [request(m["moves"]) for m in actives],
+        "side": {"id": "p1", "name": "Bot", "pokemon": [*actives, bench]},
+    }
+    b.parse_request(first)
+    b.parse_message(["", "switch", "p2a: Incineroar", "Incineroar, L50", "100/100"])
+    b.parse_message(["", "switch", "p2b: Kingambit", "Kingambit, L50", "100/100"])
+    other = 1 - pivot_place
+    a = Action(pivot_place, "move", move="flipturn", target=("foe", 0), switch_to=2)
+    switch = Action(other, "switch", switch_to=2)
+    [(joint, _)] = A.mixture({pivot_place: [(a, 1)], other: [(switch, 1)]})
+    order, why, sent = B.order_from([(joint, 0.5, 0.0)], b, idents, {0: 1})
+    want = ["move flipturn 1", "switch Froslass"]
+    if pivot_place == 1:
+        want.reverse()
+    assert (order.message, why, sent) == ("/choose " + ", ".join(want), "", joint)
+    plan = B.pivot_plan(sent, b.last_request, idents)
+    assert plan == {pivot_place: other}
+
+    b.parse_message(
+        ["", "switch", f"p1{'ab'[other]}: Froslass", "Froslass, L50", "100/100"]
+    )
+    new = [dict(x) for x in actives]
+    new[other] = dict(bench, active=True)
+    mid = {
+        "forceSwitch": [i == pivot_place for i in (0, 1)],
+        "side": {
+            "id": "p1",
+            "name": "Bot",
+            "pokemon": [*new, dict(partner, active=False)],
+        },
+    }
+    b.parse_request(mid)
+    order, why = B.pivot_order(b, plan, idents)
+    want = ["switch Scrafty", "pass"]
+    if pivot_place == 1:
+        want.reverse()
+    assert (order.message, why) == ("/choose " + ", ".join(want), "")

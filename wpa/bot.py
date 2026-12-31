@@ -415,6 +415,16 @@ def _completions(chosen: list, valid: Sequence[Sequence]) -> int:
     return n
 
 
+def pivot_plan(joint, request: Mapping, idents: Sequence[str]) -> dict[int, int]:
+    """Remember destinations by actor's field slot, even if active right now."""
+    places = own_places(request, idents)
+    return {
+        places[a.user]: a.switch_to
+        for a in joint
+        if a.kind == "move" and a.switch_to is not None and a.user in places
+    }
+
+
 def pivot_candidates(battle, idents: Sequence[str]) -> dict:
     """Map legal request orders to engine switches, without sampling."""
     from poke_env.battle import Pokemon
@@ -1092,12 +1102,7 @@ class EngineBot(_player_base()):  # type: ignore[misc]  # pragma: no cover
             choices = adv.choices if adv is not None else [(joint,)]
             order, w, joint = order_from(choices, battle, idents, foes)
             if joint and kind == "turn" and self._live(tag, token, battle):
-                places = own_places(battle.last_request, idents)
-                self.plan[tag] = {
-                    places[a.user]: a.switch_to
-                    for a in joint
-                    if a.kind == "move" and a.switch_to is not None and a.user in places
-                }
+                self.plan[tag] = pivot_plan(joint, battle.last_request, idents)
         else:
             order, w = random_order(battle), ""
         why = "; ".join(x for x in (why, w) if x)
