@@ -40,9 +40,27 @@ def feature_rows():
         )
 
 
+def fingerprint(rows):
+    """Twelve digits of every value. The sixteenth depends on the Python version:
+    3.12 and later add up floats more exactly than 3.10 and 3.11."""
+    text = json.dumps([{k: f"{v:.12g}" for k, v in row.items()} for row in rows])
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
 def test_feature_rows_match_original_values():
-    digest = hashlib.sha256(json.dumps(list(feature_rows())).encode()).hexdigest()
-    assert digest == "5943bc56d5478f6d01fd8c1b102bfccce9de259412165235822ed972e9fb48d1"
+    """The fingerprint was taken from the code before the reuse (de4ed04)."""
+    assert (
+        fingerprint(feature_rows())
+        == "c173e7dc2390ff5a18708c9c684f4fc4e66910f55a98e0890e8412308c5cde1e"
+    )
+
+
+def test_the_fingerprint_sees_a_small_change():
+    rows = list(feature_rows())
+    before = fingerprint(rows)
+    key = next(k for k, v in rows[0].items() if v)
+    rows[0][key] *= 1 + 1e-9
+    assert fingerprint(rows) != before
 
 
 def test_rosters_are_prepared_once_per_feature_row(monkeypatch):
