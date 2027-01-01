@@ -1,12 +1,19 @@
 # A search that spends its time where it matters (issue 12)
 
-The bot can play with it: `--adaptive`, a switch that is **off** (issue 123). This is what
-it does, how it was measured, and how to find out whether it wins more.
+**On for the ladder bot in Reg M-D since 1 January 2027** (the PO's decision; issue 123),
+`--no-adaptive` turns it off. Everywhere else it is off unless asked (`--adaptive`). This
+is what it does, how it was measured, and how to find out whether it wins more.
+
+**It isn't proven that it wins more.** Against the same bot without it, it won 177 of 320
+games (55.3%, 95% range 49.8% to 60.7%), with no crash and 20 seconds a turn against 22.
+The rule set before those games was to turn it on only with the whole range above 50%. The
+PO decided to turn it on before that. More games can still settle it.
 
     python -m wpa.matches --vs twin --format regmd --cores 2 --adaptive
-    python -m wpa.ladder --server local --format regmd --team 5 --cores 6 --adaptive
+    python -m wpa.ladder --server local --format regmd --team 5 --cores 6
 
-It doesn't go with `--ranker`, which names the order of today's search. When an endgame is
+It doesn't go with `--ranker`, which names the order of the earlier search; with that
+switch the ladder bot takes the earlier one. When an endgame is
 counted (`--duels`) or played out (`--ahead`), that turn keeps today's search. Reviews
 have no clock and look at everything, so nothing changes for them.
 

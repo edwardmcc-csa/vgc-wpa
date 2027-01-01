@@ -12,8 +12,9 @@ the others. During a game a teammate that differs speaks against a copy, and one
 that fits speaks for it. A set that the game contradicts is dropped, and a share
 is always kept for a set nobody was seen with, both as without this.
 
-On with `--known-teams` (it needs `--whole-sets`), off by default. The file is
-built on this computer and holds teams and how many players had them, no names:
+On for the ladder bot in Reg M-D (`--no-known-teams` leaves it out), and with
+`--known-teams` for the local runs; it needs the whole sets. The file is built on
+this computer and holds teams and how many players had them, no names:
 
     python -m wpa.known_teams build
     python -m wpa.known_teams check
