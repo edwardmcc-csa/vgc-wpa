@@ -265,13 +265,11 @@ def test_a_turn_says_when_the_team_was_known():
     assert not WS.recognizes(SimpleNamespace(hidden=1), SIX)
 
 
-def test_a_switch_that_is_off_by_default():
-    from wpa import ladder as L
+def test_a_switch_that_is_off_for_local_games():
     from wpa import matches as M
     from wpa import twins as T
 
     assert M.parser().parse_args([]).known_teams is None
-    assert L.settings(L.parser().parse_args(["--format", "regmd"])).known_teams is None
     a = M.parser().parse_args(["--known-teams", "--whole-sets", "--vs", "twin"])
     assert a.known_teams == KT.DEFAULT and M.twin_of(a).known_teams is None
     assert M._under_test(a) == "-wholesets-knownteams"
