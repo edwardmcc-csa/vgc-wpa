@@ -39,6 +39,7 @@ NAMES = {
     **SWITCHES,
     "adaptive": "The new search",
     "damage-clues": "Sets read from the damage",
+    "known-teams": "Teams seen before recognized",
     "training-hidden-usage": "Training-only hidden usage",
     "guards": "Guards foreseen from the board",
 }

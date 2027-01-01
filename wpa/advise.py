@@ -1004,6 +1004,14 @@ def _point(tag: str, log: str, fmt: str, tools, role: str, at: str) -> _Point:
 
             foes, view[other] = WS.foes(beliefs, view[other])
             theirs = hidden_side(mine["opp_pokemon"], view[other])
+        elif at == "preview":
+            six = [m.species for m in view[other]]
+            known = WS.preview_beliefs(tools, log, six)
+            if known is not None:  # a team seen before (issue 103)
+                from wpa.hidden import hidden_side
+
+                _sets, view[other] = WS.foes(known, view[other])
+                theirs = hidden_side(mine["opp_pokemon"], view[other])
         sides = {
             role: [dict(m) for m in mine["our_pokemon"]],
             other: [dict(m) for m in theirs],
@@ -1329,6 +1337,10 @@ def advise(
         eligible.append("skip-rare")
     if pt.hidden:
         eligible.append("whole-sets")
+        from wpa.whole_sets import recognizes
+
+        if recognizes(tools, [m.species for m in pt.view[other]]):
+            eligible.append("known-teams")
     if one_each(pt.sides, four):
         eligible.append("duels")
     duel = (

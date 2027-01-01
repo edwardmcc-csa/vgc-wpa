@@ -178,18 +178,22 @@ def stones_of(species: str, dex: Any) -> set[str]:
 class WholeSets:
     """The book of sets, asked for what a player can believe at a turn's start.
     With `clues` (the format's calculator and the usage statistics), damage and
-    turn order count too (issue 131)."""
+    turn order count too (issue 131). With `teams`, so do the teams that other
+    players were seen with (`wpa.known_teams`, issue 103)."""
 
-    def __init__(self, book: SetBook, clues: tuple[Any, Any] | None = None) -> None:
+    def __init__(
+        self, book: SetBook, clues: tuple[Any, Any] | None = None, teams: Any = None
+    ) -> None:
         self.book = book
         self.clues = clues
+        self.teams = teams
         self._last: tuple[tuple, list[Belief]] | None = None
 
     def beliefs(
         self, log: str, viewer: str, turn: int, dex: Any, tag: str = ""
     ) -> list[Belief]:
         if self.clues is None:
-            return side_beliefs(log, viewer, turn, self.book, dex)
+            return side_beliefs(log, viewer, turn, self.book, dex, teams=self.teams)
         key = (tag, log, viewer, turn)
         if self._last is None or self._last[0] != key:  # the bot asks twice a turn
             self._last = (key, self._with_clues(*key, dex))
@@ -202,7 +206,7 @@ class WholeSets:
         ask = SI.battle_evidence(tag, log, dex, calc, store, guessed=True)
         rows = SI._shown_by_turn(log, dex)[viewer].get(turn)
         found = ask(viewer, turn, rows) if rows else None
-        return side_beliefs(log, viewer, turn, self.book, dex, found)
+        return side_beliefs(log, viewer, turn, self.book, dex, found, teams=self.teams)
 
 
 class FixedSets:
@@ -229,12 +233,36 @@ def beliefs_for(
     whole = getattr(tools, "whole_sets", None)
     if whole is None or tools.hidden is None:
         return None
-    beliefs = whole.beliefs(log, viewer, turn, dex, tag)
+    return _but_for_the_book(tools, log, whole.beliefs(log, viewer, turn, dex, tag))
+
+
+def _but_for_the_book(tools: Any, log: str, beliefs: list[Belief]) -> list[Belief]:
     who = getattr(tools.hidden, "opponent", None)
     player = who(log) if who else None
     mons = player.mons if player else {}
     seen = {sp for sp, shown in mons.items() if shown.games}
     return [replace(b, sets={}) if b.species in seen else b for b in beliefs]
+
+
+def recognizes(tools: Any, species: Sequence[str]) -> bool:
+    """Was somebody else seen with these six, and does this run go by it?"""
+    teams = getattr(getattr(tools, "whole_sets", None), "teams", None)
+    if teams is None or tools.hidden is None:
+        return False
+    return teams.find(species) is not None
+
+
+def preview_beliefs(
+    tools: Any, log: str, species: Sequence[str]
+) -> list[Belief] | None:
+    """What can be believed about the other six at team preview when somebody else
+    was seen with them (issue 103); None when they are not known, and then the
+    engine's guess stays as it is."""
+    if not recognizes(tools, species):
+        return None
+    whole = tools.whole_sets
+    rows = [(sp, False, SI.Shown()) for sp in species]
+    return _but_for_the_book(tools, log, SI._team(whole.book, rows, teams=whole.teams))
 
 
 def with_whole_sets(tools: Any, path: Path) -> Any:
@@ -263,4 +291,29 @@ def with_clues(tools: Any, fmt: str) -> Any:
         raise SystemExit("--damage-clues needs --whole-sets")
     print("Damage and turn order count in the guess at their sets (issue 131)")
     clues = (for_format(tools.calc, fmt), tools.store)
-    return dataclasses.replace(tools, whole_sets=WholeSets(whole.book, clues))
+    return dataclasses.replace(
+        tools, whole_sets=WholeSets(whole.book, clues, whole.teams)
+    )
+
+
+def with_known_teams(tools: Any, path: Path) -> Any:
+    """`tools` that know a team somebody else was seen with (issue 103)."""
+    import dataclasses
+
+    from wpa import known_teams as KT
+
+    whole = tools.whole_sets
+    if not isinstance(whole, WholeSets):
+        raise SystemExit("--known-teams needs --whole-sets")
+    if not Path(path).exists():
+        raise SystemExit(
+            f"No teams at {path}: run `python -m wpa.known_teams build` first"
+        )
+    teams = KT.load(Path(path))
+    print(
+        f"Teams seen before count in the guess at their sets ({path}, "
+        f"{len(teams.teams)} teams of {teams.games} games)"
+    )
+    return dataclasses.replace(
+        tools, whole_sets=WholeSets(whole.book, whole.clues, teams)
+    )
