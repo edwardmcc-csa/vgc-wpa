@@ -334,16 +334,24 @@ def _shown_by_turn(log: str, dex: Dex) -> dict[str, dict[int, list[tuple]]]:
     return out
 
 
-def _team(book: SetBook, rows, evidence=None, choices: bool = True) -> list[Belief]:
+def _team(
+    book: SetBook, rows, evidence=None, choices: bool = True, teams=None
+) -> list[Belief]:
     """The six together: each first alone, then with the items its teammates
-    hold or probably hold taken out."""
+    hold or probably hold taken out. `teams`: the teams seen before
+    (`wpa.known_teams.TeamBook`, issue 103)."""
+    books = [book] * len(rows)
+    if teams is not None:
+        from wpa.known_teams import leaning
+
+        books = leaning(teams, book, rows) or books
 
     def of(shown: Shown) -> Shown:
         return shown if choices else Shown(shown.moves, shown.item, shown.ability)
 
     extra = evidence or {}
     first = [
-        believe(book, sp, of(sh), evidence=extra.get(i, ()))
+        believe(books[i], sp, of(sh), evidence=extra.get(i, ()))
         for i, (sp, _seen, sh) in enumerate(rows)
     ]
     held = [b.items() for b in first]
@@ -354,19 +362,22 @@ def _team(book: SetBook, rows, evidence=None, choices: bool = True) -> list[Beli
             if j != i:
                 for it, p in items.items():
                     taken[it] = 1 - (1 - taken.get(it, 0.0)) * (1 - min(1.0, p))
-        out.append(believe(book, sp, of(sh), taken=taken, evidence=extra.get(i, ())))
+        out.append(
+            believe(books[i], sp, of(sh), taken=taken, evidence=extra.get(i, ()))
+        )
     return out
 
 
 def side_beliefs(
-    log: str, viewer: str, turn: int, book: SetBook, dex: Dex, evidence=None
+    log: str, viewer: str, turn: int, book: SetBook, dex: Dex, evidence=None, teams=None
 ) -> list[Belief]:
     """What `viewer` can believe of the other six at the start of `turn`.
-    `evidence`: sheet position (from 0) -> likelihoods of a whole set."""
+    `evidence`: sheet position (from 0) -> likelihoods of a whole set. `teams`:
+    the teams seen before (issue 103)."""
     rows = _shown_by_turn(log, dex)[viewer].get(turn)
     if rows is None:
         raise ValueError(f"the log has no turn {turn}")
-    return _team(book, rows, evidence)
+    return _team(book, rows, evidence, teams=teams)
 
 
 def sheet_guess(beliefs: Sequence[Belief]) -> tuple[SheetMon, ...]:

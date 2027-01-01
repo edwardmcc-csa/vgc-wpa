@@ -31,7 +31,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 
 from wpa.capture_context import require_showdown
-from wpa.matches import LIMITS, SETS_BOOK, summary
+from wpa.matches import LIMITS, SETS_BOOK, TEAMS_BOOK, summary
 
 REPO = Path(__file__).resolve().parents[1]
 VS = "the ladder"
@@ -439,6 +439,17 @@ def parser() -> argparse.ArgumentParser:
         help="with --whole-sets: damage and turn order count in the guess at a "
         "hidden set too, such as an Assault Vest or a Choice item (issue 131)",
     )
+    p.add_argument(
+        "--known-teams",
+        nargs="?",
+        type=Path,
+        const=TEAMS_BOOK,
+        default=None,
+        metavar="FILE",
+        help="with --whole-sets: six Pokemon that another player was seen with "
+        "before probably have the same sets (issue 103; built with "
+        "`python -m wpa.known_teams build`)",
+    )
     # in Reg M-D all three are on unless left out (`settings`)
     p.add_argument(
         "--no-training-hidden-usage",
@@ -539,6 +550,7 @@ def check_guess_files(a: argparse.Namespace) -> None:
                 "--no-training-hidden-usage",
             ),
             (a.whole_sets, "wpa.set_inference build", "--no-whole-sets"),
+            (a.known_teams, "wpa.known_teams build", "leave out --known-teams"),
         )
         if path is not None and not Path(path).is_file()
     ]
@@ -671,6 +683,10 @@ async def _run(a) -> None:  # pragma: no cover - plays on a server
         from wpa.whole_sets import with_clues
 
         tools = with_clues(tools, a.format)
+    if a.known_teams:  # and a team seen before (issue 103)
+        from wpa.whole_sets import with_known_teams
+
+        tools = with_known_teams(tools, a.known_teams)
     if a.guards:  # when a foe will guard (issue 94)
         from wpa.guards import with_guards
 

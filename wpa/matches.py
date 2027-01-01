@@ -35,6 +35,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from wpa.known_teams import DEFAULT as TEAMS_BOOK
 from wpa.set_inference import DEFAULT as SETS_BOOK
 
 FORMAT = "gen9championsvgc2026regmc"
@@ -623,6 +624,7 @@ TWIN = (
     "models",
     "whole_sets",
     "damage_clues",
+    "known_teams",
     "duels",
     "skip_rare",
     "adaptive",
@@ -651,6 +653,8 @@ def _under_test(a) -> str:
         name += "-wholesets"
     if getattr(a, "damage_clues", False):
         name += "-clues"
+    if getattr(a, "known_teams", None):
+        name += "-knownteams"
     if getattr(a, "training_hidden_usage", None):
         name += "-trainingusage"
     if getattr(a, "guards", None):
@@ -821,6 +825,10 @@ def side_tools(a):  # pragma: no cover - loads the models
         from wpa.whole_sets import with_clues
 
         tools = with_clues(tools, a.format)
+    if getattr(a, "known_teams", None):  # a team seen before (issue 103)
+        from wpa.whole_sets import with_known_teams
+
+        tools = with_known_teams(tools, a.known_teams)
     if getattr(a, "guards", None):  # when a foe will guard (issue 94)
         from wpa.guards import with_guards
 
@@ -1061,6 +1069,17 @@ def parser() -> argparse.ArgumentParser:
         action="store_true",
         help="with --whole-sets: damage and turn order count in the guess at a "
         "hidden set too, such as an Assault Vest or a Choice item (issue 131)",
+    )
+    p.add_argument(
+        "--known-teams",
+        nargs="?",
+        type=Path,
+        const=TEAMS_BOOK,
+        default=None,
+        metavar="FILE",
+        help="with --whole-sets: six Pokemon that another player was seen with "
+        "before probably have the same sets (issue 103; built with "
+        "`python -m wpa.known_teams build`)",
     )
     p.add_argument(
         "--duels",

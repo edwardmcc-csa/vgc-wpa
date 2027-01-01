@@ -148,7 +148,7 @@ def snapshot(
     submodules = [x.split()[:2] for x in _git("submodule", "status").splitlines()]
     pins = {d.metadata["Name"]: d.version for d in distributions()}
     # Files that a setting names are engine inputs, not books learnt during play.
-    for name in ("training_hidden_usage", "whole_sets", "guards"):
+    for name in ("training_hidden_usage", "whole_sets", "known_teams", "guards"):
         if settings.get(name):
             inputs = tuple(dict.fromkeys((*inputs, settings[name])))
     return {
