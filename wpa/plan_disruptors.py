@@ -202,8 +202,6 @@ def describe(
                 reasons.append("Trick Room could contest our Trick Room setup")
             if tail_running or tail_ready:
                 reasons.append("Trick Room could invert Tailwind's speed advantage")
-        if "tailwind" in known and (tail_running or tail_ready):
-            reasons.append("Tailwind could match our Tailwind")
         if "taunt" in known and ready:
             reasons.append("Taunt could stop " + "/".join(ready))
         if weather_ready:
@@ -216,9 +214,11 @@ def describe(
             if w := WEATHER_ABILITIES.get(ability):
                 different = sorted(weather_ready - {w})
                 if different:
+                    # it acts when its holder comes in
+                    later = " if it leaves and comes back" if _active(st) else ""
                     reasons.append(
-                        f"{_name(dex, 'ability', ability)} on entry could replace "
-                        f"{'/'.join(different)}"
+                        f"{_name(dex, 'ability', ability)} could replace "
+                        f"{'/'.join(different)}{later}"
                     )
             if ability in {"cloudnine", "airlock"}:
                 reasons.append(
