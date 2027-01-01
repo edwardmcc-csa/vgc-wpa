@@ -38,6 +38,8 @@ DEX = Dex(
     {},
 )
 
+TAIL = {"p1": {"tailwind": 3}, "p2": {}}
+
 
 def mon(species, *moves, ability="", item=""):
     return SheetMon(1, species, item, ability, moves, "")
@@ -63,6 +65,32 @@ def say(ours, foes, fld=None, *, own_states=None, foe_states=None, hidden=False)
         "p2": foe_states if foe_states is not None else [state(m) for m in foes],
     }
     return describe(sheets, sides, fld or Field(), DEX, "p1", hidden=hidden)
+
+
+def test_a_tailwind_of_their_own_does_not_stop_ours():
+    """It was the only reason in 27% of the sentences (issue 101, 31 December)."""
+    ours = [mon("partner", "tailwind")]
+    assert say(ours, [mon("other", "tailwind")]) == ""
+    both = say(ours, [mon("other", "tailwind", "taunt")])
+    assert "Taunt could stop Tailwind" in both and "match" not in both
+    assert say(ours, [mon("other", "tailwind")], Field(sides=TAIL)) == ""
+
+
+def test_a_weather_setter_on_the_field_has_to_leave_first():
+    """Its ability only acts when it comes in."""
+    ours = [mon("partner", "raindance")]
+    foes = [mon("other", ability="sandstream")]
+    out = say(ours, foes)
+    assert out == (
+        "Plan disruptors: Other (Sand Stream could replace rain if it leaves and "
+        "comes back)."
+    )
+    bench = [state(foes[0], active=False)]
+    out = say(ours, foes, foe_states=bench)
+    assert out == "Plan disruptors: Other on entry (Sand Stream could replace rain)."
+    unseen = [state(foes[0], active=False, hp_fraction=0)]
+    out = say(ours, foes, foe_states=unseen)
+    assert out == "Plan disruptors: Other if brought (Sand Stream could replace rain)."
 
 
 def test_video_tatsugiri_sinistcha_can_reverse_running_trick_room():
