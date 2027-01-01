@@ -1,5 +1,8 @@
 # A team at preview that was seen before (issue 103)
 
+**On for the ladder bot in Reg M-D since 1 January 2027** (the PO's decision),
+`--no-known-teams` turns it off. Local games have it with `--known-teams`.
+
 Teams get published and copied, often with the same sets. With `--known-teams` the
 guess at a hidden sheet looks the six Pokemon up among the teams of the training
 games. When another player brought the same six, the sets they had become more likely.
@@ -48,9 +51,9 @@ part of it in about half of the games is too little for games against the twin t
 
     python -m wpa.known_teams build
     python -m wpa.known_teams check
-    python -m wpa.ladder --known-teams
     python -m wpa.matches --vs twin --whole-sets --known-teams
 
 `build` takes about ten seconds and writes `reports/teams_regmd.json`; `check` takes
-about ten minutes. The switch needs `--whole-sets`, which the ladder bot has on, and is
-off by default. Build the file again after new games have been read in.
+about ten minutes. It needs the whole sets, which the ladder bot has on: `--no-whole-sets`
+leaves the known teams out too. If the file is missing, a ladder run stops before the
+login and says how to make it. Build it again after new games have been read in.

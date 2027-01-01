@@ -450,7 +450,7 @@ def parser() -> argparse.ArgumentParser:
         "before probably have the same sets (issue 103; built with "
         "`python -m wpa.known_teams build`)",
     )
-    # in Reg M-D all three are on unless left out (`settings`)
+    # in Reg M-D these four are on unless left out (`settings`)
     p.add_argument(
         "--no-training-hidden-usage",
         action="store_true",
@@ -459,12 +459,18 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--no-whole-sets",
         action="store_true",
-        help="one guess at each hidden set (this leaves out the damage clues too)",
+        help="one guess at each hidden set (this leaves out the damage clues and the "
+        "known teams too)",
     )
     p.add_argument(
         "--no-damage-clues",
         action="store_true",
         help="whole sets without what damage and turn order say",
+    )
+    p.add_argument(
+        "--no-known-teams",
+        action="store_true",
+        help="whole sets without the teams that other players were seen with",
     )
     p.add_argument(
         "--duels",
@@ -489,6 +495,11 @@ def parser() -> argparse.ArgumentParser:
         action="store_true",
         help="the bot's turn searched by `wpa.adaptive_search`: a short look at many "
         "plays, and the time to those that may be the best (issue 123)",
+    )
+    p.add_argument(
+        "--no-adaptive",
+        action="store_true",
+        help="the search from before issue 123 (the new one is on in Reg M-D)",
     )
     p.add_argument(
         "--freeze",
@@ -529,6 +540,14 @@ def settings(a: argparse.Namespace) -> argparse.Namespace:
     a.damage_clues = not a.no_damage_clues and (
         a.damage_clues or (known and a.whole_sets is not None)
     )
+    # the PO, 1 Jan: the teams seen before and the new search are on as well, the
+    # search before its games against the twin had proven it (issue 123). Both were
+    # measured in Reg M-D only. The ranker has an order of its own.
+    if a.no_known_teams or a.whole_sets is None:
+        a.known_teams = None
+    elif a.known_teams is None and known:
+        a.known_teams = TEAMS_BOOK
+    a.adaptive = not a.no_adaptive and (a.adaptive or (known and not a.ranker))
     if a.no_book or (a.book is None and not live):
         a.book = None
     elif a.book is None:
@@ -550,7 +569,7 @@ def check_guess_files(a: argparse.Namespace) -> None:
                 "--no-training-hidden-usage",
             ),
             (a.whole_sets, "wpa.set_inference build", "--no-whole-sets"),
-            (a.known_teams, "wpa.known_teams build", "leave out --known-teams"),
+            (a.known_teams, "wpa.known_teams build", "--no-known-teams"),
         )
         if path is not None and not Path(path).is_file()
     ]
